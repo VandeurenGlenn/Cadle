@@ -5,11 +5,16 @@ import { heatingDesignLimits } from './heating-design.js'
 export type PipePiece = { a: Point; b: Point; primitive: number; offset: number }
 export type PipeGeometry = { path: string; length: number; localPoints: Point[]; points: Point[]; pieces: PipePiece[]; bends: { point: Point; radiusMm: number }[] }
 
-/** One source for the rendered curves, actual curve lengths and geometric validation. */
-export const heatingPipeGeometry = (shape: RectShape): PipeGeometry => {
-  const data = shape.heating!, x = Math.min(shape.start.x, shape.end.x), y = Math.min(shape.start.y, shape.end.y)
+export const heatingPipeLocalPoints = (shape: RectShape) => {
+  const x = Math.min(shape.start.x, shape.end.x), y = Math.min(shape.start.y, shape.end.y)
   const width = Math.abs(shape.end.x - shape.start.x), height = Math.abs(shape.end.y - shape.start.y)
-  const points = (data.points ?? []).map((p) => ({ x: x + p.x * width, y: y + p.y * height, ...(p.bendRadiusMm === undefined ? {} : { bendRadiusMm: p.bendRadiusMm }) }))
+  return (shape.heating?.points ?? []).map((p) => ({ x: x + p.x * width, y: y + p.y * height,
+    ...(p.bendRadiusMm === undefined ? {} : { bendRadiusMm: p.bendRadiusMm }) }))
+}
+
+/** Physical tube geometry for lengths, clearance and fabrication bends. */
+export const heatingPipeGeometry = (shape: RectShape): PipeGeometry => {
+  const data = shape.heating!, points = heatingPipeLocalPoints(shape)
   const pieces: PipePiece[] = [], bends: PipeGeometry['bends'] = []
   if (!points.length) return { path: '', length: 0, localPoints: points, points, pieces, bends }
   let path = `M ${points[0].x} ${points[0].y}`, cursor = points[0], length = 0, primitive = 0
@@ -57,7 +62,8 @@ export const heatingPipeGeometry = (shape: RectShape): PipeGeometry => {
     path += ` A ${radius} ${radius} 0 0 ${sign > 0 ? 1 : 0} ${to.x} ${to.y}`
   }
   if (points.length > 1) line(points.at(-1)!)
-  const cx = x + width / 2, cy = y + height / 2, radians = (shape.rotation ?? 0) * Math.PI / 180
+  const cx = (shape.start.x + shape.end.x) / 2, cy = (shape.start.y + shape.end.y) / 2
+  const radians = (shape.rotation ?? 0) * Math.PI / 180
   const transform = (p: Point): Point => {
     const dx = (p.x - cx) * (shape.flipX ? -1 : 1), dy = (p.y - cy) * (shape.flipY ? -1 : 1)
     return { ...p, x: cx + dx * Math.cos(radians) - dy * Math.sin(radians), y: cy + dx * Math.sin(radians) + dy * Math.cos(radians) }

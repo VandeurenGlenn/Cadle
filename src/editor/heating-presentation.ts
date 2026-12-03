@@ -1,5 +1,5 @@
-import type { Point, RectShape } from './model/types.js'
-import { heatingPipeGeometry } from './heating-geometry.js'
+import type { Point, RectShape, Shape } from './model/types.js'
+import { heatingPipeGeometry, heatingPipeLocalPoints } from './heating-geometry.js'
 import { drawingUnitsForMetres } from './layout/drawing-scale.js'
 import { segmentDistance } from './heating-distance.js'
 
@@ -12,6 +12,147 @@ export const heatingCircuitColor = (id: string | undefined, monochrome = false):
   const number = id?.match(/(\d+)$/)?.[1]
   const index = number ? Number(number) : [...id ?? '1'].reduce((sum, c) => sum + c.charCodeAt(0), 0)
   return index % 2 ? '#b42318' : '#175cd3'
+}
+
+const sameLevel = (a: number, b: number) => Math.abs(a - b) < 1e-7
+const pipeAxis = (a: Point, b: Point) => sameLevel(a.y, b.y) && !sameLevel(a.x, b.x) ? 'x'
+  : sameLevel(a.x, b.x) && !sameLevel(a.y, b.y) ? 'y' : undefined
+
+/** Omit fabrication bends from the drawing and show widened return turns on
+ * their original lanes. Keep the physical path for lengths and clearance. */
+const schematicControls = (points: readonly Point[], pitch: number): Point[] => {
+  if (!points.length) return []
+  const controls: Point[] = [points[0]]
+  for (let i = 1; i < points.length; i++) {
+    // A wide U is made of two short lateral shifts and its three straight
+    // legs. Fold both shifts back to the levels of the incoming/outgoing runs.
+    if (i + 6 < points.length) {
+      const [a, b, c, d, e, f, g, h] = points.slice(i - 1, i + 7)
+      const axis = pipeAxis(a, b)
+      if (axis && pipeAxis(c, d) === axis && pipeAxis(e, f) === axis && pipeAxis(g, h) === axis && pipeAxis(d, e)) {
+        const cross = axis === 'x' ? 'y' : 'x', sign = Math.sign(b[axis] - a[axis])
+        const shiftIn = (c[cross] - b[cross]) * Math.sign(g[cross] - b[cross])
+        const shiftOut = (f[cross] - g[cross]) * Math.sign(b[cross] - g[cross])
+        if ([c[axis] - b[axis], d[axis] - c[axis], e[axis] - f[axis], f[axis] - g[axis], g[axis] - h[axis]]
+          .every((d) => d * sign > 0) && Math.abs(b[cross] - g[cross]) <= pitch * 1.5 &&
+          shiftIn < -1e-7 && shiftOut < -1e-7 && Math.max(-shiftIn, -shiftOut) <= pitch / 2) {
+          controls.push({ ...d, [cross]: b[cross] }, { ...e, [cross]: g[cross] })
+          i += 5
+          continue
+        }
+      }
+    }
+    controls.push(points[i])
+  }
+  return controls
+}
+
+const orthogonalPoints = (controls: readonly Point[], stepSize: number): Point[] => {
+  const points: Point[] = controls.length ? [controls[0]] : []
+  for (let i = 1; i < controls.length; i++) {
+    const a = controls[i - 1], b = controls[i], axis = pipeAxis(a, b)
+    if (axis) points.push(b)
+    else if (!sameLevel(a.x, b.x) && !sameLevel(a.y, b.y)) {
+      // Tight parallel transitions may share the same narrow corridor.
+      // Keep schematic steps within a fraction of a stroke of that corridor.
+      const dx = b.x - a.x, dy = b.y - a.y
+      const steps = Math.max(1, Math.ceil(Math.min(Math.abs(dx), Math.abs(dy)) / stepSize))
+      for (let step = 1; step <= steps; step++) {
+        const x = step === steps ? b.x : a.x + dx * step / steps
+        const y = step === steps ? b.y : a.y + dy * step / steps
+        const previous = points.at(-1)!
+        points.push(Math.abs(dx) >= Math.abs(dy) ? { x, y: previous.y } : { x: previous.x, y }, { x, y })
+      }
+    }
+  }
+  return points
+}
+
+const serializeOrthogonal = ([first, ...rest]: readonly Point[]) => {
+  if (!first) return ''
+  let path = `M ${first.x} ${first.y}`, previous = first
+  for (const point of rest) {
+    if (!sameLevel(point.x, previous.x)) path += ` H ${point.x}`
+    if (!sameLevel(point.y, previous.y)) path += ` V ${point.y}`
+    previous = point
+  }
+  return path
+}
+
+export const heatingSchematicPath = (points: readonly Point[], pitch: number, stroke: number): string =>
+  serializeOrthogonal(orthogonalPoints(schematicControls(points, pitch), Math.max(.25, stroke * .35)))
+
+type PipeDrawing = { points: Point[]; runs: { a: Point; b: Point; box: Box }[]; box: Box }
+const drawingBox = (a: Point, b: Point): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
+  width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) })
+const pipeDrawing = (points: Point[]): PipeDrawing => ({
+  points,
+  runs: points.slice(1).map((b, i) => ({ a: points[i], b, box: drawingBox(points[i], b) })),
+  box: drawingBox({ x: Math.min(...points.map((p) => p.x)), y: Math.min(...points.map((p) => p.y)) },
+    { x: Math.max(...points.map((p) => p.x)), y: Math.max(...points.map((p) => p.y)) })
+})
+const drawingsClash = (a: PipeDrawing, b: PipeDrawing, sameCircuit: boolean) => {
+  if (!intersects(a.box, b.box)) return false
+  const ends = (p: PipeDrawing) => [p.points[0], p.points.at(-1)!]
+  const same = (p: Point, q: Point) => sameLevel(p.x, q.x) && sameLevel(p.y, q.y)
+  const joints = sameCircuit ? ends(a).filter((p) => ends(b).some((q) => same(p, q))) : []
+  return a.runs.some((from) => b.runs.some((to) => {
+    if (!intersects(from.box, to.box)) return false
+    if (pipeAxis(from.a, from.b) === pipeAxis(to.a, to.b)) {
+      const along = pipeAxis(from.a, from.b)
+      if (!along) return false
+      return Math.min(Math.max(from.a[along], from.b[along]), Math.max(to.a[along], to.b[along])) -
+        Math.max(Math.min(from.a[along], from.b[along]), Math.min(to.a[along], to.b[along])) > 1e-7
+    }
+    const [horizontal, vertical] = pipeAxis(from.a, from.b) === 'x' ? [from, to] : [to, from]
+    return !joints.some((p) => same(p, { x: vertical.a.x, y: horizontal.a.y }))
+  }))
+}
+
+const schematicScenes = new WeakMap<readonly Shape[], { key: string; paths: Map<string, string> }>()
+
+/** Square corners may look like crossings where two physical bends nest. In
+ * those places retain the curve corridor using small orthogonal steps. */
+export const heatingSchematicPaths = (scene: readonly Shape[]): ReadonlyMap<string, string> => {
+  const pipes = scene.filter((shape): shape is RectShape => shape.kind === 'rect' && !shape.hidden && !shape.rotation &&
+    !shape.flipX && !shape.flipY && shape.heating?.kind === 'pipe' && !!shape.heating.automatic &&
+    !!shape.heating.circuitId && (shape.heating.points?.length ?? 0) > 1)
+  const key = JSON.stringify(pipes.map(({ id, start, end, heating, strokeWidth }) =>
+    [id, start, end, strokeWidth, heating!.circuitId, heating!.pipeRole, heating!.points, heating!.drawingScale, heating!.spacingMm, heating!.bendRadiusMm, heating!.design?.minBendRadiusMm]))
+  const cached = schematicScenes.get(scene)
+  if (cached?.key === key) return cached.paths
+  const paths = pipes.map((shape) => pipeDrawing(orthogonalPoints(schematicControls(heatingPipeLocalPoints(shape),
+    drawingUnitsForMetres(shape.heating!.spacingMm / 1000, shape.heating!.drawingScale)), Math.max(.25, (shape.strokeWidth ?? 2) * .35))))
+  const fallback = new Map<number, PipeDrawing>(), switched = new Set<number>()
+  const detailed = (i: number) => {
+    let path = fallback.get(i)
+    if (!path) {
+      const pieces = heatingPipeGeometry(pipes[i]).pieces
+      path = pipeDrawing(orthogonalPoints(pieces.length ? [pieces[0].a, ...pieces.map((piece) => piece.b)] : [], .18))
+      fallback.set(i, path)
+    }
+    return path
+  }
+  // Converting a corner in one pair can expose a conflict with an earlier
+  // neighbour. Each pipe switches at most once, so stop when a pass is stable.
+  let previous: number
+  do {
+    previous = switched.size
+    for (let i = 0; i < pipes.length; i++) for (let j = i + 1; j < pipes.length; j++) {
+      if (switched.has(i) && switched.has(j)) continue
+      const sameCircuit = pipes[i].heating!.circuitId === pipes[j].heating!.circuitId
+      if (!drawingsClash(paths[i], paths[j], sameCircuit)) continue
+      const order = pipes[i].heating!.pipeRole === 'loop' ? [j, i] : [i, j]
+      const alone = order.find((index) => !switched.has(index) && !drawingsClash(detailed(index), paths[index === i ? j : i], sameCircuit))
+      for (const index of alone === undefined ? order : [alone]) {
+        paths[index] = detailed(index)
+        switched.add(index)
+      }
+    }
+  } while (switched.size > previous)
+  const result = new Map(pipes.map((shape, i) => [shape.id, serializeOrthogonal(paths[i].points)]))
+  schematicScenes.set(scene, { key, paths: result })
+  return result
 }
 
 const labels = new Map<string, HeatingCircuitLabel | null>()

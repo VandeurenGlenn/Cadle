@@ -118,7 +118,12 @@ export type CircuitScheduleLayout = {
   boardModulesPerRow?: Record<string, 18 | 24>
   /** @deprecated Legacy equal-column layout; read only for migration. */
   columns?: number
-  items?: Array<{ id: string; gapBefore?: number }>
+  items?: Array<{
+    id: string
+    gapBefore?: number
+    /** First physical row where this device can sit, counted from the bottom. */
+    cabinetRow?: number
+  }>
 }
 
 export type ProjectInput = {

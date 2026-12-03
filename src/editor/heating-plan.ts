@@ -1,11 +1,11 @@
 import { createHeatingPipe } from './heating-pipe.js'
-import { heatingCircuitColor, heatingCircuitLabelPosition } from './heating-presentation.js'
+import { heatingCircuitColor, heatingCircuitLabelPosition, heatingSchematicPath, heatingSchematicPaths } from './heating-presentation.js'
 export { createHeatingPipe } from './heating-pipe.js'
 import type { Point, RectShape, Shape } from './model/types.js'
 import { drawingLengthMetres, drawingUnitsForMetres, isDrawingScale, DEFAULT_DRAWING_SCALE } from './layout/drawing-scale.js'
 import { wrapPaperText } from './layout/paper-text-layout.js'
 import { heatingHydraulics, heatingFloor, heatingWater, sanitizeHeatingHydraulics, sanitizeHeatingFloor, type HeatingHydraulics, type HeatingFloor } from './heating-performance.js'
-import { heatingPipeGeometry } from './heating-geometry.js'
+import { heatingPipeGeometry, heatingPipeLocalPoints } from './heating-geometry.js'
 import { heatingDesignLimits, sanitizeHeatingDesign, MAX_HEATING_CIRCUITS, type HeatingDesignInputs } from './heating-design.js'
 import { checkHeatingPlan, sanitizeHeatingAudit, type HeatingAudit, type HeatingCheck } from './heating-checks.js'
 import { heatingObstacleBounds } from './heating-openings.js'
@@ -342,13 +342,15 @@ export const presentHeatingTables = (shapes: Shape[], sourceFor?: (key: string) 
     if (cache.has(key)) return cache.get(key)
     const source = key ? sourceFor?.(key) : shapes
     if (!source) return
-    const obstacles = boundsFor ? heatingObstacleBounds(source, boundsFor) : []
-    const owner = source.find((shape) => shape.heating?.kind === 'manifold') ?? source[0]
+    const manifold = source.find((shape) => shape.heating?.kind === 'manifold')
+    const drawingScale = (manifold ?? source.find((shape) => shape.heating?.kind === 'pipe'))?.heating?.drawingScale
+    const obstacles = boundsFor ? heatingObstacleBounds(source, boundsFor, drawingScale) : []
+    const owner = manifold ?? source[0]
     const fingerprint = JSON.stringify([source, obstacles]), cached = owner ? heatingPresentationCache.get(owner) : undefined
     if (cached?.fingerprint === fingerprint) { cache.set(key, cached); return cached }
     const rows = heatingSchedule(source.filter((s): s is RectShape => s.kind === 'rect'))
-    const design = source.find((s) => s.heating?.kind === 'manifold')?.heating?.design
-    const audit = checkHeatingPlan(source, rows, design, obstacles)
+    const design = manifold?.heating?.design
+    const audit = checkHeatingPlan(source, rows, design, obstacles, { strictTubeClearance: true, reportTightClearanceMm: 5 })
     const value = { rows: rows.map((row) => ({ ...row, checkMessages: audit.issues.filter((issue) => issue.circuits.includes(row.id)).map((issue) => issue.message) })), audit }
     if (owner) heatingPresentationCache.set(owner, { fingerprint, ...value })
     cache.set(key, value); return value
@@ -430,7 +432,7 @@ export const heatingAnchors = (shape: RectShape, obstacles: HeatingObstacle[] = 
   })
 }
 
-export const heatingMarkup = (shape: RectShape, selected = false, monochrome = false, obstacles: HeatingObstacle[] = []): string => {
+export const heatingMarkup = (shape: RectShape, selected = false, monochrome = false, obstacles: HeatingObstacle[] = [], scene?: readonly Shape[]): string => {
   if (shape.heating?.kind === 'table') return heatingTableMarkup(shape)
   if (shape.heating?.kind === 'exclusion') {
     const b = heatingBounds(shape)
@@ -463,8 +465,13 @@ export const heatingMarkup = (shape: RectShape, selected = false, monochrome = f
   } else {
     if (data.kind === 'zone') markup += `<rect class="heating-zone-boundary" x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" fill="none" stroke="#777" stroke-width="1" stroke-dasharray="6 5"/>`
     for (const [index, circuit] of layout.circuits.entries()) {
-      const color = data.kind === 'pipe' && data.automatic ? heatingCircuitColor(data.circuitId, monochrome) : data.kind === 'pipe' && data.pipeRole === 'return' ? blue : red
-      markup += `<path class="heating-circuit" data-circuit="${index + 1}"${data.automatic && data.circuitId ? ` data-circuit-id="${escape(data.circuitId)}"` : ''} d="${circuit.path}" stroke="${color}"/>`
+      const isLead = data.kind === 'pipe' && (data.pipeRole === 'supply' || data.pipeRole === 'return')
+      const color = isLead ? data.pipeRole === 'return' ? blue : red
+        : data.kind === 'pipe' && data.automatic ? heatingCircuitColor(data.circuitId, monochrome) : red
+      const schematic = data.kind === 'pipe' && data.automatic && data.circuitId
+      const path = schematic ? (scene ? heatingSchematicPaths(scene).get(shape.id) : undefined) ?? heatingSchematicPath(heatingPipeLocalPoints(shape),
+        drawingUnitsForMetres(data.spacingMm / 1000, data.drawingScale), shape.strokeWidth ?? 2) : circuit.path
+      markup += `<path class="heating-circuit" data-circuit="${index + 1}"${data.automatic && data.circuitId ? ` data-circuit-id="${escape(data.circuitId)}"` : ''} d="${path}" stroke="${color}"${schematic ? ' stroke-linejoin="miter"' : ''}/>`
       if (data.kind === 'zone') {
         markup += `<circle cx="${circuit.start.x}" cy="${circuit.start.y}" r="3" fill="${red}" stroke="none"/><circle cx="${circuit.end.x}" cy="${circuit.end.y}" r="3" fill="${blue}" stroke="none"/>`
         markup += `<text x="${circuit.start.x + 8}" y="${circuit.start.y + 18}" fill="#111111" stroke="white" stroke-width="3" paint-order="stroke" font-family="Segoe UI, Arial, sans-serif" font-size="16">${index + 1}</text>`

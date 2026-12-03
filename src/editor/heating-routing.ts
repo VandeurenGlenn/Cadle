@@ -93,7 +93,7 @@ export const buildHeatingGrid = (shapes: readonly Shape[], scale: number, spacin
       if (shape.kind !== 'window') rasterDoor(shape.start, shape.end)
     }
   }
-  for (const b of heatingObstacleBounds(shapes, shapeBounds)) {
+  for (const b of heatingObstacleBounds(shapes, shapeBounds, scale)) {
     // These are centre-line nodes, not solid raster squares. Adding half a
     // cell here blocked physically clear R80 approaches near fixtures; the
     // final rounded-curve audit checks the actual tube envelope as well.

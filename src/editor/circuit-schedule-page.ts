@@ -1,5 +1,5 @@
 import { cableLabelText } from './model/cable-designation.js'
-import type { CircuitScheduleLayout, ElectricalProjectProfile, Project, ProjectCircuitSpecification, UUID } from '../types.js'
+import type { CircuitScheduleLayout, ElectricalBoard, ElectricalProjectProfile, Project, ProjectCircuitSpecification, UUID } from '../types.js'
 import { analyzeCircuits, bindingParts, inferCircuitRole, type CircuitAnalysis, type CircuitGroup } from './circuit-analysis.js'
 import type { Shape } from './model/types.js'
 import { sanitizeConnection } from './model/electrical-connection.js'
@@ -8,6 +8,7 @@ import { explicitLinkedPageKey } from '../data/page-operations.js'
 import { connectedOneWireRails, isOneWireDistributionProtection } from './interaction/connected-conductors.js'
 import { oneWireSymbolConnectionAnchors } from './layout/onewire-connections.js'
 import { orderedOneWireDifferentials } from './layout/onewire-topology.js'
+import { dossierText as text, type DossierCircuitPage } from './export/dossier-page-svg.js'
 
 /** Floor-plan devices stay authoritative; schematic data supplies circuit settings and missing families. */
 export const analyzeCircuitSchedule = (
@@ -85,17 +86,6 @@ export const analyzeCircuitSchedule = (
   return analyzeCircuits([...floorPlanShapes, ...additional], profile, { ...circuitSpecifications, ...inferred })
 }
 
-const escapeXml = (value: string): string =>
-  value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
-
-const text = (
-  x: number,
-  y: number,
-  value: string,
-  options: { size?: number; weight?: number; anchor?: 'start' | 'middle' | 'end'; fill?: string } = {}
-): string =>
-  `<text x="${x}" y="${y}" font-family="Segoe UI,Arial,sans-serif" font-size="${options.size ?? 3}" font-weight="${options.weight ?? 400}" text-anchor="${options.anchor ?? 'start'}" fill="${options.fill ?? '#201a17'}">${escapeXml(value)}</text>`
-
 const cleanName = (value: string): string =>
   value
     .replace(/\.svg$/i, '')
@@ -142,6 +132,7 @@ export type CircuitScheduleEditorItem = {
   boardId: string
   title: string
   subtitle: string
+  note?: string
   kind: 'differential' | 'residual-breaker' | 'breaker' | 'switch' | 'circuit'
   modules: number
   cable?: string
@@ -156,6 +147,8 @@ export type CircuitScheduleEditorItem = {
   topologyMain?: boolean
   sourceShapes?: Array<{ pageKey: string; shapeId: string }>
 }
+
+export type CircuitScheduleNoteEdit = { id: string; note: string }
 
 export const circuitScheduleItemLabel = (id: string): string =>
   id.startsWith('DIFF:') ? 'DIFF'
@@ -546,6 +539,7 @@ const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[]): CircuitSc
       sourceShapes: row.sourceShapes,
       title: row.category || row.id,
       subtitle: `${kind === 'circuit' ? `${row.id} · ` : row.id.startsWith('AUT:') ? 'Geen kring · ' : ''}${row.poles} · ${row.protection}${kind === 'differential' && row.cable ? ` · ${row.cable}` : ''}`,
+      ...(kind === 'circuit' && row.note?.trim() ? { note: row.note.trim() } : {}),
       kind,
       modules: row.modules,
       ...(kind === 'circuit' || kind === 'breaker' ? { cable: row.cable } : {})
@@ -568,6 +562,10 @@ export const cabinetModulesPerRow = (layout: CircuitScheduleLayout, boardId: str
   layout.boardModulesPerRow?.[boardId] === 18 ? 18 : layout.boardModulesPerRow?.[boardId] === 24 ? 24
     : layout.modulesPerRow === 18 ? 18 : 24
 
+export const cabinetBoardName = (boards: readonly Pick<ElectricalBoard, 'id' | 'name'>[], boardId: string): string =>
+  boards.find((board) => board.id === boardId)?.name ??
+  (boardId === 'unassigned' ? 'Niet gekoppeld aan een kast' : boardId === 'main' ? 'Hoofdverdeelbord' : boardId)
+
 export const linkCircuitScheduleProtections = <T extends CircuitScheduleEditorItem>(items: readonly T[]): T[] => {
   const linked: T[] = items.map((item) => ({ ...item, differentialIds: [], circuits: [], assignmentWarning: undefined }))
   const protections = linked.filter((item) => item.kind === 'differential')
@@ -586,25 +584,41 @@ export const linkCircuitScheduleProtections = <T extends CircuitScheduleEditorIt
   return linked
 }
 
-export type CabinetRow = { boardId: string; cells: Array<{ item: CircuitScheduleEditorItem; start: number; span: number }>; used: number }
+export type CabinetItem = CircuitScheduleEditorItem & { gapBefore: number; cabinetRow?: number }
+export type CabinetRow = { boardId: string; cells: Array<{ item: CabinetItem; start: number; span: number }>; used: number }
+
+export const configuredCabinetItems = (items: readonly CircuitScheduleEditorItem[], layout: CircuitScheduleLayout): CabinetItem[] => {
+  const config = new Map((layout.items ?? []).map((item, index) => [item.id, { ...item, index }]))
+  return items.map((item, index) => ({
+    ...item,
+    gapBefore: config.get(item.id)?.gapBefore ?? 0,
+    cabinetRow: config.get(item.id)?.cabinetRow,
+    order: config.get(item.id)?.index ?? (layout.items?.length ?? 0) + index
+  })).sort((a, b) => a.order - b.order).map(({ order: _order, ...item }) => item)
+}
+
+export const cabinetLayoutItems = (items: readonly CabinetItem[]): NonNullable<CircuitScheduleLayout['items']> =>
+  items.map(({ id, gapBefore, cabinetRow }) => ({ id, ...(gapBefore ? { gapBefore } : {}), ...(cabinetRow ? { cabinetRow } : {}) }))
 
 export const packCircuitCabinetRows = (
-  items: readonly (CircuitScheduleEditorItem & { gapBefore: number })[], modulesPerRow: 18 | 24
+  items: readonly CabinetItem[], modulesPerRow: 18 | 24
 ): CabinetRow[] => {
   const result: CabinetRow[] = []
   for (const boardId of new Set(items.map((item) => item.boardId))) {
     let row: CabinetRow = { boardId, cells: [], used: 0 }
+    const firstRow = result.length
+    const nextRow = () => {
+      result.push(row)
+      row = { boardId, cells: [], used: 0 }
+    }
     for (const item of items.filter((item) => item.boardId === boardId)) {
       const span = Math.max(1, Math.ceil(item.modules))
-      const gap = Math.max(0, Math.min(modulesPerRow, item.gapBefore))
-      if (row.used + gap + span > modulesPerRow && row.used) {
-        result.push(row)
-        row = { boardId, cells: [], used: 0 }
-      }
+      const gap = Math.max(0, Math.min(modulesPerRow, Math.floor(item.gapBefore) || 0))
+      while (Number.isSafeInteger(item.cabinetRow) && item.cabinetRow! > result.length - firstRow + 1) nextRow()
+      if (row.used + gap + span > modulesPerRow && row.used) nextRow()
       if (gap + span > modulesPerRow && gap) {
         row.used = gap
-        result.push(row)
-        row = { boardId, cells: [], used: 0 }
+        nextRow()
       } else row.used += gap
       row.cells.push({ item, start: row.used + 1, span })
       row.used += span
@@ -612,6 +626,31 @@ export const packCircuitCabinetRows = (
     if (row.used) result.push(row)
   }
   return result
+}
+
+export const moveCabinetItem = (
+  rows: readonly CabinetRow[], width: 18 | 24, id: string, rowIndex: number, column: number
+): CabinetItem[] | undefined => {
+  const cells = rows.flatMap(({ cells }, index) => cells.map((cell) => ({ ...cell, offset: index * width + cell.start - 1 })))
+  const source = cells.find(({ item }) => item.id === id)
+  if (!source || (source.span > width && column !== 0)) return
+  const offset = rowIndex * width + Math.max(0, Math.min(column, width - source.span))
+  if (offset === source.offset) return
+
+  const otherCells = cells.filter(({ item }) => item.id !== id)
+  const overlap = otherCells.findIndex((cell) => cell.offset + cell.span > offset)
+  otherCells.splice(overlap < 0 ? otherCells.length : overlap, 0, { ...source, offset })
+
+  let end = 0
+  return otherCells.map((cell) => {
+    let start = Math.max(cell.offset, end)
+    if (start % width && (start % width) + cell.span > width) start += width - (start % width)
+    const row = Math.floor(start / width)
+    const firstInRow = !end || row !== Math.floor((end - 1) / width)
+    const gapBefore = firstInRow ? start % width : start - end
+    end = start + cell.span
+    return { ...cell.item, gapBefore, cabinetRow: firstInRow && row > 0 ? row + 1 : undefined }
+  })
 }
 
 const ROWS_PER_PAGE = 30
@@ -653,10 +692,13 @@ const scheduleBoards = (project: Project | null, rows: readonly ScheduleCircuit[
   return boards.length ? boards : [{ id: 'main', name: 'Hoofdverdeelbord' }]
 }
 
-export const buildCircuitScheduleSvgs = (project: Project | null, analysis: CircuitAnalysis): string[] => {
+export const buildCircuitSchedulePages = (project: Project | null, analysis: CircuitAnalysis): {
+  pages: DossierCircuitPage[]; items: CircuitScheduleEditorItem[]
+} => {
   const circuits = circuitScheduleRows(analysis)
   const rows = [...scheduleProtections(project, circuits), ...unlabelledBreakerRows(project), ...circuits]
-  for (const item of scheduleEditorItemsForRows(rows).filter((item) => item.kind === 'differential')) {
+  const items = scheduleEditorItemsForRows(rows)
+  for (const item of items.filter((item) => item.kind === 'differential')) {
     const row = rows.find((row) => row.id === item.id)!
     row.note = item.circuits?.length ? `Voedt: ${item.circuits.join(', ')}` : item.assignmentWarning
   }
@@ -673,9 +715,11 @@ export const buildCircuitScheduleSvgs = (project: Project | null, analysis: Circ
       circuits: entries.slice(boardPageIndex * ROWS_PER_PAGE, (boardPageIndex + 1) * ROWS_PER_PAGE)
     }))
   })
-  return pages.map(({ board, boardPageIndex, boardPageCount, circuits }, pageIndex) => {
-    const projectName = project?.name?.trim() || 'Cadle project'
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" width="2480" height="3508">
+  const projectName = project?.name?.trim() || 'Cadle project'
+  const dossierPages: DossierCircuitPage[] = pages.map(({ board, boardPageIndex, boardPageCount, circuits }, pageIndex) => ({
+    name: `Kringenoverzicht · ${board.name}${boardPageCount > 1 ? ` (${boardPageIndex + 1}/${boardPageCount})` : ''}`,
+    type: 'schedule',
+    render: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" width="2480" height="3508">
       <rect width="210" height="297" fill="#ffffff"/>
       <rect x="8" y="7" width="194" height="15" rx="1.5" fill="#2d231c"/>
       ${text(13, 13.5, 'VERDEELBORD', { size: 2.4, weight: 650, fill: '#dacbc1' })}
@@ -687,5 +731,9 @@ export const buildCircuitScheduleSvgs = (project: Project | null, analysis: Circ
       ${text(8, 291, 'Automatisch gegenereerd uit de kringgegevens van het project', { size: 2.2, fill: '#8b7e76' })}
       ${text(202, 291, `${circuits.filter((entry) => !/^(?:DIFF|REM|AUT|SW|PV):/.test(entry.circuit.id)).length} kringen`, { size: 2.2, weight: 600, anchor: 'end', fill: '#8b7e76' })}
     </svg>`
-  })
+  }))
+  return { pages: dossierPages, items }
 }
+
+export const buildCircuitScheduleSvgs = (project: Project | null, analysis: CircuitAnalysis): string[] =>
+  buildCircuitSchedulePages(project, analysis).pages.map((page) => page.render())

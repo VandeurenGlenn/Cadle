@@ -98,7 +98,7 @@ export const shapeTemplate = (
   drivewaySurfaceOnly = false
 ) => {
   if (shape.hidden) return nothing
-  if (shape.kind === 'rect' && shape.heating) return unsafeSVG(heatingMarkup(shape, selected, false, heatingObstacles))
+  if (shape.kind === 'rect' && shape.heating) return unsafeSVG(heatingMarkup(shape, selected, false, heatingObstacles, scene))
   const selectedAttr = selected ? 'true' : 'false'
   const generatedLabelClass =
     shape.kind === 'text' && shape.generationKey && shape.sourceLink ? 'onewire-generated-label' : ''

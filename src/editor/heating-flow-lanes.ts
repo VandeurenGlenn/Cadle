@@ -6,6 +6,10 @@ type Axis = 'x' | 'y'
 const axisOf = (a: Point, b: Point): Axis | undefined =>
   Math.abs(a.x - b.x) < 1e-7 ? 'y' : Math.abs(a.y - b.y) < 1e-7 ? 'x' : undefined
 const crossAxis = (axis: Axis): Axis => axis === 'x' ? 'y' : 'x'
+const pipeAxisMatches = (a: Point, b: Point, c: Point, d: Point) => {
+  const axis = axisOf(b, c)
+  return axis && axisOf(a, b) === crossAxis(axis) && axisOf(c, d) === crossAxis(axis)
+}
 
 /** Shift an orthogonal guide to a parallel lane. Adjacent turns meet at the
  * intersection of the shifted runs, leaving the same approach headings. */
@@ -75,6 +79,74 @@ export function* roundHeatingFlowInlet(route: Point[], radius: number): Generato
       if ((entry - a[axis]) * direction < (i ? radius : 0)) continue
       yield [...points.slice(0, i + 1), { ...a, [axis]: entry + direction * shift.cut },
         { ...end, [axis]: exit - direction * shift.cut }, end]
+    }
+  }
+}
+
+/** Give terminal elbows room to round by moving their cross-run earlier
+ * toward the doorway. Raster lead tips only reserve a single straight cell. */
+export function* openHeatingFlowTerminal(route: Point[], radius: number, step: number): Generator<Point[]> {
+  const end = route.at(-1), corner = route.at(-2), approach = route.at(-3), previous = route.at(-4)
+  if (!end || !corner || !approach || !previous) return
+  const axis = axisOf(corner, end)
+  if (!axis || axisOf(previous, approach) !== axis || axisOf(approach, corner) !== crossAxis(axis)) return
+  const direction = Math.sign(end[axis] - corner[axis])
+  if (Math.sign(approach[axis] - previous[axis]) !== direction) return
+  const before = route.length > 4 ? radius : 0
+  const levels = [0, step / 2, step, step * 2, step * 3]
+  const starts = [...route.slice(0, -3)]
+  // The door elbow and the terminal need not be rounded at the same
+  // raster offset. Move the long approach run in parallel when possible.
+  const approachIndex = starts.findIndex((point, index) => index > 0 && index + 2 < route.length - 2 &&
+    Math.hypot(point.x - route[index + 1].x, point.y - route[index + 1].y) >= 8 * radius &&
+    pipeAxisMatches(route[index - 1], point, route[index + 1], route[index + 2]))
+  for (const offset of [0, -step * 2, step * 2, -step * 4, step * 4]) {
+    if (offset && approachIndex < 0) continue
+    const base = [...route]
+    if (offset) {
+      const along = axisOf(base[approachIndex], base[approachIndex + 1])!
+      const side = crossAxis(along)
+      for (const index of [approachIndex, approachIndex + 1]) base[index] = { ...base[index], [side]: base[index][side] + offset }
+    }
+    for (const margin of levels) {
+      const level = end[axis] - direction * (radius + margin)
+      if ((level - base.at(-4)![axis]) * direction < radius + before - 1e-7) continue
+      yield [...base.slice(0, -3), { ...base.at(-3)!, [axis]: level }, { ...corner, [axis]: level }, end]
+    }
+  }
+}
+
+/** Remove excursions that come back to the same lane. Keep the end runs
+ * intact so the launch and coil tangents remain part of the same route. */
+export function* straightenHeatingLead(route: Point[], maxOffset: number): Generator<Point[]> {
+  const points = simplifyHeatingPath(route)
+  for (let first = 0; first + 4 < points.length; first++) {
+    const a = points[first], b = points[first + 1], axis = axisOf(a, b)
+    if (!axis || a[axis] === b[axis]) continue
+    const cross = crossAxis(axis), direction = Math.sign(b[axis] - a[axis])
+    let previous = b
+    for (let last = first + 2; last + 1 < points.length; last++) {
+      const current = points[last], next = points[last + 1]
+      if (Math.abs(current[cross] - a[cross]) > maxOffset ||
+        (current[axis] - previous[axis]) * direction < -1e-7) break
+      previous = current
+      if (last < first + 3 || Math.abs(current[cross] - a[cross]) > 1e-7 ||
+        axisOf(current, next) !== axis || (next[axis] - current[axis]) * direction <= 0) continue
+      yield [...points.slice(0, first + 1), ...points.slice(last + 1)]
+    }
+  }
+  // An almost straight run between perpendicular legs can share a single
+  // level. Leave both outer legs on their original axes.
+  for (let i = 1; i + 2 < points.length; i++) {
+    const [before, a, b, after] = points.slice(i - 1, i + 3)
+    const side = axisOf(before, a)
+    if (!side || side !== axisOf(b, after)) continue
+    const axis = crossAxis(side), offset = Math.abs(b[side] - a[side])
+    if (offset < 1e-7 || offset > maxOffset / 5 || Math.abs(b[axis] - a[axis]) < maxOffset * 8) continue
+    for (const level of [a[side], b[side], (a[side] + b[side]) / 2]) {
+      if ((level - before[side]) * (a[side] - before[side]) <= 0 ||
+        (after[side] - level) * (after[side] - b[side]) <= 0) continue
+      yield [...points.slice(0, i), { ...a, [side]: level }, { ...b, [side]: level }, ...points.slice(i + 2)]
     }
   }
 }
@@ -152,6 +224,28 @@ export function* alignHeatingFlowLegs(route: Point[], guide: Point[], radius: nu
       yield candidate
     }
   }
+}
+
+/** Move an open source end and its first elbow without moving the coil.
+ * A short lead-in can only move sideways. A long trunk also has room to
+ * shift its level and change the order of bends through the doorway. */
+export function* shiftHeatingSourceElbow(points: Point[], radius: number, step: number,
+  direction: 'both' | 'short' = 'both'): Generator<Point[]> {
+  const [a, b, c] = points
+  if (!c || points.length < 5) return
+  const forward = axisOf(a, b), lane = axisOf(b, c)
+  if (!forward || !lane || forward === lane) return
+  const span = Math.abs(c[lane] - b[lane])
+  const ahead = Math.sign(b[forward] - a[forward]), outward = Math.sign(c[lane] - b[lane])
+  const shifts = direction === 'short' ? [step, -step, step * 2, -step * 2]
+    : [step, -step, step * 2, -step * 2, step * 3, -step * 3, step * 4, -step * 4]
+  for (const shift of shifts) if (span - shift * outward > radius)
+    yield points.map((point, i) => i <= 1 ? { ...point, [lane]: point[lane] + shift } : point)
+  if (span < radius * 3) return
+  for (const shift of shifts) if ((b[forward] - a[forward] + shift) * ahead > radius)
+    for (const offset of [0, -step, step]) yield points.map((point, i) => i <= 2 ? {
+      ...point, [lane]: point[lane] + (i <= 1 ? offset : 0), [forward]: point[forward] + (i ? shift : 0)
+    } : point)
 }
 
 /** Shift the line of approach to an inlet, retaining the two endpoint

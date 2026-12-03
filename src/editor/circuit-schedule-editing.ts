@@ -91,7 +91,7 @@ export const assignScheduleDifferential = (
   if (moved && moved.id !== id && next.circuitScheduleLayout?.items) {
     const used = new Set<string>()
     next = { ...next, circuitScheduleLayout: { ...next.circuitScheduleLayout, items: next.circuitScheduleLayout.items
-      .map((entry) => entry.id === id ? { ...entry, id: moved.id } : entry)
+      .map(({ cabinetRow, ...entry }) => entry.id === id ? { ...entry, id: moved.id } : { ...entry, cabinetRow })
       .filter((entry) => { if (used.has(entry.id)) return false; used.add(entry.id); return true }) } }
   }
   return next

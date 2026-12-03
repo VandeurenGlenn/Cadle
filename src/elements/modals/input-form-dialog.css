@@ -53,7 +53,8 @@ label {
 }
 
 input,
-select {
+select,
+textarea {
   width: 100%;
   min-height: 48px;
   padding: 0 var(--cadle-space-3);
@@ -65,8 +66,11 @@ select {
   font: var(--md-sys-typescale-body-large);
 }
 
+textarea { padding-block: var(--cadle-space-2); resize: vertical; }
+
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   outline: none;
   border-color: var(--md-sys-color-primary);
   box-shadow: var(--cadle-focus-ring);

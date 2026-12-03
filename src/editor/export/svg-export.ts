@@ -187,7 +187,7 @@ export const shapeMarkup = (
   drivewaySurfaceOnly = false
 ): string => {
   if (shape.hidden) return ''
-  if (shape.kind === 'rect' && shape.heating) return heatingMarkup(shape, selected, monochrome, heatingObstacles)
+  if (shape.kind === 'rect' && shape.heating) return heatingMarkup(shape, selected, monochrome, heatingObstacles, scene)
   const selectedAttr = selected ? 'true' : 'false'
   switch (shape.kind) {
     case 'wall':
@@ -575,7 +575,8 @@ export const buildSvgDocument = (options: {
   monochrome?: boolean
 }): string => {
   const groupedMarkup = (shapes: Shape[]) => {
-    const obstacles = heatingObstacleBounds(options.shapes, shapeBounds)
+    const heatingScale = options.drawingScale ?? options.shapes.find((shape) => shape.heating?.kind === 'zone')?.heating?.drawingScale
+    const obstacles = heatingObstacleBounds(options.shapes, shapeBounds, heatingScale)
     const entries: Array<{ type: 'single'; shape: Shape } | { type: 'group'; groupId: string; shapes: Shape[] }> = []
     const groups = new Map<string, Shape[]>()
 

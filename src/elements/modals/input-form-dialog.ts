@@ -8,7 +8,7 @@ export type InputFormField = {
   value?: string
   placeholder?: string
   description?: string
-  type?: 'text' | 'number'
+  type?: 'text' | 'number' | 'textarea'
   step?: number | 'any'
   required?: boolean
   min?: number
@@ -41,7 +41,7 @@ export class InputFormDialog extends LiteElement {
     this.open = true
     this.toggleAttribute('data-open', true)
     this.setAttribute('aria-hidden', 'false')
-    requestAnimationFrame(() => this.shadowRoot?.querySelector<HTMLInputElement>('input, select')?.focus())
+    requestAnimationFrame(() => this.shadowRoot?.querySelector<HTMLElement>('input, select, textarea')?.focus())
     return new Promise((resolve) => {
       this.#resolve = resolve
     })
@@ -62,7 +62,7 @@ export class InputFormDialog extends LiteElement {
     const values: Record<string, string> = {}
     for (const field of this.request?.fields ?? []) {
       const control = form.elements.namedItem(field.name)
-      if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement) {
+      if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement) {
         values[field.name] = control.value.trim()
       }
     }
@@ -97,16 +97,24 @@ export class InputFormDialog extends LiteElement {
                           </option>`
                       )}
                     </select>`
-                  : html`<input
-                      name=${field.name}
-                      type=${field.type ?? 'text'}
-                      step=${field.step ?? 1}
-                      .value=${field.value ?? ''}
-                      placeholder=${field.placeholder ?? ''}
-                      ?required=${field.required}
-                      min=${field.min ?? ''}
-                      max=${field.max ?? ''}
-                      maxlength=${field.maxLength ?? nothing} />`}
+                  : field.type === 'textarea'
+                    ? html`<textarea
+                        name=${field.name}
+                        rows="3"
+                        .value=${field.value ?? ''}
+                        placeholder=${field.placeholder ?? ''}
+                        ?required=${field.required}
+                        maxlength=${field.maxLength ?? nothing}></textarea>`
+                    : html`<input
+                        name=${field.name}
+                        type=${field.type ?? 'text'}
+                        step=${field.step ?? 1}
+                        .value=${field.value ?? ''}
+                        placeholder=${field.placeholder ?? ''}
+                        ?required=${field.required}
+                        min=${field.min ?? ''}
+                        max=${field.max ?? ''}
+                        maxlength=${field.maxLength ?? nothing} />`}
                 ${field.description ? html`<small>${field.description}</small>` : ''}
               </label>
             `

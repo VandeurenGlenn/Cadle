@@ -72,6 +72,16 @@ test('proposal quality prioritises missing floor per room over a shorter incompl
   assert.ok(heatingPlanScore(make(1, 119))[1] < heatingPlanScore(make(7, 90))[1], 'both warning plans retain their real coverage difference')
   assert.ok(heatingPlanScore(make(0, 119))[1] < heatingPlanScore(make(.3, 90, true))[1], 'a large covered room cannot conceal a gap in a small room')
 })
+test('a complete spiral layout takes priority over a shorter meander layout', () => {
+  const make = (pattern: 'spiral' | 'mixed', totalM: number) => ({
+    shapes: [{ kind: 'rect', heating: { kind: 'pipe', pipeRole: 'loop', pattern } }],
+    wallCrossings: 0, rows: [{ supplyM: 8, returnM: 8, totalM }]
+  } as Parameters<typeof heatingPlanScore>[0])
+  const spiral = heatingPlanScore(make('spiral', 108))
+  const mixed = heatingPlanScore(make('mixed', 85))
+  assert.deepEqual(spiral.slice(0, 2), mixed.slice(0, 2))
+  assert.ok(spiral[2] < mixed[2])
+})
 test('scoped recalculation preserves the other room, its ports and every fixed path', () => {
   const source = walls()
   source.push({ id: 'partition', kind: 'wall', start: { x: 600, y: 400 }, end: { x: 600, y: 720 } },

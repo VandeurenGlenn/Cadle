@@ -254,3 +254,26 @@ test('spreading a feed preserves its existing source-wall crossing without openi
   assert.equal(checkHeatingPlan(result.pipes, [], settings.design).errors, 0)
   assert.ok(result.coverage.rooms[0].gapM2 < baseline.rooms[0].gapM2 - .09)
 })
+
+test('rebalancing a narrow interior strip deepens an existing offset without moving its ports', () => {
+  const { native, settings, loop } = fixture()
+  const room = native.rooms[0]
+  const strip = { ...native, rooms: [{ ...room, cells: room.cells.filter((cell) => {
+    const { x, y } = native.point(cell)
+    return x >= 70 && x <= 149 && y >= 51 && y <= 58
+  }) }] }
+  const points = [
+    { x: 30, y: 32 }, { x: 30, y: 70 }, { x: 55, y: 70 }, { x: 67.8, y: 64 },
+    { x: 150, y: 64 }, { x: 162.8, y: 70 }, { x: 190, y: 70 }, { x: 190, y: 120 },
+  ]
+  const pipe = createHeatingPipe('interior-strip', points, loop.heating!)
+  const baseline = measureHeatingCoverage(strip, [pipe], 100, 100, 100, () => {}, false).coverage
+  const result = repairHeatingCoverageLoops(strip, [pipe], settings, 100,
+    { baselineCoverage: baseline, maxAccepted: 1, maxCandidates: 24, rebalanceRuns: true })
+  assert.equal(result.acceptedPatches.length, 1, JSON.stringify(result.rejected))
+  assert.ok(result.coverage.rooms[0].gapM2 < baseline.rooms[0].gapM2)
+  const geometry = heatingPipeGeometry(result.pipes[0])
+  assert.deepEqual(geometry.points.slice(0, 2), points.slice(0, 2))
+  assert.deepEqual(geometry.points.slice(-2), points.slice(-2))
+  assert.equal(checkHeatingPlan(result.pipes, [], settings.design, [], { strictTubeClearance: true }).errors, 0)
+})

@@ -35,11 +35,11 @@ const grid = buildHeatingGrid(scene, scale, settings.spacingMm, source,
 const sourceRoom = heatingSourceRoom(grid, source)?.id
 const rows = heatingSchedule(pipes), problems = []
 const geometry = new Map(pipes.map((pipe) => [pipe, heatingPipeGeometry(pipe)]))
-const obstacles = heatingObstacleBounds(scene, shapeBounds)
+const obstacles = heatingObstacleBounds(scene, shapeBounds, scale)
 // Inspect physical tubes without a manifold exemption, then independently
 // check continuity/length/capacity with the actual manifold metadata present.
 const strictTubeClearance = flags.has('--strict-clearance')
-const audit = checkHeatingPlan(pipes, [], settings.design, obstacles, { strictTubeClearance })
+const audit = checkHeatingPlan(pipes, [], settings.design, obstacles, { strictTubeClearance, reportTightClearanceMm: 5 })
 const scheduleAudit = checkHeatingPlan(shapes, rows, settings.design, obstacles, { strictTubeClearance })
 const errors = [...audit.issues, ...scheduleAudit.issues].filter((issue, i, all) => issue.severity === 'error' &&
   all.findIndex((other) => JSON.stringify(other) === JSON.stringify(issue)) === i)
@@ -171,6 +171,7 @@ const result = { sourceSha256: createHash('sha256').update(bytes).digest('hex'),
     .map((pipe) => [pipe.heating.circuitId, wallClearanceMm(pipe)])),
   minimumBendRadiusMm: Math.min(...[...geometry.values()].flatMap((curve) => curve.bends.map((bend) => bend.radiusMm))),
   originalShapes: scene.length, originalDrawingProblems,
+  tightClearances: audit.issues.filter((issue) => issue.code === 'tight-clearance'),
   strictTubeClearance, geometryErrors: errors.length, geometryIssues: errors, nativeSceneProblems: problems, wallPassages: markers.length,
   sourceEnds: feeds.length, maximumDrawnCircuitM: Math.max(...rows.map((row) => row.totalM)),
   maximumCuttingLengthM: Math.max(...rows.map((row) => row.cutM ?? row.totalM)),

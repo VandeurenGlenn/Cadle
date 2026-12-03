@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { CadleApp } from '../../src/editor/cadle-app.ts'
 import type { AppShell } from '../../src/shell/app-shell.ts'
 import type { Project, UUID } from '../../src/types.ts'
@@ -67,6 +68,87 @@ const seed = async (page: Page, project: Project) => {
   await expect.poll(() => app.evaluate((element, key) => (element as CadleApp).waitForPageReady(key), ground)).toBe(true)
   return app
 }
+
+const cabinetSlot = async (rail: Locator, column: number) => {
+  await rail.scrollIntoViewIfNeeded()
+  return rail.evaluate((element: HTMLElement, column) => {
+    const rect = element.getBoundingClientRect()
+    const width = Number(element.style.getPropertyValue('--modules'))
+    return { x: rect.left + element.clientLeft + (column - 0.5) * element.clientWidth / width, y: rect.top + rect.height / 2 }
+  }, column)
+}
+
+const dragCabinetDevice = async (page: Page, device: Locator, rail: Locator, column: number) => {
+  await device.scrollIntoViewIfNeeded()
+  const destination = await cabinetSlot(rail, column)
+  const source = (await device.boundingBox())!
+  await page.mouse.move(source.x + 3, source.y + source.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(destination.x, destination.y, { steps: 6 })
+  await page.mouse.up()
+}
+
+test('shares circuit descriptions between the overview and cabinet layout and saves planner drafts together', async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 1100 })
+  const project = fixture()
+  project.name = 'Kringomschrijvingen'
+  project.circuitSpecifications!.A.notes = 'Bestaande omschrijving'
+  await seed(page, project)
+  const shell = page.locator('app-shell')
+  await shell.evaluate((element) => (element as AppShell).openCircuitScheduleDialog())
+  const overview = page.locator('circuit-schedule-field')
+  const planner = page.getByRole('dialog', { name: 'Kastlayoutplanner', exact: true })
+  const overviewEdit = overview.getByRole('button', { name: 'Omschrijving kring A bewerken' })
+  const plannerEdit = planner.getByRole('button', { name: 'Omschrijving kring A bewerken' })
+  const input = page.locator('input-form-dialog')
+  const edit = async (button: Locator, current: string, value: string) => {
+    await button.click()
+    await expect(input.getByLabel('Omschrijving', { exact: true })).toHaveValue(current)
+    await input.getByLabel('Omschrijving', { exact: true }).fill(value)
+    await input.getByRole('button', { name: 'Omschrijving toepassen' }).click()
+  }
+
+  const overviewText = overviewEdit.locator('.description-text')
+  await expect(overviewText).toHaveText('Bestaande omschrijving')
+  await edit(overviewEdit, 'Bestaande omschrijving', 'Stopcontacten keuken')
+  await expect(overviewText).toHaveText('Stopcontacten keuken')
+  await overview.getByRole('button', { name: 'Kastlayoutplanner' }).click()
+  const module = planner.locator('.cabinet-device[data-item-id="A"]')
+  await expect(module).toContainText('Stopcontacten keuken')
+  await edit(plannerEdit, 'Stopcontacten keuken', 'Stopcontacten keukeneiland')
+  await expect(module).toContainText('Stopcontacten keukeneiland')
+  const rail = planner.locator('.cabinet-board[data-board-id="main"] [data-row="0"]')
+  await dragCabinetDevice(page, module, rail, 5)
+  await planner.getByRole('button', { name: 'Indeling opslaan' }).click()
+  await expect(overviewText).toHaveText('Stopcontacten keukeneiland')
+  await page.reload()
+  await page.locator('custom-button[label="Open"]').click()
+  await expect(overviewText).toHaveText('Stopcontacten keukeneiland')
+  await overview.getByRole('button', { name: 'Kastlayoutplanner' }).click()
+  await expect(module).toHaveCSS('grid-column', '5 / span 2')
+  await edit(plannerEdit, 'Stopcontacten keukeneiland', 'Tijdelijke tekst')
+  await planner.getByRole('button', { name: 'Annuleren' }).click()
+  await expect(overviewText).toHaveText('Stopcontacten keukeneiland')
+
+  await shell.evaluate((element) => { void (element as AppShell).exportProjectPdf('dossier-met-kastlayout.pdf') })
+  const dossier = page.getByRole('dialog', { name: 'Review dossier' })
+  const dossierPages = dossier.locator('.page-name')
+  await expect(dossierPages).toHaveText([
+    'Dossier cover', 'Kringenoverzicht · Hoofdkast', 'Kringenoverzicht · Garage',
+    'Kastlayout · Hoofdkast', 'Kastlayout · Garage', 'Situatieplan', 'Eendraads'
+  ])
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), dossier.getByRole('button', { name: 'Export PDF' }).click()
+  ])
+  expect(download.suggestedFilename()).toBe('dossier-met-kastlayout.pdf')
+  const pdf = await readFile(await download.path())
+  expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(7)
+
+  await edit(overviewEdit, 'Stopcontacten keukeneiland', '')
+  await expect(overviewEdit).not.toContainText('Stopcontacten keukeneiland')
+  const saved = await shell.evaluate((element) => (element as AppShell).project.circuitSpecifications?.A)
+  expect(saved).toEqual({ cableType: 'VOB', cableSectionMm2: 2.5, cableConductors: 3, boardId: 'main' })
+})
 
 test('shows schematic breaker and cable values for a circuit also present on the floor plan', async ({ page }) => {
   const project = fixture()
@@ -146,7 +228,7 @@ test('shows differential coverage per row and opens a persistent cabinet module 
   main.rails.push({ id: 'rail-2', name: 'Badkamer' })
   main.mainDifferential = { id: 'main', poles: 2, ratedCurrentA: 40, sensitivityMa: 300, type: 'A' }
   project.electricalProfile!.boards![1].mainDifferential = { id: 'garage-main', poles: 2, ratedCurrentA: 40, sensitivityMa: 300, type: 'A' }
-  project.circuitSpecifications!.B = { ...project.circuitSpecifications!.B, boardId: 'main', railId: 'rail-2' }
+  project.circuitSpecifications!.B = { ...project.circuitSpecifications!.B, boardId: 'main', railId: 'rail-2', notes: 'Stopcontacten badkamer' }
   project.oneWireTopology = { version: 1, consumers: true, solar: false, residualBreaker: false,
     additionalDifferentials: [{ count: 1, purpose: 'consumers', boardId: 'main', railId: 'rail-2', poles: 2, sensitivityMa: 30, ratedCurrentA: 40 }] }
   await seed(page, project)
@@ -167,19 +249,35 @@ test('shows differential coverage per row and opens a persistent cabinet module 
   const planner = page.getByRole('dialog', { name: 'Kastlayoutplanner', exact: true })
   await expect(planner.locator('.cabinet-device[data-kind="differential"]')).toHaveCount(3)
   const rowDiffId = 'DIFF:main:additional-differential-consumers-1'
-  await planner.locator('.item[data-kind="differential"]').filter({ hasText: '30mA' }).getByTitle('Move up').click()
-  await expect(planner.locator('.cabinet-board[data-board-id="main"] .cabinet-device').first()).toHaveAttribute('data-item-id', rowDiffId)
   await planner.getByLabel('Kastbreedte').selectOption('18')
-  await planner.locator('.item[data-kind="circuit"]').filter({ hasText: 'B ·' }).getByLabel('Vrije modules ervoor').fill('4')
-  await planner.locator('.item[data-kind="circuit"]').filter({ hasText: 'B ·' }).getByLabel('Vrije modules ervoor').press('Tab')
-  await expect(planner.locator('.cabinet-device[data-item-id="B"]')).toHaveAttribute('style', /grid-column:11 \/ span 2/)
-  await planner.locator('.item[data-kind="circuit"]').filter({ hasText: 'B ·' }).getByTitle('Move up').click()
+  const firstRail = planner.locator('.cabinet-board[data-board-id="main"] .cabinet-row[data-row="0"]')
+  await dragCabinetDevice(page, planner.locator(`[data-item-id="${rowDiffId}"]`), firstRail, 1)
+  await expect(firstRail.locator('.cabinet-device').first()).toHaveAttribute('data-item-id', rowDiffId)
+  await dragCabinetDevice(page, planner.locator('[data-item-id="B"]'), firstRail, 9)
   await expect(planner.locator('.cabinet-device[data-item-id="B"]')).toHaveAttribute('style', /grid-column:9 \/ span 2/)
+  await page.evaluate(() => {
+    const open = window.open.bind(window)
+    window.open = (...args) => {
+      const popup = open(...args)
+      if (popup) popup.print = () => { popup.document.documentElement.dataset.printRequested = 'true' }
+      return popup
+    }
+  })
+  const [print] = await Promise.all([
+    page.context().waitForEvent('page'), planner.getByRole('button', { name: 'Kastlayout afdrukken' }).click()
+  ])
+  await expect(print.locator('html')).toHaveAttribute('data-print-requested', 'true')
+  await expect(print.getByRole('heading', { name: `Kastlayout · ${project.name}` })).toBeVisible()
+  await expect(print.getByRole('heading', { name: 'Garage', exact: true })).toBeVisible()
+  await expect(print.locator('[data-item-id="B"]')).toHaveCSS('grid-column', '9 / span 2')
+  await expect(print.locator('.cabinet-notes li').filter({ hasText: 'Stopcontacten badkamer' })).toBeVisible()
+  await expect(print.getByRole('button')).toHaveCount(0)
+  await expect(print.locator('.cabinet-new-row')).toHaveCount(0)
+  await print.close()
   await planner.getByRole('button', { name: 'Indeling opslaan', exact: true }).click()
   await expect(planner).not.toBeVisible()
   const saved = await shell.evaluate((element) => (element as AppShell).project)
   expect(saved.circuitScheduleLayout?.modulesPerRow).toBe(18)
-  expect(saved.circuitScheduleLayout?.items?.find((item) => item.id === 'B')?.gapBefore).toBe(4)
   expect(saved.pages[schematic].schema).toEqual(before.pages[schematic].schema)
   expect(saved.circuitSpecifications).toEqual(before.circuitSpecifications)
   await page.reload()
@@ -245,10 +343,8 @@ test('edits cabinet widths and adds or assigns differentials persistently withou
   await expect(planner.locator('.cabinet-board[data-board-id="main"] .cabinet-row')).toHaveAttribute('style', '--modules:24')
   await expect(planner.locator(`.cabinet-device[data-item-id="${addedId}"]`)).toContainText('4M')
   await expect(planner.locator(`.cabinet-device[data-item-id="${assignedId}"]`)).toHaveAttribute('style', /grid-column:4 \/ span 4/)
-  const addedControls = planner.locator('.item[data-kind="differential"]').filter({ hasText: 'Hoofdkast' })
-  await addedControls.getByLabel('Vrije modules ervoor').fill('2')
-  await addedControls.getByLabel('Vrije modules ervoor').press('Tab')
-  await addedControls.getByTitle('Move up', { exact: true }).click()
+  const firstRail = planner.locator('.cabinet-board[data-board-id="main"] .cabinet-row[data-row="0"]')
+  await dragCabinetDevice(page, planner.locator(`[data-item-id="${addedId}"]`), firstRail, 3)
   await expect(planner.locator(`.cabinet-device[data-item-id="${addedId}"]`)).toHaveAttribute('style', /grid-column:3 \/ span 4/)
   await planner.getByRole('button', { name: 'Indeling opslaan', exact: true }).click()
   await expect(planner).not.toBeVisible()
@@ -356,8 +452,11 @@ test('includes the residual breaker once in the overview and saved cabinet plann
   await expect(module).toHaveCount(1)
   await expect(module).toContainText('REM')
   await expect(module).toContainText('4M')
-  await planner.locator('.item[data-kind="residual-breaker"]').getByLabel('Vrije modules ervoor').fill('2')
-  await planner.locator('.item[data-kind="residual-breaker"]').getByLabel('Vrije modules ervoor').press('Tab')
+  const firstRail = planner.locator('.cabinet-board[data-board-id="main"] .cabinet-row[data-row="0"]')
+  await module.click()
+  await expect(module).toHaveAttribute('aria-pressed', 'true')
+  const destination = await cabinetSlot(firstRail, 3)
+  await page.mouse.click(destination.x, destination.y)
   await expect(module).toHaveAttribute('style', /grid-column:3 \/ span 4/)
   await planner.getByRole('button', { name: 'Indeling opslaan', exact: true }).click()
   await expect(planner).not.toBeVisible()
@@ -414,11 +513,15 @@ test('numbers physical cabinet rows from bottom to top for each board and preser
     await planner.getByLabel('Kastbreedte').selectOption(width)
     await expectBottomUp()
   }
-  const gap = planner.locator('.item[data-kind="circuit"]')
-    .filter({ has: page.locator('.copy > strong').filter({ hasText: /^A ·/ }) }).getByLabel('Vrije modules ervoor')
-  await gap.fill('3')
-  await gap.press('Tab')
+  const main = planner.locator('.cabinet-board[data-board-id="main"]')
+  await dragCabinetDevice(page, main.locator('[data-item-id="A"]'), main.locator('.cabinet-row[data-row="0"]'), 4)
   await expect(planner.locator('.cabinet-device[data-item-id="A"]')).toHaveAttribute('style', /grid-column:4 \/ span 2/)
+  const c = main.locator('[data-item-id="C"]')
+  await dragCabinetDevice(page, c, main.locator('.cabinet-new-row'), 5)
+  await expect(main.locator('.cabinet-row').first().locator('[data-item-id="C"]')).toHaveCSS('grid-column', '5 / span 2')
+  await c.press('Enter')
+  await c.press('ArrowRight')
+  await expect(c).toHaveCSS('grid-column', '6 / span 2')
   const before = await expectBottomUp()
   const schemas = await shell.evaluate((element) => (element as AppShell).project.pages)
   await planner.getByRole('button', { name: 'Indeling opslaan', exact: true }).click()

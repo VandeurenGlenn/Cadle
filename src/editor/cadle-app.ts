@@ -100,10 +100,11 @@ import { oneWireDestinationPageNumber } from './layout/page-numbering.js'
 import { buildIntroPageSvg } from './intro-page.js'
 import {
   analyzeCircuitSchedule,
-  buildCircuitScheduleSvgs,
+  buildCircuitSchedulePages,
   circuitScheduleEditorItems,
   type CircuitScheduleEditorItem
 } from './circuit-schedule-page.js'
+import { buildCabinetLayoutPages } from './export/cabinet-layout-page.js'
 import {
   bindingLabelsTemplate,
   drivewayOutlinesMarkup,
@@ -4091,6 +4092,15 @@ export class CadleApp extends LiteElement {
     return circuitScheduleEditorItems(this.#project, this.#circuitScheduleAnalysis())
   }
 
+  getDossierCircuitPageList() {
+    return this.#dossierCircuitPages().map(({ name, type }) => ({ name, type }))
+  }
+
+  #dossierCircuitPages() {
+    const { pages, items } = buildCircuitSchedulePages(this.#project, this.#circuitScheduleAnalysis())
+    return [...pages, ...buildCabinetLayoutPages(this.#project, items)]
+  }
+
   #circuitScheduleAnalysis(): CircuitAnalysis {
     const shapes: Shape[] = []
     for (const [pageKey, page] of Object.entries(this.#project?.pages ?? {})) {
@@ -4870,7 +4880,7 @@ export class CadleApp extends LiteElement {
     // every mouse movement. Calculate its tubes when the zone is committed.
     const preview = extraClass === 'draft' && shape.heating?.kind === 'zone' ? { ...shape, heating: undefined } : shape
     const content = shapeTemplate(preview, selected, extraClass, this.#symbolStrokeWidth,
-      shape.heating?.kind === 'zone' ? heatingObstacleBounds(this.#document.shapes, shapeBounds) : [], this.#document.shapes,
+      shape.heating?.kind === 'zone' ? heatingObstacleBounds(this.#document.shapes, shapeBounds, shape.heating.drawingScale) : [], this.#document.shapes,
       extraClass !== 'draft')
     if (this.#highlightedHeatingCircuit && !shape.hidden && shape.heating?.kind === 'pipe') {
       const active = shape.heating.circuitId === this.#highlightedHeatingCircuit
@@ -5071,7 +5081,7 @@ export class CadleApp extends LiteElement {
         circuitPropertiesEditable,
         hideSymbolTextFields: Boolean(isProtectionText),
         symbolStrokeWidthPreference: this.#symbolStrokeWidth,
-        heatingObstacles: selectedShape?.heating?.kind === 'zone' ? heatingObstacleBounds(this.#document.shapes, shapeBounds) : [],
+        heatingObstacles: selectedShape?.heating?.kind === 'zone' ? heatingObstacleBounds(this.#document.shapes, shapeBounds, selectedShape.heating.drawingScale) : [],
         drawingScale: this.#project?.pages?.[this.#pageKey]?.pageType === 'groundplan' ? this.#drawingScale : undefined,
         canConvertToRoom
       }),
@@ -5268,23 +5278,21 @@ export class CadleApp extends LiteElement {
       pdf.addImage(introDataUrl, 'PNG', 0, 0, introPw, introPh, 'intro-page', 'FAST')
       pageIndex = 1
 
-      // ── Distribution-board circuit schedule ───────────────────────────
-      const scheduleSvgs = buildCircuitScheduleSvgs(this.#project, this.#circuitScheduleAnalysis())
-      for (const [scheduleIndex, scheduleSvg] of scheduleSvgs.entries()) {
-        const scheduleDataUrl = await this.#svgToPagePng(scheduleSvg, 'portrait')
+      for (const sectionPage of this.#dossierCircuitPages()) {
+        const pageDataUrl = await rasterizePageSvgToPng(sectionPage.render(), 'portrait', `Failed to render page ${sectionPage.name}`)
         pdf.addPage('a4', 'portrait')
-        const scheduleWidth = pdf.internal.pageSize.getWidth()
-        const scheduleHeight = pdf.internal.pageSize.getHeight()
+        const pageWidth = pdf.internal.pageSize.getWidth()
+        const pageHeight = pdf.internal.pageSize.getHeight()
         pdf.setFillColor(255, 255, 255)
-        pdf.rect(0, 0, scheduleWidth, scheduleHeight, 'F')
+        pdf.rect(0, 0, pageWidth, pageHeight, 'F')
         pdf.addImage(
-          scheduleDataUrl,
+          pageDataUrl,
           'PNG',
           0,
           0,
-          scheduleWidth,
-          scheduleHeight,
-          `circuit-schedule-${scheduleIndex}`,
+          pageWidth,
+          pageHeight,
+          `page-${pageIndex}`,
           'FAST'
         )
         pageIndex += 1
@@ -6742,7 +6750,7 @@ export class CadleApp extends LiteElement {
     let nearest = this.#snapPoint(point), distance = 12 / this.#viewport.state.zoom
     for (const shape of this.#document.shapes) {
       if (shape.hidden || shape.kind !== 'rect' || !shape.heating) continue
-      for (const anchor of heatingAnchors(shape, shape.heating.kind === 'zone' ? heatingObstacleBounds(this.#document.shapes, shapeBounds) : [])) {
+      for (const anchor of heatingAnchors(shape, shape.heating.kind === 'zone' ? heatingObstacleBounds(this.#document.shapes, shapeBounds, shape.heating.drawingScale) : [])) {
         const delta = Math.hypot(point.x - anchor.x, point.y - anchor.y)
         if (delta < distance) { nearest = anchor; distance = delta }
       }

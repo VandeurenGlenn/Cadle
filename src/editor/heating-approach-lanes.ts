@@ -68,14 +68,16 @@ export const shiftHeatingApproachLanes = (pair: readonly Point[][], scale: numbe
       }
       const approachShifts = alignedShifts(outgoing[0]!, base[0][corner], direction(base[0][corner - 1], base[0][corner]))
       const tailShifts = alignedShifts(source[0]!, base[0][0], direction(base[0][0], base[0][1]))
-      for (const approach of approachShifts) for (const tail of tailShifts) {
+      const moves = approachShifts.flatMap((approach, i) => tailShifts.map((tail, j) => ({ approach, tail, rank: i + j })))
+        .sort((a, b) => a.rank - b.rank)
+      for (const { approach, tail } of moves) {
         options.checkpoint()
         if (!approach && !tail) continue
         const candidates = base.map((points, i) => points.map((point, n) => ({ ...point,
           x: point.x + (n <= corner ? outgoing[i]!.x * approach : 0) + (n <= 1 ? source[i]!.x * tail : 0),
           y: point.y + (n <= corner ? outgoing[i]!.y * approach : 0) + (n <= 1 ? source[i]!.y * tail : 0) })))
         if (candidates.some((points) => !options.sourceEnd(points[0]))) continue
-        if (++evaluated > (options.occupied?.length ? 1200 : 192)) break corners
+        if (++evaluated > (options.occupied?.length ? 384 : 192)) break corners
         if (options.valid(candidates)) return candidates
       }
     }

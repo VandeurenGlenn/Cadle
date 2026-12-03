@@ -139,3 +139,26 @@ test('drawn stairs retain the catalog stairs room-access and floor-obstacle beha
     assert.deepEqual(heatingObstacleBounds([{ ...stair, heatingObstacle: false }], shapeBounds), [])
   }
 })
+
+test('fixed objects close strips up to 20 cm from the wall face without closing doors', () => {
+  const divider: Shape = { id: 'divider', kind: 'wall', start: { x: 400, y: 560 }, end: { x: 800, y: 560 }, strokeWidth: 6 }
+  const opening: Shape = { id: 'opening', kind: 'door', start: { x: 560, y: 560 }, end: { x: 640, y: 560 } }
+  const cabinet: RectShape = { id: 'cabinet', kind: 'rect', variant: 'built-in-cabinet',
+    start: { x: 490, y: 579 }, end: { x: 580, y: 625 } }
+  const wider = { ...cabinet, id: 'wider', start: { x: 650, y: 580.6 }, end: { x: 750, y: 625 } }
+  const scene = [...roomScene(false).slice(0, 4), divider, opening, cabinet, wider]
+  const grid = buildHeatingGrid(scene, 100, 100, { x: 500, y: 500 })
+  assert.equal(grid.obstacle[grid.index({ x: 520, y: 568 })], 1)
+  assert.equal(grid.obstacle[grid.index({ x: 570, y: 568 })], 0)
+  assert.equal(grid.obstacle[grid.index({ x: 680, y: 568 })], 0)
+  const reversed = { ...cabinet, start: { x: 490, y: 490 }, end: { x: 580, y: 541 } }
+  assert.ok(heatingObstacleBounds([divider, reversed], shapeBounds, 100).some(b =>
+    b.x === 490 && b.y === 541 && b.height === 16))
+  const pipe = createHeatingPipe('too-close', [{ x: 500, y: 570 }, { x: 540, y: 570 }],
+    { ...heatingDefaults('pipe', 100), automatic: true, circuitId: 'VV01', pipeRole: 'supply' })
+  const manifold: RectShape = { id: 'manifold-near', kind: 'rect', start: { x: 470, y: 470 }, end: { x: 480, y: 480 },
+    heating: { ...heatingDefaults('manifold', 100), automatic: true, circuits: 1 } }
+  const audit = presentHeatingTables([...scene, manifold, pipe], undefined, shapeBounds)
+    .find((shape) => shape.id === manifold.id)!.heating!.audit!
+  assert.ok(audit.issues.some((issue) => issue.code === 'obstacle'))
+})

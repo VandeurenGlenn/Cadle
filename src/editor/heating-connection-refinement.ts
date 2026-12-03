@@ -15,7 +15,8 @@ import { routeDoorAdaptedHeatingFeeds, type HeatingDoorAdapterWork } from './hea
 import { heatingDoorSymbolThreshold, isHeatingDoorSymbol } from './heating-openings.js'
 import { heatingFeedGrid } from './heating-feed-grid.js'
 import { heatingEntrySealsOtherLaunch } from './heating-entry-enclosure.js'
-import { alignHeatingFlowLegs, alignHeatingFlowTrunk, offsetHeatingFlowGuide, roundHeatingFlowInlet, shiftHeatingInletLane, smoothHeatingFlowLanes } from './heating-flow-lanes.js'
+import { alignHeatingFlowLegs, alignHeatingFlowTrunk, offsetHeatingFlowGuide, openHeatingFlowTerminal, roundHeatingFlowInlet, shiftHeatingInletLane, shiftHeatingSourceElbow, smoothHeatingFlowLanes, straightenHeatingLead } from './heating-flow-lanes.js'
+import { sharedHeatingBridgeLayouts, spaceHeatingBridgeTail } from './heating-shared-bridge.js'
 import { selectHeatingLanePairs } from './heating-lane-selection.js'
 import { heatingSourceShortcutRooms } from './heating-wall-policy.js'
 import { heatingCurveWallConflict, heatingPathPoints, heatingRouteCorridor, heatingSharedDoors, heatingWallAllowed, routeHeating, simplifyHeatingPath, type HeatingRoutingOptions, type HeatingGrid } from './heating-routing.js'
@@ -25,8 +26,13 @@ type Box = { x: number; y: number; width: number; height: number }
 type RefinementSnapshot = { paths: number[][]; points: Point[][]; sources: number[]; bendRadiusMm: number[]; refined: number[];
   failures: { goal: number; reason: string; point?: Point; detail?: string }[] }
 type PriorityNode = { routes: RefinementSnapshot; edges: [number, number][]; errors: number; cost: number; safeGoals: number; conflict?: [number, number] }
-type SeedWork = { strategy?: string; order: number[]; next: number; routes: RefinementSnapshot }
+type SeedWork = {
+  strategy?: string; order: number[]; next: number; routes: RefinementSnapshot
+  transitOrderChecked?: boolean
+}
 type PriorityWork = { rootDone: number; rootPolicy?: string; laneSeed?: RefinementSnapshot | null; root?: RefinementSnapshot; queue: PriorityNode[]; seen: string[]; expanded: number;
+  feedAlternatives?: Record<number, [Point[], Point[]][]>;
+  bridgeSeed?: { order: number[]; routes: RefinementSnapshot } | null;
   bestSeed?: { routes: RefinementSnapshot; completed: number; blocked: number };
   seedPolicy?: string; seeded?: boolean; pendingSeeds?: SeedWork[]; triedSeeds?: string[]; seed?: SeedWork;
   active?: { node: PriorityNode; branch: number; candidate?: RefinementSnapshot; edges?: [number, number][]; affected?: number[]; next?: number }; solution?: RefinementSnapshot }
@@ -46,6 +52,7 @@ export const heatingConnectionEntryKey = (points: readonly Point[]): string => {
   return ends.every(Boolean) ? JSON.stringify(ends) : ''
 }
 export type HeatingConnectionRefinementState = { fineGrid?: HeatingGrid; priority?: PriorityWork; best?: RefinementSnapshot; bendRadiusMm?: number[]; pass?: number; order?: number[]; triedOrders?: string[]; paths?: number[][]; points?: Point[][]; sources?: number[]; refined?: number[];
+  preferredPrefix?: string[];
   warmPairs?: { coilKey: string; points: Point[][]; bendRadiusMm: number[] }[];
   doorAdapters?: { key: string; work: HeatingDoorAdapterWork }[];
   doorEntries?: { key: string; pipes: RectShape[] }[];
@@ -584,6 +591,24 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
       [...options.obstacles ?? []], { focusPipeIds: new Set(pair.map((goal) => envelopes[goal].id)), checkpoint })
     if (!audit.errors || audit.issues.some((issue) => issue.severity === 'error' &&
       (issue.code !== 'collision' || !issue.point || !nearSource(issue.point)))) return false
+    const obstacles = [...(options.obstacles ?? [])]
+    for (const goal of pair) {
+      const mate = envelopes[goal ^ 1], original = envelopes[goal]
+      const doorOnly = !heatingCurveWallConflict(nativeFloor, geometryFor(original).pieces, {})
+      const walls = doorOnly ? {} : { allowWalls: true, permittedWallCells: nativeWalls }
+      for (const vertices of shiftHeatingSourceElbow(points[goal], radius, grid.step, 'short')) {
+        checkpoint()
+        if (!inSource(vertices[0])) continue
+        const shifted = tube(vertices, goal), geometry = geometryFor(shifted)
+        if (heatingCurveWallConflict(nativeFloor, geometry.pieces, { ...walls, checkpoint }) ||
+          !coherent([shifted, mate]) ||
+          auditHeatingPlan([...fixed, mate, shifted], [], settings.design, obstacles,
+            { focusPipeIds: new Set([mate.id, shifted.id]), strictTubeClearance: true, stopOnConflict: true, checkpoint }).errors) continue
+        installGoal(goal, vertices)
+        if (!refined.includes(goal ^ 1)) refined.push(goal ^ 1)
+        return true
+      }
+    }
     const first = points[pair[0]]
     const direction = (a: Point, b: Point) => {
       const length = Math.hypot(b.x - a.x, b.y - a.y)
@@ -885,6 +910,24 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
         refined.splice(0, refined.length, ...refined.filter((goal) => !rejected.has(goal & ~1)))
         if (state.priority) state.priority.solution = undefined
       } else {
+        const obstacles = [...(options.obstacles ?? [])], preserved = options.preserved ?? []
+        for (const goal of refined) {
+          const original = envelopes[goal]
+          // Keep the existing legal wall transition when a lead already
+          // has one. Door-only leads must stay door-only after straightening.
+          if (heatingCurveWallConflict(nativeFloor, geometryFor(original).pieces, {})) continue
+          const neighbourPipes = [...coils, ...preserved, ...envelopes.filter((_, i) => i !== goal)]
+          for (const vertices of straightenHeatingLead(points[goal], radius)) {
+            checkpoint()
+            const candidate = tube(vertices, goal), geometry = geometryFor(candidate)
+            if (geometry.length >= geometryFor(original).length ||
+              heatingCurveWallConflict(nativeFloor, geometry.pieces, { checkpoint }) ||
+              auditHeatingPlan([...neighbourPipes, candidate], [], settings.design, obstacles,
+                { focusPipeIds: new Set([candidate.id]), stopOnConflict: true, strictTubeClearance: true, checkpoint }).errors) continue
+            installGoal(goal, vertices)
+            break
+          }
+        }
         if (state.priority?.solution) state.priority.solution = snapshot()
         if (state.best) state.best = snapshot()
       }
@@ -909,12 +952,14 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
       const walls = roomWalls(nativeFloor.room[nativeFloor.index(end)])
       const offsets = [0, -radius / 2, radius / 2, -radius, radius]
       const rounded = offsets.map((offset) => smoothHeatingFlowLanes(guide, radius, offset))
-      const candidates = [guide, ...rounded]
+      const candidates = [guide, ...rounded, ...openHeatingFlowTerminal(guide, radius, grid.step)]
       const partner = flowGuide(goal ^ 1)
       for (const width of [diameter, nativeFloor.step, nativeFloor.step * 1.5, nativeFloor.step * 2]) for (const sign of [1, -1]) {
         const adjacent = offsetHeatingFlowGuide(partner, width * sign)
         if (!adjacent) continue
-        candidates.push(...offsets.map((offset) => smoothHeatingFlowLanes(exactEnd(adjacent, end), radius, offset)))
+        const path = exactEnd(adjacent, end)
+        candidates.push(...offsets.map((offset) => smoothHeatingFlowLanes(path, radius, offset)),
+          ...openHeatingFlowTerminal(path, radius, grid.step))
       }
       for (const path of rounded) for (const inlet of roundHeatingFlowInlet(path, radius)) {
         candidates.push(inlet)
@@ -940,17 +985,27 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
       }
       return valid
     })
-    for (const a of choices[0]) for (const b of choices[1]) {
+    const alternatives: [Point[], Point[]][] = []
+    // Keep alternatives on both legs. Exhausting the first supply for
+    // every return before trying the next supply hid viable paired lanes.
+    const combinations = choices[0].flatMap((a, i) => choices[1].map((b, j) => ({ a, b, rank: i + j })))
+      .sort((a, b) => a.rank - b.rank)
+    for (const { a, b } of combinations) {
       checkpoint()
+      if (alternatives.length >= 8) break
       const candidates = [a.candidate, b.candidate]
+      if ((geometryFor(coils[circuit]).length + candidates.reduce((sum, pipe) => sum + geometryFor(pipe).length, 0)) *
+        scale / 8000 + limits.allowanceM > limits.maxCircuitLengthM + .05 && alternatives.length) continue
       if (!coherent(candidates) || auditHeatingPlan(candidates, [], settings.design, [],
         { stopOnConflict: true, strictTubeClearance: true, checkpoint }).errors) continue
       if (heatingEntrySealsOtherLaunch(coils[circuit], candidates, fixed, settings, scale, {
         grid, nativeFloor, nativeWallCells: nativeWalls, permittedWallCells: options.permittedWallCells,
         source: options.sourcePosition, sourceRadiusMm: options.sourceRadiusMm, obstacles: options.obstacles, checkpoint, baseline: launchBaseline })) continue
-      installPair(circuit, [a.vertices, b.vertices]); return true
+      alternatives.push([a.vertices, b.vertices])
     }
-    return false
+    if (!alternatives.length) return false
+    if (state.priority) (state.priority.feedAlternatives ??= {})[circuit] = alternatives
+    installPair(circuit, alternatives[0]); return true
   }
   if (coils.length > 1) {
     // Conflict-driven priorities replan only an actual blocker and its dependants.
@@ -965,7 +1020,7 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
           bendRadiusMm: search.root.bendRadiusMm.slice(circle * 2, circle * 2 + 2) })
         state.warmPairs = cached.slice(-32)
       }
-      search.rootDone = 0; search.root = undefined; search.laneSeed = undefined; search.seedPolicy = undefined
+      search.rootDone = 0; search.root = undefined; search.laneSeed = undefined; search.bridgeSeed = undefined; search.seedPolicy = undefined
       search.seeded = false; search.seed = undefined; search.queue = []; search.active = undefined
       search.rootPolicy = 'paired-corridors-v3'
     }
@@ -1041,7 +1096,76 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
           safeGoals: coils.filter((coil) => !errors.some((issue) => issue.circuits.includes(coil.heating!.circuitId!))).length * 2, cost: envelopes.reduce((sum, pipe) => sum + heatingPipeGeometry(pipe).length, 0),
           ...(conflict?.length === 2 && conflict.every((id) => id >= 0) ? { conflict: conflict as [number, number] } : {}) }
       }
-      if (options.sourcePosition && coils.length >= 4 && search.laneSeed === undefined) {
+      if (options.sourcePosition && coils.length >= 4 && search.bridgeSeed === undefined) {
+        const root = search.root!
+        restore(root)
+        const fixed = [...coils, ...(options.preserved ?? [])], obstacles = [...(options.obstacles ?? [])]
+        const issues = auditHeatingPlan([...fixed, ...envelopes], [], settings.design, obstacles,
+          { strictTubeClearance: true, checkpoint }).issues
+        const hasConflict = (a: number, b: number) => issues.some((issue) => issue.code === 'collision' && issue.severity === 'error' &&
+          issue.circuits.includes(coils[a].heating!.circuitId!) && issue.circuits.includes(coils[b].heating!.circuitId!))
+        let best = issues.filter((issue) => issue.severity === 'error').length
+        let bridgeSeed: PriorityWork['bridgeSeed'] = null
+        for (const { order, layouts } of sharedHeatingBridgeLayouts(root.points, radius, grid.step, diameter, hasConflict)) {
+          const circuitOrder = [...new Set(order.map((goal) => goal >> 1))]
+          const other = envelopes.filter((_, goal) => !order.includes(goal))
+          let valid = 0
+          const bridgePipes = (vertices: Point[][]) => vertices.map((points, i) => tube(points, order[i], root.bendRadiusMm[order[i]]))
+          const checkBridge = (candidates: RectShape[]) => {
+            if (candidates.some((pipe) => {
+              const curve = geometryFor(pipe)
+              const cell = nativeFloor.index(curve.points[0])
+              return !sourceEnd(curve.points[0]) || nativeFloor.room[cell] !== sourceRoomId ||
+                curve.bends.some((bend) => bend.radiusMm < limits.minBendRadiusMm - .1) ||
+                heatingCurveWallConflict(nativeFloor, curve.pieces, { checkpoint })
+            })) return false
+            const exceedsLength = circuitOrder.some((circle) => {
+              const length = geometryFor(coils[circle]).length + candidates.reduce((sum, pipe, i) =>
+                sum + ((order[i] >> 1) === circle ? geometryFor(pipe).length : 0), 0)
+              return length * scale / 8000 + limits.allowanceM > limits.maxCircuitLengthM + .05
+            })
+            if (exceedsLength) return false
+            const ids = new Set(candidates.map((pipe) => pipe.id))
+            return !auditHeatingPlan([...fixed, ...candidates], [], settings.design, obstacles,
+              { strictTubeClearance: true, focusPipeIds: ids, stopOnConflict: true, checkpoint }).errors
+          }
+          const tightPairs = (pipes: RectShape[]) => auditHeatingPlan(pipes, [], settings.design, [],
+            { strictTubeClearance: true, reportTightClearanceMm: 1, checkpoint }).issues.filter((issue) => issue.code === 'tight-clearance')
+          for (const layout of layouts) {
+            checkpoint()
+            let vertices = layout, candidates = bridgePipes(vertices)
+            if (!checkBridge(candidates)) continue
+            const tight = tightPairs(candidates)
+            if (tight.length) {
+              outer: for (const [index, points] of vertices.entries()) {
+                const id = candidates[index].heating!.circuitId!
+                if (!tight.some((issue) => issue.circuits.includes(id))) continue
+                for (const shifted of spaceHeatingBridgeTail(points, grid.step)) {
+                  const alternative = vertices.map((p, i) => i === index ? shifted : p)
+                  const pipes = bridgePipes(alternative)
+                  if (tightPairs(pipes).length || !checkBridge(pipes)) continue
+                  vertices = alternative; candidates = pipes
+                  break outer
+                }
+              }
+              if (vertices === layout) continue
+            }
+            const score = auditHeatingPlan([...fixed, ...other, ...candidates], [], settings.design, obstacles,
+              { strictTubeClearance: true, checkpoint }).errors
+            if (score <= best && (!bridgeSeed || score < best)) {
+              best = score
+              order.forEach((goal, i) => installGoal(goal, vertices[i], root.bendRadiusMm[goal]))
+              bridgeSeed = { order: circuitOrder, routes: snapshot() }
+              if (!score) { search.solution = bridgeSeed.routes; break }
+              restore(root)
+            }
+            if (++valid >= 12) break
+          }
+          if (search.solution) break
+        }
+        search.bridgeSeed = bridgeSeed
+      }
+      if (!search.solution && options.sourcePosition && coils.length >= 4 && search.laneSeed === undefined) {
         // Independently rounded roots tend to crowd the same threshold. Test
         // the lanes together so moving one tube can open space for its neighbour.
         const root = search.root!
@@ -1053,8 +1177,11 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
           const out = roomWalls(nativeFloor.room[nativeFloor.index(endpoints[goal])])
           const exact = exactEnd(guide, endpoints[goal])
           const candidates = [
-            ...[0, -radius, radius].map((offset) => smoothHeatingFlowLanes(exact, radius, offset)),
+            ...straightenHeatingLead(root.points[goal], radius),
+            ...openHeatingFlowTerminal(exact, radius, grid.step),
             ...alignHeatingFlowTrunk(root.points[goal], simplifyHeatingPath(flows[goal].cells.map(grid.point)), radius, grid.step),
+            ...(search.feedAlternatives?.[goal >> 1]?.map((pair) => pair[goal % 2]) ?? []),
+            ...[0, -radius, radius].map((offset) => smoothHeatingFlowLanes(exact, radius, offset)),
             ...alignHeatingFlowLegs(root.points[goal], guide, radius, grid.step)
           ]
           const tried = new Set([JSON.stringify(root.points[goal])])
@@ -1121,6 +1248,32 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
         search.seedPolicy = 'native-room-local-order-v17'; search.seeded = false; search.seed = undefined
         search.triedSeeds = []; search.pendingSeeds = seedOrders.map((order) => ({ order, next: 0,
           routes: { ...(search.laneSeed ?? search.root!), refined: [], failures: [] } }))
+        if (search.bridgeSeed) {
+          const { order, routes } = search.bridgeSeed
+          search.pendingSeeds.unshift({ strategy: 'shared-bridge', order: [...order, ...seedOrders[0].filter((circle) => !order.includes(circle))],
+            next: order.length, routes: { ...routes, refined: order.flatMap((circle) => [circle * 2, circle * 2 + 1]), failures: [] } })
+        }
+        if (state.preferredPrefix?.length) {
+          const root = search.root!
+          restore(root)
+          const ids = new Map(coils.map((coil, circle) => [heatingConnectionEntryKey(geometryFor(coil).points), circle]))
+          const order = [...new Set(state.preferredPrefix.flatMap((key) => ids.has(key) ? [ids.get(key)!] : []))]
+          const fixed = [...coils, ...(options.preserved ?? [])], obstacles = [...(options.obstacles ?? [])]
+          const keep: number[] = []
+          for (const circuit of order) {
+            checkpoint()
+            const pair = [envelopes[circuit * 2], envelopes[circuit * 2 + 1]]
+            if (auditHeatingPlan([...fixed, ...pair], [], settings.design, obstacles, {
+              strictTubeClearance: true, focusPipeIds: new Set(pair.map((pipe) => pipe.id)), stopOnConflict: true, checkpoint
+            }).errors) continue
+            fixed.push(...pair)
+            keep.push(circuit)
+          }
+          if (keep.length > (search.bridgeSeed?.order.length ?? 0)) search.pendingSeeds.unshift({
+            strategy: 'retained-layout-prefix', order: [...keep, ...seedOrders[0].filter((circle) => !keep.includes(circle))],
+            next: keep.length, routes: { ...root, refined: keep.flatMap((circle) => [circle * 2, circle * 2 + 1]), failures: [] }
+          })
+        }
         if (warm) {
           const goals = new Set(warm.routes.refined)
           const completed = [...new Set(warm.routes.refined.map((goal) => goal >> 1))]
@@ -1158,12 +1311,38 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
         restore(seed.routes)
         for (; seed.next < seed.order.length; seed.next++) {
           checkpoint()
+          if (!seed.transitOrderChecked && seed.next >= Math.ceil(coils.length * 2 / 3) && seed.next <= coils.length - 3) {
+            seed.transitOrderChecked = true
+            const pending = seed.order.slice(seed.next)
+            const sharedRoom = [...rooms.values()].find((members) => members.includes(pending[0]))!
+            const independent = pending.filter((circle) => !sharedRoom.includes(circle))
+            if (independent.length && independent.length < pending.length - 1) {
+              // Reserve the short routes to other rooms before another pair
+              // fills the already busy trunk to the current room.
+              const order = [...seed.order.slice(0, seed.next), ...independent.sort((a, b) => reach(a) - reach(b)),
+                ...pending.filter((circle) => sharedRoom.includes(circle))]
+              const signature = order.join(',')
+              if (signature !== seed.order.join(',') && !search.triedSeeds!.includes(signature)) {
+                seed.order = order
+                search.triedSeeds![search.triedSeeds!.length - 1] = signature
+              }
+            }
+          }
           const circle = seed.order[seed.next], pair = [circle * 2, circle * 2 + 1]
           const accepted = [...refined], ids = new Set(pair.map((goal) => envelopes[goal].id))
-          const audit = auditHeatingPlan([...coils, ...(options.preserved ?? []), ...[...accepted, ...pair].map((goal) => envelopes[goal])],
-            [], settings.design, [...(options.obstacles ?? [])], { focusPipeIds: ids, stopOnConflict: true, checkpoint })
+          const fixed = [...coils, ...(options.preserved ?? []), ...accepted.map((goal) => envelopes[goal])]
+          const audit = auditHeatingPlan([...fixed, ...pair.map((goal) => envelopes[goal])], [], settings.design, [...(options.obstacles ?? [])],
+            { focusPipeIds: ids, stopOnConflict: true, strictTubeClearance: true, checkpoint })
           if (!audit.errors) { for (const goal of pair) if (!refined.includes(goal)) refined.push(goal) }
-          else if (!connectPair(circle)) break
+          else {
+            const alternative = search.feedAlternatives?.[circle]?.find((vertices) => {
+              const feeds = vertices.map((points, index) => tube(points, pair[index]))
+              return !auditHeatingPlan([...fixed, ...feeds], [], settings.design, [...(options.obstacles ?? [])],
+                { focusPipeIds: ids, stopOnConflict: true, strictTubeClearance: true, checkpoint }).errors
+            })
+            if (alternative) installPair(circle, alternative)
+            else if (!connectPair(circle)) break
+          }
           seed.routes = snapshot()
           options.onProgress?.(refined.length, coils.length, state.routeAttempts ?? 0)
         }
@@ -1182,31 +1361,29 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
             // rooms need different local port orders; flipping one global
             // order throws away the room combinations that already worked.
             const blocked = seed.order[seed.next], members = [...rooms.values()].find((group) => group.includes(blocked))!
-            const first = seed.order.findIndex((circle) => members.includes(circle))
             const local = seed.order.filter((circle) => members.includes(circle)), index = local.indexOf(blocked)
-            if (parallelEntries(members)) {
-              const sorted = [...local].sort((a, b) => reach(b) - reach(a))
-              const canonical = [...seed.order.slice(0, first), ...sorted, ...seed.order.slice(first + local.length)]
-              if (!search.triedSeeds!.includes(canonical.join(','))) {
-                search.pendingSeeds = search.pendingSeeds!.filter((other) => other.order.join(',') !== canonical.join(','))
-                search.pendingSeeds.push({ strategy: 'room-canonical', order: canonical, next: first,
-                  routes: { ...seed.routes, refined: seed.order.slice(0, first).flatMap((circle) => [circle * 2, circle * 2 + 1]), failures: [] } })
-              }
+            // The room can appear at several positions after transit routes
+            // were advanced. Keep audited pairs from every other room.
+            const keep = seed.order.slice(0, seed.next).filter((circle) => !members.includes(circle))
+            const remaining = seed.order.slice(seed.next).filter((circle) => !members.includes(circle))
+            const tryRoomOrder = (order: number[], strategy: string) => {
+              const candidate = [...keep, ...order, ...remaining]
+              const signature = candidate.join(',')
+              if (search.triedSeeds!.includes(signature)) return
+              search.pendingSeeds = search.pendingSeeds!.filter((other) => other.order.join(',') !== signature)
+              search.pendingSeeds.push({ strategy, order: candidate, next: keep.length,
+                routes: { ...seed.routes, refined: keep.flatMap((circle) => [circle * 2, circle * 2 + 1]), failures: [] } })
             }
+            if (parallelEntries(members)) tryRoomOrder([...local].sort((a, b) => reach(b) - reach(a)), 'room-canonical')
             for (let insertion = index - 1; insertion >= 0; insertion--) {
               const changed = local.filter((circle) => circle !== blocked); changed.splice(insertion, 0, blocked)
-              const repaired = [...seed.order.slice(0, first), ...changed, ...seed.order.slice(first + local.length)]
-              if (!search.triedSeeds!.includes(repaired.join(','))) {
-                search.pendingSeeds = search.pendingSeeds!.filter((other) => other.order.join(',') !== repaired.join(','))
-                search.pendingSeeds.push({ strategy: 'room-local', order: repaired, next: first, routes: { ...seed.routes,
-                  refined: seed.order.slice(0, first).flatMap((circle) => [circle * 2, circle * 2 + 1]), failures: [] } })
-              }
+              tryRoomOrder(changed, 'room-local')
             }
             // A nearby transit room can own the inside of a shared bend.
             // If local swaps cannot open it, give that room the trunk first.
             const promoted = [...[...members].sort((a, b) => reach(b) - reach(a)),
               ...seed.order.filter((circle) => !members.includes(circle))]
-            if (first > 0 && !search.triedSeeds!.includes(promoted.join(','))) {
+            if (keep.length && !search.triedSeeds!.includes(promoted.join(','))) {
               search.pendingSeeds = search.pendingSeeds!.filter((other) => other.order.join(',') !== promoted.join(','))
               search.pendingSeeds.push({ strategy: members.length === 1 || seed.next < coils.length - 2 ? 'bottleneck-room' : undefined,
                 order: promoted, next: 0, routes: { ...seed.routes, refined: [], failures: [] } })

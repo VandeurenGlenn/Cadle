@@ -23,6 +23,7 @@ export type HeatingCoverageRepairOptions = {
   checkpoint?: () => void
   maxCandidates?: number
   maxAccepted?: number
+  rebalanceRuns?: boolean
   /** Search only; the initial whole-floor measurement is always completed. */
   searchMs?: number
   /** Must have been measured from these exact pipes and this native grid. */
@@ -201,6 +202,36 @@ const patchSpacingFits = (patch: RectShape, others: readonly RectShape[], scale:
   return true
 }
 
+/** Redistribute a wide interior lane or deepen an existing offset. A whole
+ * straight run keeps the approach to a short gap clear of two new S bends. */
+function* rebalancedRunCandidates(points: readonly Point[], box: Box, radius: number, pitch: number,
+  reach: number, step: number): Generator<Point[]> {
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const along = box.width >= box.height ? 'x' : 'y', across = along === 'x' ? 'y' : 'x'
+  const runs = points.slice(1).flatMap((b, index) => {
+    const a = points[index]
+    if (index < 2 || index + 2 >= points.length - 1 || Math.abs(a[across] - b[across]) > 1e-6 ||
+      Math.abs(a[along] - b[along]) < radius * 4 || centre[along] < Math.min(a[along], b[along]) ||
+      centre[along] > Math.max(a[along], b[along])) return []
+    const offset = centre[across] - a[across]
+    if (Math.abs(offset) <= reach || Math.abs(offset) > pitch * 2) return []
+    const before = points[index - 1], after = points[index + 2]
+    // Preserve orthogonal joins and existing short lateral transitions.
+    if ([before[along] - a[along], after[along] - b[along]].some((d) => Math.abs(d) > 2 * radius + 1e-6)) return []
+    const existingOffset = Math.sign(a[across] - before[across]) === Math.sign(offset) &&
+      Math.sign(b[across] - after[across]) === Math.sign(offset)
+    return [{ index, offset, existingOffset }]
+  }).sort((a, b) => Math.abs(a.offset) - Math.abs(b.offset)).slice(0, 3)
+  for (const run of runs) {
+    const maxShift = Math.min(Math.abs(run.offset) - reach / 2, pitch * (run.existingOffset ? 1 : .4))
+    const sign = Math.sign(run.offset)
+    for (let shift = Math.floor((maxShift + 1e-7) * 2 / step) * step / 2; shift >= step / 2; shift -= step / 2) {
+      yield simplifyHeatingPath(points.map((p, index) => index === run.index || index === run.index + 1
+        ? { ...p, [across]: p[across] + sign * shift } : p))
+    }
+  }
+}
+
 /** Move only the middle of a long run. The original ends, adjacent corners
  * and pipe ports remain fixed; the two shallow S transitions retain R turns. */
 function* shiftedRunCandidates(points: readonly Point[], box: Box, radius: number, pitch: number,
@@ -255,6 +286,31 @@ export const repairHeatingCoverageLoops = (native: HeatingGrid, input: readonly 
   const maxCandidates = Math.max(0, Math.floor(options.maxCandidates ?? 24)), maxAccepted = Math.max(0, Math.floor(options.maxAccepted ?? 2))
   const reject = (reason: string) => { result.rejected[reason] = (result.rejected[reason] ?? 0) + 1 }
   result.uncoveredCells = Math.round(gapM2(result.coverage) / (native.step * scale / 8000) ** 2)
+  // Check new whole-run geometry against a conservative wall stencil. The
+  // unchanged parts keep their already validated geometry and door joints.
+  const insideWallSetback = (original: ReturnType<typeof heatingPipeGeometry>, candidate: ReturnType<typeof heatingPipeGeometry>, setback: number) => {
+    const key = ({ a, b }: { a: Point; b: Point }) => JSON.stringify([a.x, a.y, b.x, b.y])
+    const unchanged = new Set(original.pieces.map(key))
+    const limit = setback + native.step * Math.SQRT1_2
+    const cells = Math.ceil(limit / native.step + .5)
+    for (const piece of candidate.pieces) {
+      if (unchanged.has(key(piece))) continue
+      const count = Math.max(1, Math.ceil(length(piece.a, piece.b) / (native.step / 2)))
+      for (let i = 0; i <= count; i++) {
+        const point = { x: piece.a.x + (piece.b.x - piece.a.x) * i / count, y: piece.a.y + (piece.b.y - piece.a.y) * i / count }
+        const cell = native.index(point)
+        if (cell < 0) return false
+        const x = cell % native.width, y = Math.floor(cell / native.width)
+        for (let row = Math.max(0, y - cells); row <= Math.min(y + cells, native.height - 1); row++) {
+          for (let column = Math.max(0, x - cells); column <= Math.min(x + cells, native.width - 1); column++) {
+            const next = row * native.width + column
+            if (native.wall[next] && length(point, native.point(next)) < limit) return false
+          }
+        }
+      }
+    }
+    return true
+  }
   const lockedCircuits = new Set(input.filter((p) => p.locked || p.heating?.circuitLocked).map((p) => p.heating?.circuitId))
   const geometryCache = new WeakMap<RectShape, ReturnType<typeof heatingPipeGeometry>>()
   const geometryFor = (pipe: RectShape) => { let geometry = geometryCache.get(pipe); if (!geometry) { geometry = heatingPipeGeometry(pipe); geometryCache.set(pipe, geometry) }; return geometry }
@@ -284,6 +340,7 @@ export const repairHeatingCoverageLoops = (native: HeatingGrid, input: readonly 
         return (limits.minBendRadiusMm * 2 + data.diameterMm) * 8 / scale
       }))
       const reviewRooms = new Set(result.coverage.rooms.filter((room) => room.gapM2 > Math.max(.05, room.eligibleM2 * .02)).map((room) => room.key))
+      if (options.rebalanceRuns && !reviewRooms.size) break
       const gaps = heatingCoverageRepairGaps(native, result.pipes, scale, settings.spacingMm, settings.edgeMm ?? 100, 0, checkpoint,
         reviewRooms.size ? reviewRooms : undefined, minimum)
       result.uncoveredCells = gaps.uncovered
@@ -309,17 +366,24 @@ export const repairHeatingCoverageLoops = (native: HeatingGrid, input: readonly 
               if (cell >= 0 && native.wall[cell] && !native.door[cell]) allowedWalls.add(cell)
             }
           }
-          for (const points of shiftedRunCandidates(original.points, box, radius, pitch, reach, data.pipeRole === 'loop')) {
+          const rebalance = options.rebalanceRuns ?? false
+          const candidates = rebalance
+            ? data.pipeRole === 'loop' ? rebalancedRunCandidates(original.points, box, radius, pitch, reach, native.step) : []
+            : shiftedRunCandidates(original.points, box, radius, pitch, reach, data.pipeRole === 'loop')
+          for (const points of candidates) {
             checkpoint()
             if (result.attempts >= maxCandidates) { result.bounded = true; break runProposals }
             result.attempts++
             const candidate = pipe(host, points), geometry = geometryFor(candidate)
             if (!samePorts(original.points, geometry.points)) { reject('run-ports'); continue }
             if (heatingCurveWallConflict(native, geometry.pieces, { allowWalls: true, permittedWallCells: allowedWalls })) { reject('run-wall'); continue }
+            if (rebalance && !insideWallSetback(original, geometry, ((settings.edgeMm ?? 100) + data.diameterMm / 2) * 8 / scale)) {
+              reject('run-setback'); continue
+            }
             const updated = result.pipes.map((p) => p === host ? candidate : p)
             if (!totalsFit(updated)) { reject('length-budget'); continue }
             const audit = checkHeatingPlan(updated, [], undefined, options.obstacles, { focusPipeIds: new Set([host.id]), geometryFor,
-              stopOnConflict: true, checkpoint })
+              stopOnConflict: true, strictTubeClearance: rebalance, checkpoint })
             if (audit.errors) { reject(`run-${audit.issues.find((issue) => issue.severity === 'error')?.code ?? 'unknown'}`); continue }
             const coverage = measureHeatingCoverage(native, updated, scale, settings.spacingMm, settings.edgeMm ?? 100, checkpoint, false).coverage
             const reduction = gapM2(result.coverage) - gapM2(coverage), cellM2 = (native.step * scale / 8000) ** 2
@@ -334,6 +398,7 @@ export const repairHeatingCoverageLoops = (native: HeatingGrid, input: readonly 
         }
       }
       if (accepted) continue
+      if (options.rebalanceRuns) break
       if (result.attempts >= maxCandidates) { result.bounded = true; break }
       proposals: for (const box of gaps.rectangles) {
         const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }

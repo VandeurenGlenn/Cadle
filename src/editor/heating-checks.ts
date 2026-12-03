@@ -37,7 +37,7 @@ const separation = (a: Point, b: Point, c: Point, d: Point) => {
 
 export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly HeatingScheduleRow[], design?: HeatingDesignInputs,
   obstacles: Box[] = [], options: { focusPipeIds?: ReadonlySet<string>; checkpoint?: () => void;
-    geometryFor?: typeof heatingPipeGeometry; stopOnConflict?: boolean; strictTubeClearance?: boolean } = {}): HeatingAudit => {
+    geometryFor?: typeof heatingPipeGeometry; stopOnConflict?: boolean; strictTubeClearance?: boolean; reportTightClearanceMm?: number } = {}): HeatingAudit => {
   const pipes = shapes.filter((s): s is RectShape => s.kind === 'rect' && s.heating?.kind === 'pipe' && Boolean(s.heating.circuitId))
   const issues: HeatingCheck[] = [], seen = new Set<string>()
   const add = (key: string, issue: HeatingCheck) => { if (!seen.has(key)) { seen.add(key); issues.push(issue) } }
@@ -45,6 +45,7 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
     reviews: issues.filter((i) => i.severity === 'review').length })
   const manifold = shapes.find((s) => s.kind === 'rect' && s.heating?.kind === 'manifold') as RectShape | undefined
   const scale = manifold?.heating?.drawingScale ?? pipes[0]?.heating?.drawingScale ?? 100
+  const tightClearance = Math.max(0, options.reportTightClearanceMm ?? 0) * 8 / scale
   const clearanceTolerance = options.strictTubeClearance ? 1e-7 : 8 / scale
   const inManifoldZone = (p: Point) => manifold && manifold.heating?.connectionMode !== 'zone' && p.x >= Math.min(manifold.start.x, manifold.end.x) - 1600 / scale &&
     p.x <= Math.max(manifold.start.x, manifold.end.x) + 1600 / scale && p.y >= Math.min(manifold.start.y, manifold.end.y) - 1600 / scale &&
@@ -83,10 +84,11 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
   // Spatial buckets avoid comparing every piece of every pipe against the whole drawing.
   type Entry = { pipe: number; piece: number; minX: number; minY: number }
   const buckets = new Map<string, Entry[]>(), bucket = 4000 / scale
+  const tightPairs = new Map<string, { distance: number; issue: HeatingCheck }>()
   let comparisons = 0
   for (const [i, geometry] of geometries.entries()) for (const [j, piece] of geometry.pieces.entries()) {
     options.checkpoint?.()
-    const diameter = pipes[i].heating!.diameterMm * 8 / scale
+    const diameter = pipes[i].heating!.diameterMm * 8 / scale + tightClearance / 2
     const minX = Math.floor((Math.min(piece.a.x, piece.b.x) - diameter) / bucket), maxX = Math.floor((Math.max(piece.a.x, piece.b.x) + diameter) / bucket)
     const minY = Math.floor((Math.min(piece.a.y, piece.b.y) - diameter) / bucket), maxY = Math.floor((Math.max(piece.a.y, piece.b.y) + diameter) / bucket)
     const entry: Entry = { pipe: i, piece: j, minX, minY }
@@ -104,7 +106,7 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
         const minimum = (first.diameterMm + second.diameterMm) * 4 / scale
         const dx = Math.max(0, Math.min(a.a.x, a.b.x) - Math.max(b.a.x, b.b.x), Math.min(b.a.x, b.b.x) - Math.max(a.a.x, a.b.x))
         const dy = Math.max(0, Math.min(a.a.y, a.b.y) - Math.max(b.a.y, b.b.y), Math.min(b.a.y, b.b.y) - Math.max(a.a.y, a.b.y))
-        if (Math.hypot(dx, dy) + clearanceTolerance >= minimum) continue
+        if (Math.hypot(dx, dy) >= minimum + (tightClearance || -clearanceTolerance)) continue
         const distance = separation(a.a, a.b, b.a, b.b)
         if (other.pipe === i) {
           const pa = project(distance.point, a.a, a.b), pb = project(distance.point, b.a, b.b)
@@ -113,12 +115,20 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
           // fillet introduces more than one primitive between them. This is not a crossing.
           if (Math.abs(alongA - alongB) < minimum * 2.5) continue
         }
-        if (distance.distance + clearanceTolerance >= minimum) continue
         const sameCircuit = first.circuitId === second.circuitId
         const endsA = [geometries[other.pipe].points[0], geometries[other.pipe].points.at(-1)!]
         const endsB = [geometries[i].points[0], geometries[i].points.at(-1)!]
         if (sameCircuit && other.pipe !== i && endsA.some((p) => endsB.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6 && Math.hypot(p.x - distance.point.x, p.y - distance.point.y) < minimum * 1.5))) continue
-        const ids = [...new Set([first.circuitId!, second.circuitId!])].sort(), severity = inManifoldZone(distance.point) ? 'review' : 'error'
+        const ids = [...new Set([first.circuitId!, second.circuitId!])].sort()
+        if (distance.distance + clearanceTolerance >= minimum) {
+          const free = (distance.distance - minimum) * scale / 8, key = ids.join(':')
+          if (tightClearance && distance.distance < minimum + tightClearance && free < (tightPairs.get(key)?.distance ?? Infinity)) {
+            tightPairs.set(key, { distance: free, issue: { code: 'tight-clearance', severity: 'review', circuits: ids, point: distance.point,
+              message: `${ids.join(' / ')}: ${Math.max(0, free).toFixed(1)} mm vrije ruimte tussen de buizen.` } })
+          }
+          continue
+        }
+        const severity = inManifoldZone(distance.point) ? 'review' : 'error'
         add(`collision:${ids.join(':')}:${severity}`, { code: 'collision', severity, circuits: ids, point: distance.point,
           message: `${ids.join(' / ')}: kruising of onvoldoende ruimte tussen buizen${severity === 'review' ? ' bij de verdeler' : ''}.` })
         if (options.stopOnConflict && severity === 'error') return audit()
@@ -126,6 +136,7 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
       entries.push(entry); buckets.set(key, entries)
     }
   }
+  for (const [key, { issue }] of tightPairs) if (!seen.has(`collision:${key}:error`)) add(`tight:${key}`, issue)
   for (const row of rows) {
     const limit = heatingDesignLimits(row.diameterMm, design)
     const h = row.hydraulics, floor = row.floor

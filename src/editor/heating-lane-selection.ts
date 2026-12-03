@@ -50,5 +50,50 @@ export const selectHeatingLanePairs = (pairs: readonly Pair[][],
     }
     if (!changed) break
   }
-  return chosen
+  // A row of nested bends can require several adjacent pairs to move
+  // together. At a local minimum try a bounded search of the actual
+  // conflicts, keeping the best known arrangement if it runs out of work.
+  const seen = new Set<string>()
+  let remaining = 120, best = [...chosen]
+  const allConflicts = (choices: readonly Pair[]) => {
+    const edges: [number, number][] = []
+    for (let a = 0; a < choices.length; a++) for (let b = a + 1; b < choices.length; b++)
+      if (clash(a, choices[a], b, choices[b])) edges.push([a, b])
+    return edges
+  }
+  let bestCount = allConflicts(best).length
+  const search = (choices: Pair[], depth: number) => {
+    if (!bestCount || depth > 5 || remaining-- <= 0) return
+    checkpoint()
+    const key = choices.map((pair) => pair.join(',')).join(':')
+    if (seen.has(key)) return
+    seen.add(key)
+    const edges = allConflicts(choices)
+    if (edges.length < bestCount) { best = choices; bestCount = edges.length }
+    if (!edges.length || edges.length > bestCount + 2) return
+    const degree = new Map<number, number>()
+    for (const [a, b] of edges) {
+      degree.set(a, (degree.get(a) ?? 0) + 1)
+      degree.set(b, (degree.get(b) ?? 0) + 1)
+    }
+    const [a, b] = edges.reduce((first, next) => degree.get(first[0])! + degree.get(first[1])! >=
+      degree.get(next[0])! + degree.get(next[1])! ? first : next)
+    const branches = [a, b].flatMap((circuit) => {
+      const current = choices[circuit]
+      return pairs[circuit].filter((option) => option[0] !== current[0] || option[1] !== current[1]).map((option) => {
+        checkpoint()
+        const cost = choices.reduce((count, peer, other) =>
+          count + Number(other !== circuit && clash(circuit, option, other, peer)), 0)
+        return { circuit, option, cost }
+      })
+    }).sort((a, b) => a.cost - b.cost).slice(0, 10)
+    for (const { circuit, option } of branches) {
+      if (!bestCount || remaining <= 0) break
+      const next = [...choices]
+      next[circuit] = option
+      search(next, depth + 1)
+    }
+  }
+  if (bestCount) search(chosen, 0)
+  return best
 }

@@ -9,14 +9,72 @@ import { createHeatingPipe, heatingPipeData } from '../src/editor/heating-pipe.t
 import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
 import { heatingPointClearance } from '../src/editor/heating-clearance.ts'
 import { sanitizeHeating } from '../src/editor/heating-plan.ts'
-import { alignHeatingFlowLegs, alignHeatingFlowTrunk, roundHeatingFlowInlet, smoothHeatingFlowLanes } from '../src/editor/heating-flow-lanes.ts'
+import { alignHeatingFlowLegs, alignHeatingFlowTrunk, openHeatingFlowTerminal, roundHeatingFlowInlet, shiftHeatingSourceElbow, smoothHeatingFlowLanes, straightenHeatingLead } from '../src/editor/heating-flow-lanes.ts'
 import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
+import { sharedHeatingBridgeLayouts } from '../src/editor/heating-shared-bridge.ts'
 import { selectHeatingLanePairs } from '../src/editor/heating-lane-selection.ts'
 
 test('two conflicting circuit pairs can move together while a clear circuit stays put', () => {
   const choices = selectHeatingLanePairs([[[0, 0], [1, 1]], [[0, 0], [1, 1]], [[0, 0], [1, 1]]],
     (i, a, j, b) => i < 2 && j < 2 && (!a[0] || !b[0]))
   assert.deepEqual(choices, [[1, 1], [1, 1], [0, 0]])
+})
+
+test('three tight pairs can move together when only the joint change clears the crossing', () => {
+  const values: [number, number][] = [[0, 0], [1, 1]]
+  const choices = selectHeatingLanePairs([values, values, values], (i, a, j, b) =>
+    i < 2 && j < 2 ? !a[0] || !b[0] : a[0] !== b[0])
+  assert.deepEqual(choices, [[1, 1], [1, 1], [1, 1]])
+})
+
+test('a short terminal can round at R80 by moving its cross-run and door lane', () => {
+  const route = [[80, 60], [80, 44], [344, 44], [344, 67], [316, 67], [316, 70]]
+    .map(([x, y]) => ({ x, y }))
+  const variants = [...openHeatingFlowTerminal(route, 6.4, .8)]
+  assert.ok(variants.some((points) => {
+    const pipe = createHeatingPipe('terminal', points, { ...heatingPipeData(100), automatic: true })
+    const geometry = heatingPipeGeometry(pipe)
+    return points[1].y === 40.8 && points[2].y === 40.8 && points.at(-2)?.x === 316 &&
+      points.at(-1)?.y === 70 && geometry.bends.every((bend) => bend.radiusMm >= 79.9)
+  }))
+})
+
+test('a shared bridge keeps three pairs ordered on both sides of the doorway', () => {
+  const routes = [0, 1, 2, 3, 4, 5].map((i) => [
+    [10 + i, 70], [10 + i, 40 + i], [140 - i, 40 + i], [140 - i, 95 + i],
+    [160 - i, 95 + i], [160 - i, 160 + (i === 2 ? 3 : i === 3 ? 2 : i) * 4],
+    [182 + i, 190 + i], [182 + i, 210]
+  ].map(([x, y]) => ({ x, y })))
+  assert.equal([...sharedHeatingBridgeLayouts(routes, 6, .8, 1.28, () => false)].length, 0)
+  const [bridge] = sharedHeatingBridgeLayouts(routes, 6, .8, 1.28, (a, b) => a !== b)
+  assert.deepEqual(bridge.order, [0, 1, 3, 2, 4, 5])
+  const [layout] = bridge.layouts
+  for (const [i, points] of layout.entries()) {
+    assert.deepEqual(points.slice(-2), routes[bridge.order[i]].slice(-2))
+    if (i) {
+      assert.ok(points[0].x > layout[i - 1][0].x)
+      assert.ok(points[4].x < layout[i - 1][4].x)
+      assert.ok(points[4].y > layout[i - 1][4].y)
+    }
+  }
+})
+
+test('a source elbow can change lanes without moving the coil approach', () => {
+  const route = [[20, 70], [20, 44], [180, 44], [182, 38], [188, 38], [188, 30]]
+    .map(([x, y]) => ({ x, y }))
+  const variants = [...shiftHeatingSourceElbow(route, 6.4, .8)]
+  assert.ok(variants.some((points) => points[0].x < 20 && points[1].y !== 44))
+  assert.ok(variants.every((points) => JSON.stringify(points.slice(3)) === JSON.stringify(route.slice(3))))
+})
+
+test('straightening removes a small excursion and aligns a long lead while keeping its ends', () => {
+  const asPoints = (xy: number[][]) => xy.map(([x, y]) => ({ x, y }))
+  const jog = asPoints([[0, 0], [20, 0], [30, 3], [50, 3], [60, 0], [80, 0], [80, 20]])
+  assert.deepEqual([...straightenHeatingLead(jog, 6.4)][0], asPoints([[0, 0], [80, 0], [80, 20]]))
+  assert.deepEqual([...straightenHeatingLead(jog, 2)], [])
+  const slanted = asPoints([[0, 0], [0, 20], [90, 20.5], [90, 40]])
+  const [aligned] = straightenHeatingLead(slanted, 6.4)
+  assert.deepEqual(aligned, asPoints([[0, 0], [0, 20], [90, 20], [90, 40]]))
 })
 
 test('two short raster jogs become an R80 inlet without changing the terminal tangent', () => {

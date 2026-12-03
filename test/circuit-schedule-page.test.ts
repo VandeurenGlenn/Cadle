@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyzeCircuitSchedule, buildCircuitScheduleSvgs, cabinetModulesPerRow, circuitScheduleEditorItems, circuitScheduleRows, packCircuitCabinetRows, refreshCircuitScheduleItems } from '../src/editor/circuit-schedule-page.ts'
+import { analyzeCircuitSchedule, buildCircuitSchedulePages, buildCircuitScheduleSvgs, cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleEditorItems, circuitScheduleRows, configuredCabinetItems, moveCabinetItem, packCircuitCabinetRows, refreshCircuitScheduleItems } from '../src/editor/circuit-schedule-page.ts'
 import { addScheduleDifferential, assignScheduleDifferential } from '../src/editor/circuit-schedule-editing.ts'
+import { buildCabinetLayoutPages } from '../src/editor/export/cabinet-layout-page.ts'
 import type { CircuitAnalysis, CircuitGroup } from '../src/editor/circuit-analysis.ts'
 import { analyzeCircuits } from '../src/editor/circuit-analysis.ts'
 import { buildKamrailCircuitBundle } from '../src/editor/layout/onewire-helpers.ts'
@@ -369,6 +370,59 @@ test('packs 18- and 24-module cabinets independently while retaining the legacy 
   assert.equal(packCircuitCabinetRows(items, cabinetModulesPerRow({ modulesPerRow: 24 }, 'main')).length, 2)
 })
 
+test('persists exact cabinet drops, leaving free slots and shifting occupied modules onto the next row', () => {
+  const devices = circuitScheduleEditorItems(null, analysis([group('A1', 'A'), group('B1', 'B'), group('C1', 'C')]))
+    .map((item) => ({ ...item, modules: 4 }))
+  const initial = configuredCabinetItems(devices, { items: [{ id: 'B', gapBefore: 10 }] })
+  const packed = packCircuitCabinetRows(initial, 18)
+  const moved = moveCabinetItem(packed, 18, 'A', 0, 12)!
+  const layout = { items: cabinetLayoutItems(moved) }
+  const reopened = packCircuitCabinetRows(configuredCabinetItems(devices, layout), 18)
+  const positions = reopened.map(({ cells }) => cells.map(({ item, start }) => [item.id, start]))
+  assert.deepEqual(positions, [[['A', 13]], [['B', 1], ['C', 5]]])
+  const movedToNewRow = moveCabinetItem(reopened, 18, 'A', 2, 4)!
+  assert.deepEqual(packCircuitCabinetRows(movedToNewRow, 18).map(({ cells }) => cells.map(({ item, start }) => [item.id, start])),
+    [[], [['B', 1], ['C', 5]], [['A', 5]]])
+})
+
+test('dossier cabinet sheets keep board widths, saved rail positions and full circuit descriptions', () => {
+  const project = projectFixture()
+  project.electricalProfile!.boards = [
+    { id: 'main', name: 'Hoofdkast', rails: [] }, { id: 'garage', name: 'Garage', rails: [] }
+  ]
+  project.circuitScheduleLayout = {
+    modulesPerRow: 18, boardModulesPerRow: { garage: 24 },
+    items: [{ id: 'B', gapBefore: 3 }, { id: 'A', cabinetRow: 2, gapBefore: 2 }]
+  }
+  const a = group('A1', 'A')
+  a.specification.notes = 'Verlichting keuken & berging\nSchakeling <via relais>'
+  const { items, pages } = buildCircuitSchedulePages(project, analysis([a, group('B1', 'B'), group('C1', 'C', 'garage')]))
+  assert.deepEqual(pages.map(({ name }) => name), ['Kringenoverzicht · Hoofdkast', 'Kringenoverzicht · Garage'])
+  const cabinets = buildCabinetLayoutPages(project, items)
+  assert.deepEqual(cabinets.map(({ name }) => name), ['Kastlayout · Hoofdkast', 'Kastlayout · Garage'])
+  const [main, garage] = cabinets.map((page) => page.render())
+  assert.ok(main.indexOf('>Rij 2</text>') < main.indexOf('>Rij 1</text>'))
+  assert.ok(main.includes(`<rect x="${8 + 3 * (194 / 18) + 0.3}"`))
+  assert.match(main, />Verlichting keuken &amp; berging<\/text>/)
+  assert.match(main, />Schakeling &lt;via relais&gt;<\/text>/)
+  assert.match(main, />18 modules per rij<\/text>/)
+  assert.match(garage, />24 modules per rij<\/text>/)
+  assert.doesNotMatch(garage, /Schakeling/)
+  assert.deepEqual(buildCabinetLayoutPages(project, []), [])
+})
+
+test('continues a cabinet rail on the next PDF sheet when its description exceeds one page', () => {
+  const circuit = group('A1', 'A')
+  circuit.specification.notes = Array.from({ length: 70 }, (_, index) => `Testregel ${index + 1}`).join('\n')
+  const pages = buildCabinetLayoutPages(null, circuitScheduleEditorItems(null, analysis([circuit])))
+  assert.equal(pages.length, 2)
+  const [first, second] = pages.map((page) => page.render())
+  assert.match(first, />Rij 1<\/text>/)
+  assert.match(second, />Rij 1 · vervolg<\/text>/)
+  assert.match(second, />Testregel 70<\/text>/)
+  assert.equal((first + second).match(/>Testregel \d+<\/text>/g)?.length, 70)
+})
+
 test('adds configured differentials to a cabinet and rejects a duplicate main protection', () => {
   const project = projectFixture()
   const protection = { id: 'new-diff', poles: 4, ratedCurrentA: 63, sensitivityMa: 30, railId: 'rail-1', type: 'A' as const }
@@ -575,6 +629,8 @@ test('stored circuit specifications override schematic metadata without inventin
   assert.equal(rows[0].cable, '5G10 mm² XGB LSOH')
   assert.equal(rows[0].boardId, 'garage')
   assert.equal(rows[0].note, 'Bestaande kring')
+  assert.equal(circuitScheduleEditorItems(null, result)[0].note, 'Bestaande kring')
+  assert.match(buildCircuitScheduleSvgs(null, result).join(''), />Bestaande kring<\/text>/)
 })
 
 test('paginates a readable portrait schedule at 30 rows per page', () => {

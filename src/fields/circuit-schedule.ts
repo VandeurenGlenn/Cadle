@@ -1,10 +1,8 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard, Project } from '../types.js'
-import { cabinetModulesPerRow, circuitScheduleItemLabel, linkCircuitScheduleProtections, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
+import { cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleItemLabel, configuredCabinetItems, linkCircuitScheduleProtections, type CabinetItem, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
 import { cableEstimateBoardLocation, estimateCircuitCables, floorPlanBoardLocations, formatCableMetres } from '../editor/cable-estimate.js'
 import styles from './circuit-schedule.css' with { type: 'css' }
-
-type EditableItem = CircuitScheduleEditorItem & { gapBefore: number }
 
 @customElement('circuit-schedule-field')
 export class CircuitScheduleField extends LiteElement {
@@ -12,7 +10,7 @@ export class CircuitScheduleField extends LiteElement {
   @property({ attribute: false }) accessor boards: ElectricalBoard[] = []
   @property({ attribute: false }) accessor layout: CircuitScheduleLayout = {}
   @property({ attribute: false }) accessor project: Project | null = null
-  @property({ attribute: false }) private accessor rows: EditableItem[] = []
+  @property({ attribute: false }) private accessor rows: CabinetItem[] = []
   @property({ type: Number }) private accessor modulesPerRow: 18 | 24 = 24
   @property({ attribute: false }) private accessor boardModulesPerRow: Record<string, 18 | 24> = {}
   @property() private accessor newBoardName = ''
@@ -27,15 +25,7 @@ export class CircuitScheduleField extends LiteElement {
   #sync() {
     this.modulesPerRow = this.layout?.modulesPerRow === 18 ? 18 : 24
     this.boardModulesPerRow = { ...this.layout?.boardModulesPerRow }
-    const configured = new Map((this.layout?.items ?? []).map((item, index) => [item.id, { ...item, index }]))
-    this.rows = linkCircuitScheduleProtections(this.items
-      .map((item, index) => ({
-        ...item,
-        gapBefore: configured.get(item.id)?.gapBefore ?? 0,
-        order: configured.get(item.id)?.index ?? 10_000 + index
-      }))
-      .sort((a, b) => a.order - b.order)
-      .map(({ order: _order, ...item }) => item))
+    this.rows = linkCircuitScheduleProtections(configuredCabinetItems(this.items, this.layout ?? {}))
   }
 
   #save() {
@@ -43,7 +33,7 @@ export class CircuitScheduleField extends LiteElement {
       ...this.layout,
       modulesPerRow: this.modulesPerRow,
       boardModulesPerRow: this.boardModulesPerRow,
-      items: this.rows.map(({ id, gapBefore }) => ({ id, ...(gapBefore ? { gapBefore } : {}) }))
+      items: cabinetLayoutItems(this.rows)
     }
     this.dispatchEvent(
       new CustomEvent('schedule-layout-changed', {
@@ -79,7 +69,7 @@ export class CircuitScheduleField extends LiteElement {
   }
 
   #setBoard(id: string, boardId: string) {
-    this.rows = linkCircuitScheduleProtections(this.rows.map((row) => (row.id === id ? { ...row, boardId, railId: 'rail-1' } : row)))
+    this.rows = linkCircuitScheduleProtections(this.rows.map((row) => (row.id === id ? { ...row, boardId, railId: 'rail-1', cabinetRow: undefined } : row)))
     this.#save()
     this.dispatchEvent(
       new CustomEvent('circuit-board-changed', {
@@ -110,7 +100,7 @@ export class CircuitScheduleField extends LiteElement {
     if (sourceIndex < 0 || targetIndex < 0) return
     const next = [...this.rows]
     const [source] = next.splice(sourceIndex, 1)
-    next.splice(targetIndex, 0, source)
+    next.splice(targetIndex, 0, { ...source, cabinetRow: undefined })
     this.rows = next
     this.draggedId = ''
     this.#save()
@@ -240,7 +230,17 @@ export class CircuitScheduleField extends LiteElement {
                             this.#drop(item.id)
                           }}>
                           <strong class="circuit-id">${circuitScheduleItemLabel(item.id)}</strong>
-                          <span class="description">${item.title}</span>
+                          ${item.kind === 'circuit' ? html`
+                            <button type="button" class="description description-edit" aria-label=${`Omschrijving kring ${item.id} bewerken`}
+                              @click=${() => this.dispatchEvent(new CustomEvent('schedule-note-edit', {
+                                bubbles: true, composed: true, detail: { id: item.id }
+                              }))}>
+                              <span class="description-copy">
+                                <span class="description-text">${item.note || (item.title === item.id ? 'Omschrijving toevoegen' : item.title)}</span>
+                                ${item.note && item.title !== item.id ? html`<small>${item.title}</small>` : ''}
+                              </span>
+                              <custom-icon icon="edit" aria-hidden="true"></custom-icon>
+                            </button>` : html`<span class="description">${item.title}</span>`}
                           <span class="protection">${item.subtitle.replace(`${item.id} · `, '')}</span>
                           <span class="protection-assignment">
                             <strong>${item.kind === 'residual-breaker' ? 'Voedingsbeveiliging' : item.railId ? board.rails.find((rail) => rail.id === item.railId)?.name ?? item.railId : item.mainDifferential ? 'Hele kast' : 'Rij niet gekoppeld'}</strong>

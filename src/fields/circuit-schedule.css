@@ -148,6 +148,23 @@ main {
 .description {
   font-weight: 650;
 }
+.description-edit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-color: var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface-container);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.description-edit custom-icon { flex: none; width: 16px; height: 16px; }
+.description-copy { display: grid; gap: 2px; min-width: 0; }
+.description-text { white-space: pre-line; }
+.description-copy small { color: var(--md-sys-color-on-surface-variant); font-weight: 400; }
 .protection,
 .fixed-board {
   color: var(--md-sys-color-on-surface-variant);

@@ -96,7 +96,7 @@ if (!process.argv.includes('--force') && existsSync(output)) {
   try { cached = JSON.parse(readFileSync(output, 'utf8')) } catch { /* An interrupted report is a cache miss. */ }
   if (cached?.fingerprint === key) { summary(cached, true); process.exit(0) }
 }
-const obstacles = heatingObstacleBounds(shapes, shapeBounds)
+const obstacles = heatingObstacleBounds(shapes, shapeBounds, scale)
 const report = { fingerprint: key, input, recordedAt: new Date().toISOString(), source, scale, settings, timeout,
   warmRouting: Boolean(warm),
   manual: [], automatic: { status: 'not-run' }, progress: [], observations: {
@@ -117,8 +117,34 @@ if (mode !== 'manual') {
   const routeFailures = {}, connections = new Map()
   const areaParts = {}
   const start = performance.now()
+  const routingHints = (saved, captured) => {
+    const priority = saved.state?.priority
+    const accepted = priority?.solution ?? priority?.seed?.routes ?? priority?.bestSeed?.routes
+    const prepared = priority?.root
+    const pairs = captured.coils.flatMap((coil, i) => {
+      const goals = [i * 2, i * 2 + 1]
+      const coilKey = JSON.stringify(heatingPipeGeometry(coil).points)
+      if (saved.feeds) return [{ coilKey,
+        points: goals.map((goal) => { const pipe = saved.feeds[goal], points = heatingPipeGeometry(pipe).points
+          return pipe.heating.pipeRole === 'return' ? [...points].reverse() : points }),
+        bendRadiusMm: goals.map((goal) => saved.feeds[goal].heating.bendRadiusMm ?? 80) }]
+      const snapshot = accepted && goals.every((goal) => accepted.refined.includes(goal)) ? accepted
+        : i < (priority?.rootDone ?? 0) ? prepared : undefined
+      return snapshot ? [{ coilKey, points: goals.map((goal) => snapshot.points[goal]),
+        bendRadiusMm: goals.map((goal) => snapshot.bendRadiusMm[goal]) }] : []
+    })
+    const remembered = [...saved.state?.warmPairs ?? [], ...pairs]
+    return { warmPairs: [...new Map(remembered.map((pair) => [pair.coilKey, pair])).values()].slice(-32),
+      preferredPrefix: [...new Set(accepted?.refined.map((goal) => goal >> 1) ?? [])]
+        .filter((i) => accepted.refined.includes(i * 2) && accepted.refined.includes(i * 2 + 1))
+        .map((i) => heatingConnectionEntryKey(heatingPipeGeometry(captured.coils[i]).points)) }
+  }
+  const session = {}
+  const savedDocument = (result) => ({ version: 2, paperLayoutVersion: 1, drawingScale: scale,
+    paperPreset: document.paperPreset ?? 'a4-landscape', printMargin: document.printMargin ?? 10, worldWidth: document.worldWidth ?? 2376,
+    worldHeight: document.worldHeight ?? 1680, shapes: [...shapes, ...result.shapes.filter((shape) => !result.tableOnSeparatePage || shape.heating?.kind !== 'table')] })
   try {
-    const budget = { session: {}, measuredLeads: resume?.measuredLeads ?? resumeBundle?.measuredLeads ?? warmLeads,
+    const budget = { session, measuredLeads: resume?.measuredLeads ?? resumeBundle?.measuredLeads ?? warmLeads,
         ...(roomTargets.length ? { roomTargets: new Map(roomTargets), areaTargetsFixed: fixedRoomTargets } : {}),
         allocationVariant, entryVariants: new Map(entryVariants), fieldEntryVariants: new Map(resume?.fieldEntryVariants ?? resumeBundle?.fieldEntryVariants ?? []), pauseOnDeadline: slices > 1, routes: 600, deadline: Date.now() + timeout,
         onFeedReservations(grid, nativeFloor, targets) {
@@ -149,35 +175,24 @@ if (mode !== 'manual') {
             const constraints = (value) => JSON.stringify([value.source, value.settings, value.scale, value.grid,
               value.blocked, value.sourceStubs, value.targetStubs, [...value.permittedWallCells].sort((a, b) => a - b),
               value.coils.map((coil) => [coil.heating.circuitId, coil.heating.diameterMm, coil.heating.design, heatingPipeGeometry(coil).points])])
-            if (constraints(bundle) !== constraints(resumeBundle)) throw new Error('The saved routing belongs to different geometry or settings; start a fresh diagnostic.')
             const routingKey = JSON.stringify(coils.map((coil) => heatingPipeGeometry(coil).points))
-            if (routingKey !== resume.key) throw new Error('The saved coil entrances have changed.')
-            budget.session.work.connectionRefinement = { key: routingKey, state: resume.state }
+            const exact = constraints(bundle) === constraints(resumeBundle) && routingKey === resume.key
+            if (!exact && JSON.stringify([bundle.source, bundle.settings, bundle.scale]) !==
+              JSON.stringify([resumeBundle.source, resumeBundle.settings, resumeBundle.scale]))
+              throw new Error('The saved routing uses a different source or planning configuration.')
+            const state = exact ? resume.state : routingHints(resume, resumeBundle)
+            budget.session.work.connectionRefinement = { key: routingKey, state }
             resumedRouting = true
-            console.log(JSON.stringify({ resumedRouting: true, prepared: resume.state.priority?.rootDone }))
+            console.log(JSON.stringify({ resumedRouting: exact, recheckingRoutes: !exact, prepared: exact ? state.priority?.rootDone : undefined,
+              savedPairs: exact ? undefined : state.warmPairs.length }))
           }
           if (warm && !warmedRouting && !resume && routingStage) {
-            const cached = warm.bundle ?? warm, snapshot = warm.state?.priority?.solution ?? warm.state?.priority?.bestSeed?.routes ?? warm.state?.priority?.root
-            const pairs = cached.coils.flatMap((coil, i) => {
-              const goals = [i * 2, i * 2 + 1]
-              if (warm.feeds) return [{ coilKey: JSON.stringify(heatingPipeGeometry(coil).points),
-                points: goals.map((goal) => { const pipe = warm.feeds[goal], points = heatingPipeGeometry(pipe).points;
-                  return pipe.heating.pipeRole === 'return' ? [...points].reverse() : points }),
-                bendRadiusMm: goals.map((goal) => warm.feeds[goal].heating.bendRadiusMm ?? 80) }]
-              return snapshot && goals.every((goal) => snapshot.refined.includes(goal)) ? [{
-                coilKey: JSON.stringify(heatingPipeGeometry(coil).points), points: goals.map((goal) => snapshot.points[goal]),
-                bendRadiusMm: goals.map((goal) => snapshot.bendRadiusMm[goal]) }] : []
-            })
-            // An inlet retry changes only a few fields. Retain independently
-            // checked pairs from prior layouts as hints as well as the active
-            // snapshot; the physical refiner validates every hint again.
-            const remembered = [...warm.state?.warmPairs ?? [], ...pairs]
-            const distinct = new Map(remembered.map((pair) => [pair.coilKey, pair]))
-            pairs.splice(0, pairs.length, ...[...distinct.values()].slice(-32))
+            const state = routingHints(warm, warm.bundle ?? warm)
             const routingKey = JSON.stringify(coils.map((coil) => heatingPipeGeometry(coil).points))
-            budget.session.work.connectionRefinement = { key: routingKey, state: { warmPairs: pairs } }
+            budget.session.work.connectionRefinement = { key: routingKey, state }
             warmedRouting = true
-            console.log(JSON.stringify({ warmRouting: true, matchingPairs: coils.filter((coil) => pairs.some((pair) => pair.coilKey === JSON.stringify(heatingPipeGeometry(coil).points))).length,
+            console.log(JSON.stringify({ warmRouting: true, matchingPairs: coils.filter((coil) =>
+              state.warmPairs.some((pair) => pair.coilKey === JSON.stringify(heatingPipeGeometry(coil).points))).length,
               validation: 'Every cached pair is rechecked against the current coils, native walls, source room and obstacles.' }))
           }
           if (captureBundle) writeFileSync(`${output}.bundle.json`, JSON.stringify(bundle))
@@ -197,7 +212,8 @@ if (mode !== 'manual') {
             if (trace !== lastRouting) {
               lastRouting = trace; console.log(`ROUTING ${trace}`)
               if (captureBundle && priority?.root) writeFileSync(`${output}.routing-preview.json`, JSON.stringify({
-                fingerprint: key, trace: JSON.parse(trace), routes: priority.seed?.routes ?? priority.active?.candidate ?? priority.root }))
+                fingerprint: report.fingerprint, trace: JSON.parse(trace),
+                routes: priority.solution ?? priority.seed?.routes ?? priority.active?.candidate ?? priority.root }))
             }
           }
         }, onRouteFailure(reason, point, detail) {
@@ -263,13 +279,18 @@ if (mode !== 'manual') {
     report.automatic = { status: 'success', elapsedMs: Math.round(performance.now() - start), rows: result.rows,
       audit: result.shapes.find((s) => s.heating?.kind === 'manifold')?.heating?.audit, wallCrossings: result.wallCrossings,
       tableOnSeparatePage: result.tableOnSeparatePage }
-    writeFileSync(`${output}.plan.json`, JSON.stringify({ version: 2, paperLayoutVersion: 1, drawingScale: scale,
-      paperPreset: document.paperPreset ?? 'a4-landscape', printMargin: document.printMargin ?? 10, worldWidth: document.worldWidth ?? 2376,
-      worldHeight: document.worldHeight ?? 1680, shapes: [...shapes, ...result.shapes.filter((s) => !result.tableOnSeparatePage || s.heating?.kind !== 'table')] }))
+    writeFileSync(`${output}.plan.json`, JSON.stringify(savedDocument(result)))
   } catch (error) {
     report.automatic = capturedOnly ? { status: 'captured', elapsedMs: Math.round(performance.now() - start) }
       : { status: error instanceof HeatingPlanningPaused ? 'paused' : 'failure', elapsedMs: Math.round(performance.now() - start), message: error.message,
         diagnostics: error.diagnostics, lastFailure, routeFailures }
+    if (error instanceof HeatingPlanningPaused && session.best) {
+      // The completed geometry has passed the planner's audit. Keep it
+      // separate from a finished plan while coverage alternatives are pending.
+      const review = `${output}.review-plan.json`
+      writeFileSync(review, JSON.stringify(savedDocument(session.best)))
+      report.automatic.review = { path: review, circuits: session.best.rows.length }
+    }
   }
   if (connections.size) writeFileSync(`${output}.connections.json`, JSON.stringify({ fingerprint: key, parts: [...connections.values()].flat() }))
 }

@@ -64,7 +64,7 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
     onParts?: (group: string, parts: { room: string; areaM2: number; boundaries: Point[][] }[]) => void;
     onRejectedPart?: (room: string, area: HeatingArea, trace?: HeatingAreaTrace) => void;
     onRoom?: (name: string, completed: number, total: number) => void }): HeatingAreaFieldsResult => {
-  const native = options.nativeGrid ?? grid, obstacles = heatingObstacleBounds(scene, shapeBounds)
+  const native = options.nativeGrid ?? grid, obstacles = heatingObstacleBounds(scene, shapeBounds, scale)
   const balanceLimit = Symbol('balance-alternatives')
   let balanceDeadline = Number.POSITIVE_INFINITY
   const checkpoint = () => {
@@ -179,6 +179,8 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
   const compareProposal = (a: Proposal, b: Proposal) => a.reviewM2 - b.reviewM2 ||
     a.jobs.filter((job) => job.pattern !== 'spiral').length - b.jobs.filter((job) => job.pattern !== 'spiral').length ||
     overPreferred(a.maxM) - overPreferred(b.maxM) || a.gapM2 - b.gapM2 || a.maxM - b.maxM
+  const doneWithCount = (proposal: Proposal) => proposal.reviewM2 <= 1e-7 && proposal.maxM <= preferredMaxM + .05 &&
+    (!settings.preferSpiral || proposal.jobs.every((job) => job.pattern === 'spiral'))
   const groups: Proposal[][] = []
   let completed = 0
   for (const group of grid.rooms) {
@@ -403,12 +405,11 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
               gapM2: preparedFeeds ? coverage.rooms.reduce((sum, room) => sum + room.gapM2, 0) : 0,
               reviewM2: preparedFeeds ? coverage.rooms.reduce((sum, room) => sum + Math.max(0, room.gapM2 - Math.max(.05, room.eligibleM2 * .02)), 0) : 0 })
             const proposal = proposals.at(-1)!
-            if (++completeAlternatives >= 3 || proposal.reviewM2 <= 1e-7 && proposal.maxM <= preferredMaxM + .05) break
+            if (++completeAlternatives >= 3 || doneWithCount(proposal)) break
             if (completeAlternatives === 1) balanceDeadline = Date.now() + 1500
           }
         }
-        if (completeAlternatives >= 3 || proposals.some((proposal) => proposal.count === count &&
-          proposal.reviewM2 <= 1e-7 && proposal.maxM <= preferredMaxM + .05)) break
+        if (completeAlternatives >= 3 || proposals.some((proposal) => proposal.count === count && doneWithCount(proposal))) break
       } } catch (error) { if (error !== balanceLimit) throw error }
       finally { balanceDeadline = Number.POSITIVE_INFINITY }
     }

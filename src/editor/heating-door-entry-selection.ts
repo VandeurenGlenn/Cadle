@@ -37,7 +37,7 @@ export const selectHeatingDoorEntries = (input: readonly HeatingSpiralField[], g
   }): HeatingSpiralField[] => {
   const checkpoint = options.checkpoint
   checkpoint()
-  const obstacles = heatingObstacleBounds(scene, shapeBounds)
+  const obstacles = heatingObstacleBounds(scene, shapeBounds, scale)
   const cache = options.cache
   const masks = [grid.wall, grid.door, grid.obstacle, grid.room]
   const inputKey = cache ? JSON.stringify(input) : ''
@@ -94,13 +94,17 @@ export const selectHeatingDoorEntries = (input: readonly HeatingSpiralField[], g
       const across = axis === 'x' ? 'y' : 'x'
       if (Math.abs(first[across] - next[across]) > 1e-6 || Math.abs(last[across] - previous[across]) > 1e-6 ||
         Math.max(Math.abs(first[across] - start[across]), Math.abs(last[across] - start[across])) > radius * 5) return []
-      const middle = (start[axis] + end[axis]) / 2
-      const fits = (head: Point, following: Point) => {
-        const direction = Math.sign(following[axis] - head[axis]), advance = (middle - head[axis]) * direction
-        return advance > radius && advance <= radius * 12 && (following[axis] - middle) * direction >= radius * 2
+      const low = Math.min(start[axis], end[axis]), high = Math.max(start[axis], end[axis])
+      const middle = (low + high) / 2, jambInset = radius * 1.5
+      // The centre may be occupied by feeds continuing through the room.
+      // Also try starting the spiral beside either jamb to free that trunk.
+      const stations = high - low > jambInset * 2 + radius ? [middle, low + jambInset, high - jambInset] : [middle]
+      const fits = (head: Point, following: Point, station: number) => {
+        const direction = Math.sign(following[axis] - head[axis]), advance = (station - head[axis]) * direction
+        return advance > radius && advance <= radius * 12 && (following[axis] - station) * direction >= radius * 2
       }
-      if (!fits(first, next) || !fits(last, previous)) return []
-      return [points.map((point, i) => i === 0 || i === points.length - 1 ? { ...point, [axis]: middle } : point)]
+      return stations.filter((station) => fits(first, next, station) && fits(last, previous, station))
+        .map((station) => points.map((point, i) => i === 0 || i === points.length - 1 ? { ...point, [axis]: station } : point))
     })
   }
   const tangentAccess = { allowWalls: Boolean(options.wallCells?.size), permittedWallCells: options.wallCells }
@@ -158,16 +162,17 @@ export const selectHeatingDoorEntries = (input: readonly HeatingSpiralField[], g
       })
     }
     // Keep an existing good entrance; this preserves work in other rooms.
-    if (tangentAvailable(coils[index])) {
+    const currentVariant = original.entryVariant ?? 0
+    const minimum = Math.max(currentVariant, variants.get(original.entryKey) ?? 0)
+    if (minimum === currentVariant && tangentAvailable(coils[index])) {
       const witness = sourceShortcut ? undefined : guard(coils[index])
       if (witness?.length) work.witnesses.set(heatingConnectionEntryKey(original.points), witness)
       if (witness !== null) continue
     }
     const seen = new Set([heatingConnectionEntryKey(original.points)])
-    const minimum = Math.max(original.entryVariant ?? 0, variants.get(original.entryKey) ?? 0)
     // A saved value is the requested next (or already proved) variant. Resume
     // must retry that value, while skipping the unchanged original entrance.
-    const initialVariant = original.entrySettings.preferSpiral ? original.entryVariant ?? 0 : (original.entryVariant ?? 0) + 1
+    const initialVariant = original.entrySettings.preferSpiral ? currentVariant : currentVariant + 1
     variants: for (let variant = Math.max(initialVariant, minimum); variant < 8; variant++) {
       checkpoint()
       const loop = generateHeatingAreaLoop(original.entryArea,

@@ -65,6 +65,17 @@ test('detects actual crossings, pipe footprint collisions and bends below the de
   assert.ok(audit.errors > 0)
 })
 
+test('reports the smallest clear gap without calling it a crossing', () => {
+  const horizontal = (id: string, y: number) => pipe(id, [{ x: 0, y }, { x: 80, y }], 'supply')
+  const a = horizontal('VV01', 0), b = horizontal('VV02', 1.6)
+  const options = { strictTubeClearance: true, reportTightClearanceMm: 5 }
+  const audit = checkHeatingPlan([a, b], [], undefined, [], options)
+  assert.equal(audit.errors, 0)
+  assert.match(audit.issues.find((issue) => issue.code === 'tight-clearance')!.message, /4\.0 mm/)
+  assert.ok(!checkHeatingPlan([a, horizontal('VV03', 1.76)], [], undefined, [], options).issues.some((issue) => issue.code === 'tight-clearance'))
+  assert.ok(checkHeatingPlan([a, horizontal('VV04', 1.2)], [], undefined, [], options).issues.some((issue) => issue.code === 'collision'))
+})
+
 test('allows a close supply and return pair inside the manifold connection zone', () => {
   const manifold: RectShape = { id: 'm', kind: 'rect', start: { x: 0, y: 0 }, end: { x: 120, y: 64 },
     heating: { ...heatingDefaults('manifold', 100), points: [{ x: .25, y: .1 }, { x: .2583, y: .1 }] } }

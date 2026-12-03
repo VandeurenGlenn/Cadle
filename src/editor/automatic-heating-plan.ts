@@ -14,7 +14,7 @@ import { HeatingFeedReservationFailure, reserveHeatingAccess, reserveHeatingFeed
 import { heatingConnectionZone } from './heating-connection-zone.js'
 import { allocateHeatingCircuits } from './heating-allocation.js'
 import { routeHeatingBundle, heatingAccessCapacity } from './heating-bundle.js'
-import { refineHeatingConnectionBundle, type HeatingConnectionRefinementState } from './heating-connection-refinement.js'
+import { heatingConnectionEntryKey, refineHeatingConnectionBundle, type HeatingConnectionRefinementState } from './heating-connection-refinement.js'
 import { heatingSpliceCandidates, heatingReopenCandidates } from './heating-splice.js'
 import { heatingFeedLanes } from './heating-feed-lanes.js'
 import { pruneRedundantHeatingFields, deferHeatingFeedRemnants } from './heating-field-pruning.js'
@@ -67,7 +67,7 @@ const checkHeatingDeadline = (budget: HeatingWorkBudget) => {
   }
 }
 const heatingFeedReservations = new WeakMap<HeatingWorkBudget, { key: string; grid: HeatingGrid; wallCells?: ReadonlySet<number> }>()
-const heatingAreaFieldsCache = new WeakMap<HeatingWorkBudget, { key: string; corridor?: Uint8Array;
+const heatingAreaFieldsCache = new WeakMap<HeatingWorkBudget, { key: string; partitionKey: string; corridor?: Uint8Array;
   result: ReturnType<typeof buildHeatingAreaFields>; selection: HeatingDoorEntrySelectionCache }>()
 class HeatingFieldAllocationFailure extends Error {
   constructor(message: string, readonly roomKey?: string) { super(message) }
@@ -110,14 +110,15 @@ export const heatingPlanScore = (result: AutomaticHeatingResult): number[] => {
     sum + Math.max(0, room.gapM2 - Math.max(.05, room.eligibleM2 * .02)), 0) ?? 0
   const preferredM = owner?.preferredCircuitLengthM ?? 100
   const longestM = Math.max(0, ...result.rows.map((row) => row.cutM ?? row.totalM))
-  const pattern = owner?.pattern === 'meander' ? 2 : owner?.pattern === 'mixed' ? 1 : 0
+  const loops = result.shapes.filter((shape) => shape.heating?.kind === 'pipe' && shape.heating.pipeRole === 'loop')
+  const nonSpirals = loops.filter((loop) => loop.heating?.pattern !== 'spiral').length
   // A thirteenth, shorter circuit must not lose merely because its two extra
   // leads add metres. Compare complete circuit lengths before connection cost.
   // Rank the actual missing floor before shorter connections/loops. A binary
   // whole-floor flag made a 14 m² gap tie with a much better covered proposal,
   // and a large room could hide an almost empty small room in that average.
-  return [owner?.audit?.errors ?? 0, uncovered,
-    Math.max(0, longestM - preferredM), longestM, pattern, connections, result.wallCrossings, spread, gaps, result.rows.length]
+  return [owner?.audit?.errors ?? 0, uncovered, nonSpirals,
+    Math.max(0, longestM - preferredM), longestM, connections, result.wallCrossings, spread, gaps, result.rows.length]
 }
 const isBetterPlan = (a: AutomaticHeatingResult, b: AutomaticHeatingResult) => {
   const first = heatingPlanScore(a), second = heatingPlanScore(b)
@@ -701,11 +702,17 @@ export const planHeatingCircuits = (grid: HeatingGrid, settings: AutomaticHeatin
   budget.onProgress?.({ phase: 'circuits', attempt })
   if (budget.sourceScene && budget.roomTargets) {
     const fixedCounts = budget.areaTargetsFixed || budget.tryAllocatedCounts
-    const fieldKey = () => JSON.stringify([settings, [...budget.roomTargets!], fixedCounts, budget.allocationVariant ?? 0,
-      [...budget.entryVariants ?? []], [...budget.fieldEntryVariants ?? []], budget.measuredLeads])
+    const partitionKey = JSON.stringify([settings, [...budget.roomTargets!], fixedCounts, budget.allocationVariant ?? 0,
+      [...budget.entryVariants ?? []], budget.measuredLeads])
+    const fieldKey = () => JSON.stringify([partitionKey, [...budget.fieldEntryVariants ?? []]])
     const key = fieldKey()
     const cached = heatingAreaFieldsCache.get(budget)
-    const result = cached?.key === key && cached.corridor === fieldGrid.feedCorridor ? cached.result : buildHeatingAreaFields(fieldGrid, budget.sourceScene, { ...settings, preferSpiral: true }, scale, position, {
+    // A failed lead can usually use another entrance of the very same field.
+    // Let the doorway selector test that entrance before repartitioning the room.
+    const localRetry = settings.connectionMode === 'zone' && budget.pendingEntryKeys?.size &&
+      cached?.partitionKey === partitionKey && cached.selection.completed &&
+      [...budget.pendingEntryKeys].every((entry) => cached.selection.completed!.jobs.some((job) => job.entryKey === entry && job.entryArea))
+    const result = cached && (cached.key === key || localRetry) && cached.corridor === fieldGrid.feedCorridor ? cached.result : buildHeatingAreaFields(fieldGrid, budget.sourceScene, { ...settings, preferSpiral: true }, scale, position, {
       fieldEntryVariants: budget.fieldEntryVariants, measuredLeads: budget.measuredLeads, allocationVariant: budget.allocationVariant, entryVariants: budget.entryVariants, targets: budget.roomTargets, omitted: unheated, leads: budget.leadDistances,
       nativeGrid: nativeFloor, capacity: settings.capacity, fixedCounts,
       onParts: budget.onAreaParts, reserveFeeds: true, allowPatchJoining: settings.shareSmallRooms,
@@ -719,7 +726,7 @@ export const planHeatingCircuits = (grid: HeatingGrid, settings: AutomaticHeatin
     }
     budget.allocationAlternatives = Math.max(budget.allocationAlternatives ?? 1, result.allocationAlternatives ?? 1)
     const selection = cached?.result === result ? cached.selection : {}
-    heatingAreaFieldsCache.set(budget, { key, corridor: fieldGrid.feedCorridor, result, selection })
+    heatingAreaFieldsCache.set(budget, { key, partitionKey, corridor: fieldGrid.feedCorridor, result, selection })
     // A changed allocation rebuilds the feed corridor before it is routed.
     // Defer entrance searches until that final corridor is available.
     const sameAllocation = fixedCounts || !result.targets ||
@@ -728,18 +735,18 @@ export const planHeatingCircuits = (grid: HeatingGrid, settings: AutomaticHeatin
     let jobs: HeatingSpiralField[]
     try {
       jobs = sameAllocation && settings.connectionMode === 'zone' && budget.connectionZone
-        ? selectHeatingDoorEntries(result.jobs, nativeFloor, budget.sourceScene, position, settings, scale,
+        ? selectHeatingDoorEntries(localRetry && cached?.result === result ? selection.completed!.jobs : result.jobs, nativeFloor, budget.sourceScene, position, settings, scale,
           { cache: selection, variants: budget.fieldEntryVariants ??= new Map(), sourceRadiusMm: Math.max(500, budget.connectionZone.radiusMm),
             wallCells: heatingPermittedWalls(budget), checkpoint: () => checkHeatingDeadline(budget) })
         : result.jobs
     } catch (error) {
       if (error instanceof HeatingPlanningPaused)
-        heatingAreaFieldsCache.set(budget, { key: fieldKey(), corridor: fieldGrid.feedCorridor, result, selection })
+        heatingAreaFieldsCache.set(budget, { key: fieldKey(), partitionKey, corridor: fieldGrid.feedCorridor, result, selection })
       throw error
     }
     // The selected variants change entrances within these same partitions.
     // Keep the fields under the resulting key when the connection work pauses.
-    heatingAreaFieldsCache.set(budget, { key: fieldKey(), corridor: fieldGrid.feedCorridor, result, selection })
+    heatingAreaFieldsCache.set(budget, { key: fieldKey(), partitionKey, corridor: fieldGrid.feedCorridor, result, selection })
     return { jobs: jobs.map((job) => ({ ...job })), occupied: new Set(jobs.flatMap((job) => job.cells)), initialFieldCount: jobs.length, combiningFinished: true }
   }
   const rooms = [...grid.rooms].sort((a, b) => {
@@ -1081,7 +1088,7 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
   const oldWidth = budget.existingManifold ? Math.abs(budget.existingManifold.end.x - budget.existingManifold.start.x) : naturalSize.width
   const width = preserved.length && budget.existingManifold ? Math.max(oldWidth, naturalSize.width) : naturalSize.width
   const height = preserved.length && budget.existingManifold ? Math.abs(budget.existingManifold.end.y - budget.existingManifold.start.y) : naturalSize.height
-  for (const b of isConnectionZone ? [] : heatingObstacleBounds(scene, shapeBounds)) {
+  for (const b of isConnectionZone ? [] : heatingObstacleBounds(scene, shapeBounds, scale)) {
     if (position.x < b.x + b.width && position.x + width > b.x && position.y < b.y + b.height && position.y + height > b.y) {
       throw new Error('De verdeler overlapt een symbool. Kies een vrije positie voor de verdeler.')
     }
@@ -1287,7 +1294,7 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
     if (mergeVariant < 7) return { retry: { lengthPass, mergeVariant: mergeVariant + 1 } }
     throw new Error(message)
   }
-  const obstacles = heatingObstacleBounds(scene, shapeBounds)
+  const obstacles = heatingObstacleBounds(scene, shapeBounds, scale)
   const lanes = budget.reserveAccess && jobs.some((job) => (job.roomMembers?.length ?? 0) > 1) ? heatingFeedLanes(grid, position, settings.spacingMm, settings.diameterMm, scale) : undefined
   const wallAccess = {
     ...feedWallOptions,
@@ -1484,18 +1491,30 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
       const refinementKey = JSON.stringify(coils.map((coil) => geometryFor(coil).points))
       if (budget.connectionRefinement?.key !== refinementKey) {
         const previous = budget.connectionRefinement
-        const old = previous?.state.priority?.solution ?? previous?.state.priority?.bestSeed?.routes ?? previous?.state.priority?.root
+        const progress = previous?.state.priority
+        const resumedSeed = progress?.seed && progress.seed.next > (progress.bestSeed?.completed ?? 0)
+          ? progress.seed.routes : progress?.bestSeed?.routes
+        const old = progress?.solution ?? resumedSeed ?? progress?.root
         const warmPairs = [...previous?.state.warmPairs ?? []]
-        if (old && previous) for (const [index, points] of (JSON.parse(previous.key) as Point[][]).entries()) {
+        const oldCoils = previous ? JSON.parse(previous.key) as Point[][] : []
+        const preferredPrefix = resumedSeed ? [...new Set(resumedSeed.refined.map((goal) => goal >> 1))]
+          .filter((index) => resumedSeed.refined.includes(index * 2) && resumedSeed.refined.includes(index * 2 + 1))
+          .map((index) => heatingConnectionEntryKey(oldCoils[index])) : previous?.state.preferredPrefix
+        if (old) for (const [index, points] of oldCoils.entries()) {
+          const prepared = progress?.root
+          const accepted = old.refined.includes(index * 2) && old.refined.includes(index * 2 + 1)
+          const pair = progress?.solution || accepted ? old : prepared
+          if (!pair) continue
+          if (pair === prepared && index >= (progress?.rootDone ?? 0)) continue
           const coilKey = JSON.stringify(points)
-          const existing = warmPairs.findIndex((pair) => pair.coilKey === coilKey)
+          const existing = warmPairs.findIndex((hint) => hint.coilKey === coilKey)
           if (existing >= 0) warmPairs.splice(existing, 1)
-          warmPairs.push({ coilKey, points: old.points.slice(index * 2, index * 2 + 2),
-            bendRadiusMm: old.bendRadiusMm.slice(index * 2, index * 2 + 2) })
+          warmPairs.push({ coilKey, points: pair.points.slice(index * 2, index * 2 + 2),
+            bendRadiusMm: pair.bendRadiusMm.slice(index * 2, index * 2 + 2) })
         }
         // A changed inlet does not invalidate every other room. These are
         // hints only: the refiner rechecks them against the complete new floor.
-        budget.connectionRefinement = { key: refinementKey, state: { warmPairs: warmPairs.slice(-32) } }
+        budget.connectionRefinement = { key: refinementKey, state: { warmPairs: warmPairs.slice(-32), preferredPrefix } }
       }
       const physical = isConnectionZone ? refineHeatingConnectionBundle(grid, paths, sourceStubs, targetStubs, coils, settings, scale,
         { state: budget.connectionRefinement.state, scene, sourcePosition: position, sourceRadiusMm: Math.max(500, zone?.radiusMm ?? 1500), routeOptions: wallAccess, permittedWallCells: wallAccess.permittedWallCells ?? new Set(), obstacles, preserved, checkpoint,
@@ -1798,13 +1817,18 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
     // ports, endpoint directions and locked circuits remain immutable.
     budget.onProgress?.({ phase: 'checks', circuits: jobs.length + fixedIds.size })
     const fixed = new Set(preserved.map((pipe) => pipe.heating!.circuitId!))
+    const mutableCircuitIds = new Set(pipes.filter((pipe) => !fixed.has(pipe.heating!.circuitId!)).map((pipe) => pipe.heating!.circuitId!))
     const repair = repairHeatingCoverageLoops(coverageGrid, pipes, settings, scale, {
-      baselineCoverage: initialCoverage, obstacles, checkpoint, searchMs: 6000, maxCandidates: 96, maxAccepted: 6,
-      mutableCircuitIds: new Set(pipes.filter((pipe) => !fixed.has(pipe.heating!.circuitId!)).map((pipe) => pipe.heating!.circuitId!)) })
-    if (repair.changedCircuitIds.length) {
-      const replacements = new Map(repair.pipes.map((pipe) => [pipe.id, pipe]))
+      baselineCoverage: initialCoverage, obstacles, checkpoint, searchMs: 6000, maxCandidates: 96, maxAccepted: 6, mutableCircuitIds })
+    const balance = repair.coverage.rooms.some((room) => room.gapM2 > Math.max(.05, room.eligibleM2 * .02))
+      ? repairHeatingCoverageLoops(coverageGrid, repair.pipes, settings, scale, {
+        baselineCoverage: repair.coverage, obstacles, checkpoint, searchMs: 12000, maxCandidates: 200, maxAccepted: 8,
+        mutableCircuitIds, rebalanceRuns: true })
+      : repair
+    if (repair.changedCircuitIds.length || balance.changedCircuitIds.length) {
+      const replacements = new Map(balance.pipes.map((pipe) => [pipe.id, pipe]))
       for (let i = 0; i < shapes.length; i++) if (replacements.has(shapes[i].id)) shapes[i] = replacements.get(shapes[i].id)!
-      manifold.heating!.pattern = combineHeatingPatterns(repair.pipes.filter((pipe) => pipe.heating?.pipeRole === 'loop').map((pipe) => pipe.heating!.pattern))
+      manifold.heating!.pattern = combineHeatingPatterns(balance.pipes.filter((pipe) => pipe.heating?.pipeRole === 'loop').map((pipe) => pipe.heating!.pattern))
     }
   }
   const measured = measureHeatingCoverage(coverageGrid, shapes.filter((shape) => shape.heating?.kind === 'pipe'), scale, settings.spacingMm, settings.edgeMm, checkpoint)
@@ -1828,7 +1852,7 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
   }
   budget.onProgress?.({ phase: 'checks', circuits: rows.length })
   const audit = checkHeatingPlan([...scene, ...shapes], rows, settings.design,
-    heatingObstacleBounds(scene, shapeBounds), { checkpoint, geometryFor, strictTubeClearance: true })
+    heatingObstacleBounds(scene, shapeBounds, scale), { checkpoint, geometryFor, strictTubeClearance: true, reportTightClearanceMm: 5 })
   for (const shape of shapes) if (shape.heating?.kind === 'pipe' && !preserved.some((pipe) => pipe.id === shape.id)) {
     const point = heatingCurveWallConflict(grid, geometryFor(shape).pieces, wallAccess)
     if (point) throw new Error(`Geen geldig aansluittraject: ${shape.heating.circuitId} raakt een muur buiten een deur of toegestane doorvoer.`)
@@ -1872,6 +1896,23 @@ export const generateAutomaticHeatingPlan = (scene: readonly Shape[], position: 
   work.deadline = budget.deadline ?? Date.now() + HEATING_PLANNING_SLICE_MS
   if (session) { session.work = work; session.search = search; lengthPass = session.lengthPass ?? lengthPass; mergeVariant = session.mergeVariant ?? mergeVariant }
   let best = session?.best, validLayouts = session?.validLayouts ?? 0
+  const triedSpiralRooms = new Set<string>()
+  let spiralTrial: { room: string; previous?: number } | undefined
+  const trySpiralPartition = (plan: AutomaticHeatingResult) => {
+    const fixed = new Set(work.preserved?.map((shape) => shape.id))
+    const room = plan.shapes.filter((shape) => shape.heating?.kind === 'pipe' && shape.heating.pipeRole === 'loop' &&
+      shape.heating.pattern !== 'spiral' && !fixed.has(shape.id))
+      .sort((a, b) => (b.heating?.servedAreaM2 ?? 0) - (a.heating?.servedAreaM2 ?? 0))
+      .flatMap((shape) => shape.heating?.roomMembers?.map((member) => member.key) ?? (shape.heating?.roomKey ? [shape.heating.roomKey] : []))
+      .find((key) => !triedSpiralRooms.has(key) && (work.entryVariants?.get(key) ?? 0) < 2)
+    if (!room) return false
+    work.entryVariants ??= new Map()
+    spiralTrial = { room, previous: work.entryVariants.get(room) }
+    triedSpiralRooms.add(room)
+    // Room partition variants advance after each pair of inlet variants.
+    work.entryVariants.set(room, 2)
+    return true
+  }
   for (;;) {
     if (session) { session.lengthPass = lengthPass; session.mergeVariant = mergeVariant; session.best = best; session.validLayouts = validLayouts }
     work.activeLayoutKey = undefined
@@ -1886,7 +1927,17 @@ export const generateAutomaticHeatingPlan = (scene: readonly Shape[], position: 
         if (work.activeLayoutKey) search.layouts.delete(work.activeLayoutKey)
         throw error
       }
-      if (best && heatingPlanScore(best)[1] <= 1e-6) return best
+      if (best && heatingPlanScore(best)[1] <= 1e-6) {
+        if (spiralTrial && (error instanceof HeatingFieldAllocationFailure || error instanceof HeatingFeedReservationFailure ||
+          error instanceof HeatingPlanningFailure)) {
+          const { room, previous } = spiralTrial
+          if (previous === undefined) work.entryVariants!.delete(room)
+          else work.entryVariants!.set(room, previous)
+          spiralTrial = undefined
+          if (mergeVariant < 7 && trySpiralPartition(best)) { mergeVariant++; continue }
+        }
+        return best
+      }
       if (error instanceof HeatingFieldAllocationFailure && work.pendingEntryKeys?.size) {
         // An alternative inlet may leave no valid local splice. Exhaust its
         // bounded inlet pool before reallocating all rooms or adding a coil.
@@ -1952,7 +2003,10 @@ export const generateAutomaticHeatingPlan = (scene: readonly Shape[], position: 
     }
     if (!('retry' in result)) {
       if (result.shapes.find((shape) => shape.heating?.kind === 'manifold')?.heating?.pattern === 'spiral') work.patternFallbackRooms?.clear()
-      if (!best && heatingPlanScore(result)[1] <= 1e-6) work.deadline = Math.min(work.deadline, Date.now() + 750)
+      const score = heatingPlanScore(result)
+      // A covered layout with meanders is a valid fallback. Use the
+      // remaining calculation time to try another partition for its coils.
+      if (score[1] <= 1e-6 && score[2] === 0) work.deadline = Math.min(work.deadline, Date.now() + 750)
       if (!best || isBetterPlan(result, best)) best = result
       validLayouts++
       const covered = heatingPlanScore(best)[1] <= 1e-6
@@ -1960,6 +2014,8 @@ export const generateAutomaticHeatingPlan = (scene: readonly Shape[], position: 
       // search. Never discard a valid result when a later alternative times out.
       if (covered && (validLayouts >= 3 || Date.now() + 50 >= work.deadline) || search.layouts.size >= MAX_HEATING_LAYOUTS || work.routes < 80 || mergeVariant >= 7 ||
         (work.preserved?.length && result.shapes.filter((s) => s.heating?.kind === 'pipe').length === work.preserved.length)) return best
+      spiralTrial = undefined
+      if (score[1] <= 1e-6 && score[2] > 0) trySpiralPartition(best)
       mergeVariant++; work.loopFactors = {}
       continue
     }

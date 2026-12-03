@@ -35,6 +35,7 @@ import {
   type Catalog,
   type JsonValue,
   type OneWireTopologyPlan,
+  type ElectricalBoard,
   type CircuitScheduleLayout
 } from '../types.js'
 import { addPage, getProjectData, getProjects, projectStore, setProjectData } from '../api/project.js'
@@ -58,10 +59,11 @@ import { downloadBom, downloadDataUrl } from '../editor/export/export-commands.j
 import { evaluateOneWirePreflight } from '../editor/onewire-preflight.js'
 import { validateOneWireTopology } from '../editor/onewire-topology-schema.js'
 import { storeOneWireTrainingExample } from '../editor/onewire-training-data.js'
-import { circuitScheduleDescription, circuitScheduleDescriptionLabel, refreshCircuitScheduleItems, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit } from '../editor/circuit-schedule-page.js'
-import { addScheduleDifferential, applyCircuitScheduleEdits, assignScheduleDifferential } from '../editor/circuit-schedule-editing.js'
+import { circuitScheduleDescription, circuitScheduleDescriptionLabel, refreshCircuitScheduleItems, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit, type CircuitScheduleRailEdit } from '../editor/circuit-schedule-page.js'
+import { addScheduleDifferential, applyCircuitScheduleEdits, assignCircuitScheduleRail } from '../editor/circuit-schedule-editing.js'
+import { cabinetSymbolOptions, isCabinetSymbolChoice } from '../editor/cabinet-circuit-symbols.js'
 import { isRcdType } from '../editor/model/electrical.js'
-import { addElectricalBoard, normalizeElectricalProfile } from '../editor/electrical-profile.js'
+import { addElectricalBoard, electricalRailName, electricalRailOptions, normalizeElectricalProfile } from '../editor/electrical-profile.js'
 import { nativeStateForProjectPage } from '../data/project-document.js'
 import { connectGoogleDrive, installGoogleDriveExitBackup } from '../data/google-drive-backup.js'
 
@@ -816,27 +818,46 @@ export class AppShell extends LiteElement {
     return result.id
   }
 
-  async #assignCircuitBoard(circuitId: string, boardId: string) {
+  #scheduleRailOptions(board: ElectricalBoard) {
+    return electricalRailOptions(board, this.circuitScheduleItems.filter((item) => item.boardId === board.id).map((item) => item.railId))
+  }
+
+  async #addScheduleRail(boardId: string) {
+    const projectKey = this.projectKey
+    await this.#queueScheduleSave(async () => {
+      if (!projectKey || this.projectKey !== projectKey || !this.project) return
+      const profile = normalizeElectricalProfile(this.project.electricalProfile)
+      const board = profile.boards?.find(({ id }) => id === boardId)
+      if (!board) return
+      const rails = this.#scheduleRailOptions(board)
+      const ids = new Set(rails.map(({ id }) => id))
+      let number = 1
+      while (ids.has(`rail-${number}`)) number++
+      const id = `rail-${number}`
+      board.rails = [...rails, { id, name: electricalRailName(id) }]
+      const next = { ...this.project, electricalProfile: profile }
+      await setProjectData(projectKey, next)
+      if (this.projectKey === projectKey) {
+        this.project = next
+        this.shadowRoot?.querySelector<NativeAppElement>('cadle-app:not([read-only])')?.refreshProjectContext?.(next)
+      }
+    }).catch((error) => globalThis.alert(`Rail toevoegen mislukt. ${error instanceof Error ? error.message : String(error)}`))
+  }
+
+  async #assignScheduleRail(id: string, boardId: string, railId?: string) {
     if (!this.projectKey || !this.project) return
     const projectKey = this.projectKey
     await this.#queueScheduleSave(async () => {
-      if (this.projectKey !== projectKey) return
-      this.project = {
-        ...this.project,
-        circuitSpecifications: {
-          ...this.project.circuitSpecifications,
-          [circuitId]: {
-            ...this.project.circuitSpecifications?.[circuitId],
-            boardId,
-            railId: 'rail-1'
-          }
-        }
+      if (this.projectKey !== projectKey || !this.project) return
+      const { project, items } = assignCircuitScheduleRail(this.project, this.circuitScheduleItems, id, boardId, railId)
+      await setProjectData(projectKey, project)
+      if (this.projectKey === projectKey) {
+        this.project = project
+        this.circuitScheduleItems = items
+        const app = this.shadowRoot?.querySelector('cadle-app:not([read-only])') as NativeAppElement | null
+        app?.refreshProjectContext?.(project)
       }
-      this.circuitScheduleItems = this.circuitScheduleItems.map((item) =>
-        item.id === circuitId ? { ...item, boardId, railId: 'rail-1' } : item
-      )
-      await setProjectData(projectKey, this.project)
-    })
+    }).catch((error) => globalThis.alert(`Railkoppeling opslaan mislukt. ${error instanceof Error ? error.message : String(error)}`))
   }
 
   async #addScheduleDifferential(boardId: string) {
@@ -905,7 +926,7 @@ export class AppShell extends LiteElement {
           description: 'Voor een bijkomend differentieel. Kies geen rij als de koppeling nog niet bekend is.',
           options: [
             { value: '', label: 'Nog niet gekoppeld' },
-            ...board.rails.map((rail) => ({ value: rail.id, label: rail.name }))
+            ...this.#scheduleRailOptions(board).map((rail) => ({ value: rail.id, label: rail.name }))
           ]
         }
       ]
@@ -923,7 +944,10 @@ export class AppShell extends LiteElement {
       }
       await this.#queueScheduleSave(async () => {
         if (this.projectKey !== projectKey || !this.project) return
-        const next = addScheduleDifferential(this.project, boardId, protection, values.function === 'main')
+        const profile = normalizeElectricalProfile(this.project.electricalProfile)
+        const currentBoard = profile.boards?.find(({ id }) => id === boardId)
+        if (currentBoard) currentBoard.rails = this.#scheduleRailOptions(currentBoard)
+        const next = addScheduleDifferential({ ...this.project, electricalProfile: profile }, boardId, protection, values.function === 'main')
         await setProjectData(projectKey, next)
         if (this.projectKey !== projectKey) return
         this.project = next
@@ -935,24 +959,29 @@ export class AppShell extends LiteElement {
     }
   }
 
-  #requestCircuitNote = async (item: CircuitScheduleEditorItem, value: string): Promise<string | null> => {
+  #requestCircuitNote = async (item: CircuitScheduleEditorItem): Promise<CircuitScheduleNoteEdit | null> => {
     const label = circuitScheduleDescriptionLabel(item)
     if (!label) return null
     const projectKey = this.projectKey
     const values = await this.requestInput({
       title: `Omschrijving ${label}`,
       submitLabel: 'Omschrijving toepassen',
-      fields: [{ name: 'note', label: 'Omschrijving', type: 'textarea', value }]
+      fields: [
+        { name: 'note', label: 'Omschrijving', type: 'textarea', value: circuitScheduleDescription(item) },
+        ...(item.kind === 'circuit' ? [{ name: 'symbol', label: 'Symbool op de kastlayout', value: item.symbolChoice ?? 'auto', options: cabinetSymbolOptions }] : [])
+      ]
     })
-    return this.projectKey === projectKey ? values?.note ?? null : null
+    if (!values || this.projectKey !== projectKey) return null
+    const note = values.note === circuitScheduleDescription(item) ? undefined : values.note
+    const symbolChoice = isCabinetSymbolChoice(values.symbol) && values.symbol !== (item.symbolChoice ?? 'auto') ? values.symbol : undefined
+    return note === undefined && symbolChoice === undefined ? null : { id: item.id, note, symbolChoice }
   }
 
   async #editScheduleNote(id: string) {
     const item = this.circuitScheduleItems.find((item) => item.id === id)
     if (!item) return
-    const description = circuitScheduleDescription(item)
-    const note = await this.#requestCircuitNote(item, description)
-    if (note !== null && note !== description) await this.#saveScheduleLayout(undefined, [{ id, note }])
+    const edit = await this.#requestCircuitNote(item)
+    if (edit) await this.#saveScheduleLayout(undefined, [edit])
   }
 
   #scheduleSaves = Promise.resolve()
@@ -963,34 +992,42 @@ export class AppShell extends LiteElement {
     return save
   }
 
-  #saveScheduleLayout(layout?: CircuitScheduleLayout, notes: readonly CircuitScheduleNoteEdit[] = []): Promise<boolean> {
+  #saveScheduleLayout(layout?: CircuitScheduleLayout, notes: readonly CircuitScheduleNoteEdit[] = [], rails: readonly CircuitScheduleRailEdit[] = []): Promise<boolean> {
     const projectKey = this.projectKey
-    return this.#queueScheduleSave(() => this.#persistScheduleLayout(projectKey, layout, notes))
+    return this.#queueScheduleSave(() => this.#persistScheduleLayout(projectKey, layout, notes, rails))
   }
 
-  async #persistScheduleLayout(projectKey: UUID, layout: CircuitScheduleLayout | undefined, notes: readonly CircuitScheduleNoteEdit[]): Promise<boolean> {
+  async #persistScheduleLayout(projectKey: UUID, layout: CircuitScheduleLayout | undefined, notes: readonly CircuitScheduleNoteEdit[], rails: readonly CircuitScheduleRailEdit[]): Promise<boolean> {
     if (!projectKey || this.projectKey !== projectKey || !this.project) return false
     const previous = this.project
-    const next = applyCircuitScheduleEdits(previous, this.circuitScheduleItems, layout, notes)
-    // Keep planner drafts available until the combined write succeeds.
-    if (!notes.length) this.project = next
+    let project = applyCircuitScheduleEdits(previous, this.circuitScheduleItems, layout, notes)
+    const edits = new Map(notes.map((edit) => [edit.id, edit]))
+    let items = this.circuitScheduleItems.map((item) => {
+      const edit = edits.get(item.id)
+      if (!edit) return item
+      return { ...item,
+        ...(edit.note !== undefined ? { note: item.kind === 'circuit' ? project.circuitSpecifications?.[item.id]?.notes : project.circuitScheduleLayout?.protectionDescriptions?.[item.id] } : {}),
+        ...(edit.symbolChoice !== undefined ? { symbolChoice: project.circuitScheduleLayout?.circuitSymbols?.[item.id] } : {}) }
+    })
     try {
-      await setProjectData(projectKey, next)
+      for (const { id, boardId, railId } of rails) {
+        const assigned = assignCircuitScheduleRail(project, items, id, boardId, railId, true)
+        project = assigned.project
+        items = assigned.items
+      }
+      await setProjectData(projectKey, project)
     } catch (error) {
-      if (this.project === next) this.project = { ...previous, circuitScheduleLayout: { ...previous.circuitScheduleLayout } }
+      if (this.project === previous && !rails.length && !notes.length) {
+        this.project = { ...previous, circuitScheduleLayout: { ...previous.circuitScheduleLayout } }
+      }
       console.error('Kastindeling opslaan mislukt.', error)
-      globalThis.alert(layout ? 'De kastindeling kon niet worden opgeslagen. Probeer opnieuw.' : 'De omschrijving kon niet worden opgeslagen. Probeer opnieuw.')
+      globalThis.alert(rails.length && error instanceof Error ? `Kastindeling opslaan mislukt. ${error.message}`
+        : layout ? 'De kastindeling kon niet worden opgeslagen. Probeer opnieuw.' : 'De omschrijving kon niet worden opgeslagen. Probeer opnieuw.')
       return false
     }
     if (this.projectKey !== projectKey) return false
-    if (notes.length) {
-      this.project = next
-      const editedIds = new Set(notes.map(({ id }) => id))
-      this.circuitScheduleItems = this.circuitScheduleItems.map((item) => editedIds.has(item.id) ? {
-        ...item,
-        note: item.kind === 'circuit' ? next.circuitSpecifications?.[item.id]?.notes : next.circuitScheduleLayout?.protectionDescriptions?.[item.id]
-      } : item)
-    }
+    this.project = project
+    if (notes.length || rails.length) this.circuitScheduleItems = items
     const app = this.shadowRoot?.querySelector('cadle-app:not([read-only])') as NativeAppElement | null
     app?.refreshProjectContext?.(this.project)
     return true
@@ -1012,30 +1049,16 @@ export class AppShell extends LiteElement {
         {
           name: 'railId',
           label: 'Elektrische rij',
-          value: item.mainDifferential ? '' : (item.railId ?? ''),
-          options: item.mainDifferential
-            ? [{ value: '', label: 'Hele kast (hoofddifferentieel)' }]
-            : [
-                { value: '', label: 'Nog niet gekoppeld' },
-                ...board.rails.map((rail) => ({ value: rail.id, label: rail.name }))
-              ]
+          value: item.railId ?? '',
+          options: [
+            { value: '', label: item.mainDifferential ? 'Hele kast (hoofddifferentieel)' : 'Nog niet gekoppeld' },
+            ...this.#scheduleRailOptions(board).map((rail) => ({ value: rail.id, label: rail.name }))
+          ]
         }
       ]
     })
     if (!values || this.projectKey !== projectKey || !this.project) return
-    try {
-      await this.#queueScheduleSave(async () => {
-        if (this.projectKey !== projectKey || !this.project) return
-        const next = assignScheduleDifferential(this.project, this.circuitScheduleItems, id, boardId, values.railId || undefined)
-        await setProjectData(projectKey, next)
-        if (this.projectKey !== projectKey) return
-        this.project = next
-        this.circuitScheduleItems = refreshCircuitScheduleItems(next, this.circuitScheduleItems)
-      })
-    } catch (error) {
-      console.error('Differentieel toewijzen mislukt.', error)
-      globalThis.alert(`Differentieel toewijzen mislukt: ${error instanceof Error ? error.message : String(error)}`)
-    }
+    await this.#assignScheduleRail(id, boardId, values.railId)
   }
 
   async #setScheduleBoardLocation(boardId: string, location?: { pageKey: string; shapeId: string }) {
@@ -2326,8 +2349,8 @@ export class AppShell extends LiteElement {
         .projectName=${this.project?.name ?? ''}
         .requestNoteEdit=${this.#requestCircuitNote}
         @close=${() => (this.circuitScheduleDialogOpen = false)}
-        @saved=${async (event: CustomEvent<{ layout: CircuitScheduleLayout; notes: CircuitScheduleNoteEdit[] }>) => {
-          if (await this.#saveScheduleLayout(event.detail.layout, event.detail.notes)) this.circuitScheduleDialogOpen = false
+        @saved=${async (event: CustomEvent<{ layout: CircuitScheduleLayout; notes: CircuitScheduleNoteEdit[]; rails: CircuitScheduleRailEdit[] }>) => {
+          if (await this.#saveScheduleLayout(event.detail.layout, event.detail.notes, event.detail.rails)) this.circuitScheduleDialogOpen = false
         }}></circuit-schedule-dialog>
       <project-share-dialog
         .open=${this.projectShareDialogOpen}
@@ -2594,8 +2617,9 @@ export class AppShell extends LiteElement {
                         @schedule-board-location-changed=${(
                           event: CustomEvent<{ boardId: string; location?: { pageKey: string; shapeId: string } }>
                         ) => this.#setScheduleBoardLocation(event.detail.boardId, event.detail.location)}
-                        @circuit-board-changed=${(event: CustomEvent<{ circuitId: string; boardId: string }>) =>
-                          this.#assignCircuitBoard(event.detail.circuitId, event.detail.boardId)}>
+                        @schedule-rail-changed=${(event: CustomEvent<{ id: string; boardId: string; railId?: string }>) =>
+                          this.#assignScheduleRail(event.detail.id, event.detail.boardId, event.detail.railId)}
+                        @schedule-rail-added=${(event: CustomEvent<{ boardId: string }>) => this.#addScheduleRail(event.detail.boardId)}>
                       </circuit-schedule-field>
                     `
                   : ''}

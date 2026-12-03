@@ -226,6 +226,7 @@ export const buildOneWireTopology = (
     plan.mainDifferential?.sensitivityMa,
     { ...plan.mainDifferential, poles: plan.mainDifferentialPoles }
   )
+  if (plan.mainDifferential?.railId && mainDifferential.electrical) mainDifferential.electrical.railId = plan.mainDifferential.railId
   const mainBottom = terminalPoint(mainDifferential, 'bottom')
   const mainTitleY = protectionDescriptionLayout(mainDifferential)!.y
   const lastCaptionY = plan.mainDifferential ? mainTitleY : mainBottom.y
@@ -460,6 +461,10 @@ export const buildOneWireTopology = (
     const branchBottom = { x: branchTap.x, y: branchTap.y - (options.descriptionsByRole?.[role] ? 96 : 68) }
     const differential = symbolAtTerminal(role, 'Additional differential', RCD_PATH, RCD_SCALE, 'bottom', branchBottom)
     protectionValues(differential, ratedCurrentA, item.sensitivityMa, item)
+    if (differential.electrical) {
+      differential.electrical.boardId = item.boardId ?? 'main'
+      differential.electrical.railId = item.railId
+    }
     const branchTop = terminalPoint(differential, 'top')
     shapes.push(differential)
     const downstreamSource: LineShape['energySource'] = plan.solar ? 'mixed' : 'default'
@@ -534,6 +539,7 @@ export const buildOneWireTopology = (
       manufacturer: plan.solarBreakerManufacturer,
       neutralPosition: plan.solarBreakerNeutralPosition
     })
+    if (plan.solarBreakerRailId && solarBreaker.electrical) solarBreaker.electrical.railId = plan.solarBreakerRailId
     if (solarCable && solarBreaker.electrical) solarBreaker.electrical = {
       ...solarBreaker.electrical,
       cableConductors: solarCable.conductors,

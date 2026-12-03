@@ -1,4 +1,4 @@
-import type { ElectricalProjectProfile } from '../types.js'
+import type { ElectricalBoard, ElectricalProjectProfile } from '../types.js'
 import { DEFAULT_RCD_TYPE } from './model/electrical.js'
 
 type SupplyConfiguration = ElectricalProjectProfile['supplyConfiguration']
@@ -92,6 +92,21 @@ export const addElectricalBoard = (profile: ElectricalProjectProfile | undefined
   for (let suffix = 2; ids.has(id); suffix += 1) id = `${baseId}-${suffix}`
   boards.push({ id, name: trimmed, rails: [{ id: 'rail-1', name: 'Rail 1' }] })
   return { profile: next, id }
+}
+
+export const electricalRailName = (id: string): string => id.replace(/^rail-(\d+)$/, 'Rail $1')
+
+export const electricalRailOptions = (
+  board: Pick<ElectricalBoard, 'rails'> | undefined, referenced: readonly (string | undefined)[] = []
+) => {
+  const rails = [...(board?.rails ?? [])]
+  const ids = new Set(rails.map(({ id }) => id))
+  for (const id of referenced) {
+    if (!id || ids.has(id)) continue
+    rails.push({ id, name: electricalRailName(id) })
+    ids.add(id)
+  }
+  return rails
 }
 
 export const electricalSupplyLabel = (profile: ElectricalProjectProfile | undefined): string | undefined => {

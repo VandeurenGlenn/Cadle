@@ -1,7 +1,7 @@
 import type { Project } from '../../types.js'
 import { cabinetCircuitSymbols } from '../cabinet-circuit-symbols.js'
 import {
-  cabinetBoardName, cabinetDeviceRating, cabinetModulesPerRow, cabinetRowLabels, circuitScheduleDescription, configuredCabinetItems, packCircuitCabinetRows,
+  cabinetBoardName, cabinetDeviceRating, cabinetModulesPerRow, cabinetRowLabels, cabinetRowTitle, cabinetSymbols, circuitScheduleDescription, configuredCabinetItems, packCircuitCabinetRows,
   type CabinetRow, type CircuitScheduleEditorItem
 } from '../circuit-schedule-page.js'
 import { dossierText as text, type DossierCircuitPage } from './dossier-page-svg.js'
@@ -99,7 +99,7 @@ const railSvg = (fragment: RailFragment, width: 18 | 24, y: number): string => {
   const slot = RAIL_WIDTH / width
   const labels = cabinetRowLabels(fragment.row)
   return `<g>
-    ${text(LEFT, y + 3, `Rij ${fragment.number}${fragment.continued ? ' · vervolg' : ''}`, { size: 3.4, weight: 700 })}
+    ${text(LEFT, y + 3, `${cabinetRowTitle(fragment.row, fragment.number - 1)}${fragment.continued ? ' · vervolg' : ''}`, { size: 3.4, weight: 700 })}
     ${text(LEFT + RAIL_WIDTH, y + 3, `${fragment.row.used}/${width} modules`, { size: 2.7, fill: '#625850', anchor: 'end' })}
     <rect x="${LEFT}" y="${railY}" width="${RAIL_WIDTH}" height="${MODULE_HEIGHT}" rx="0.6" fill="#ffffff" stroke="#958780" stroke-width="0.3"/>
     ${Array.from({ length: width - 1 }, (_, index) => {
@@ -112,7 +112,7 @@ const railSvg = (fragment: RailFragment, width: 18 | 24, y: number): string => {
       const middle = x + cellWidth / 2
       const differential = item.kind === 'differential'
       const singleModule = cellWidth < 14
-      const symbols = item.symbols ?? []
+      const symbols = cabinetSymbols(item)
       const iconSize = 3.2
       const iconsWidth = symbols.length * (iconSize + 0.6)
       const labelWidth = labels[index].length * 1.8
@@ -185,7 +185,7 @@ export const buildCabinetLayoutPages = (project: Project | null, items: readonly
   return [...new Set(configured.map(({ boardId }) => boardId))].flatMap((boardId) => {
     const name = cabinetBoardName(boards, boardId)
     const width = cabinetModulesPerRow(layout, boardId)
-    const rows = packCircuitCabinetRows(configured.filter((item) => item.boardId === boardId), width)
+    const rows = packCircuitCabinetRows(configured.filter((item) => item.boardId === boardId), width, boards)
     const pages = paginateRails(rows)
     return pages.map((rails, index) => ({
       name: `Kastlayout · ${name}${pages.length > 1 ? ` (${index + 1}/${pages.length})` : ''}`,

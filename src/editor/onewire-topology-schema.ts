@@ -41,6 +41,7 @@ export const ONE_WIRE_TOPOLOGY_SCHEMA = {
         rcdType: { enum: ['AC', 'A', 'F', 'B', 'other'] },
         ratedCurrentA: { type: 'number', exclusiveMinimum: 0, maximum: 1000 },
         sensitivityMa: { type: 'number', exclusiveMinimum: 0, maximum: 3000 },
+        railId: { type: 'string', minLength: 1 },
         manufacturer: { type: 'string', minLength: 1, maxLength: 120 },
         neutralPosition: { enum: ['left', 'right'] }
       }
@@ -56,6 +57,7 @@ export const ONE_WIRE_TOPOLOGY_SCHEMA = {
     solar: { type: 'boolean' },
     solarBreakerRatedCurrentA: { type: 'number', exclusiveMinimum: 0, maximum: 1000 },
     solarBreakerPoles: { type: 'integer', minimum: 1, maximum: 4 },
+    solarBreakerRailId: { type: 'string', minLength: 1 },
     solarBreakerManufacturer: { type: 'string', minLength: 1, maxLength: 120 },
     solarBreakerNeutralPosition: { enum: ['left', 'right'] },
     consumers: { type: 'boolean' },
@@ -115,6 +117,7 @@ export const validateOneWireTopology = (input: unknown): OneWireTopologyValidati
     'solar',
     'solarBreakerRatedCurrentA',
     'solarBreakerPoles',
+    'solarBreakerRailId',
     'solarBreakerManufacturer',
     'solarBreakerNeutralPosition',
     'consumers',
@@ -149,7 +152,7 @@ export const validateOneWireTopology = (input: unknown): OneWireTopologyValidati
       }
     }
   }
-  for (const key of ['residualBreakerManufacturer', 'solarBreakerManufacturer'] as const) {
+  for (const key of ['residualBreakerManufacturer', 'solarBreakerManufacturer', 'solarBreakerRailId'] as const) {
     if (value[key] !== undefined && (typeof value[key] !== 'string' || !value[key].trim())) {
       errors.push(`${key} moet tekst zijn.`)
     }
@@ -217,7 +220,7 @@ export const validateOneWireTopology = (input: unknown): OneWireTopologyValidati
   if (value.mainDifferential !== undefined && !differential) errors.push('mainDifferential moet een object zijn.')
   if (differential) {
     for (const key of Object.keys(differential)) {
-      if (!['ratedCurrentA', 'sensitivityMa', 'manufacturer', 'neutralPosition', 'rcdType'].includes(key)) {
+      if (!['ratedCurrentA', 'sensitivityMa', 'manufacturer', 'neutralPosition', 'rcdType', 'railId'].includes(key)) {
         errors.push(`Onbekend mainDifferential-veld: ${key}.`)
       }
     }
@@ -236,6 +239,9 @@ export const validateOneWireTopology = (input: unknown): OneWireTopologyValidati
       errors.push('mainDifferential.sensitivityMa moet positief zijn.')
     }
     if (differential.rcdType !== undefined && !isRcdType(differential.rcdType)) errors.push('mainDifferential.rcdType is ongeldig.')
+    if (differential.railId !== undefined && (typeof differential.railId !== 'string' || !differential.railId.trim())) {
+      errors.push('mainDifferential.railId moet tekst zijn.')
+    }
     if (
       differential.manufacturer !== undefined &&
       (typeof differential.manufacturer !== 'string' || !differential.manufacturer.trim())

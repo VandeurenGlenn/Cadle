@@ -1,5 +1,5 @@
 import { cableLabelText } from './model/cable-designation.js'
-import type { CircuitScheduleLayout, ElectricalBoard, ElectricalProjectProfile, Project, ProjectCircuitSpecification, UUID } from '../types.js'
+import type { CabinetCircuitSymbol, CabinetSymbolChoice, CircuitScheduleLayout, ElectricalBoard, ElectricalProjectProfile, Project, ProjectCircuitSpecification, UUID } from '../types.js'
 import { analyzeCircuits, bindingParts, inferCircuitRole, type CircuitAnalysis, type CircuitGroup } from './circuit-analysis.js'
 import type { Shape } from './model/types.js'
 import { sanitizeConnection } from './model/electrical-connection.js'
@@ -9,6 +9,19 @@ import { connectedOneWireRails, isOneWireDistributionProtection } from './intera
 import { oneWireSymbolConnectionAnchors } from './layout/onewire-connections.js'
 import { orderedOneWireDifferentials } from './layout/onewire-topology.js'
 import { dossierText as text, type DossierCircuitPage } from './export/dossier-page-svg.js'
+import { isCabinetSymbolChoice } from './cabinet-circuit-symbols.js'
+import { electricalRailOptions } from './electrical-profile.js'
+
+const railDestination = (shape: Shape | undefined): { boardId: string; railId: string } | undefined => {
+  const link = shape?.sourceLink
+  if (link?.kind !== 'board' || !link.role.startsWith('rail:')) {
+    const stored = /^board:(.+):rail:(rail-\d+)$/.exec(shape?.generationKey ?? '')
+    return stored ? { boardId: stored[1], railId: stored[2] } : undefined
+  }
+  const railId = link.role.slice('rail:'.length)
+  const prefix = `${link.id}:`
+  return { boardId: link.id, railId: railId.startsWith(prefix) ? railId.slice(prefix.length) : railId }
+}
 
 /** Floor-plan devices stay authoritative; schematic data supplies circuit settings and missing families. */
 export const analyzeCircuitSchedule = (
@@ -22,6 +35,7 @@ export const analyzeCircuitSchedule = (
   const inferred: Record<string, ProjectCircuitSpecification> = {}
   const additional: Shape[] = []
   const seen = new Set<string>()
+  const physicalRails = new Map(oneWireShapes.filter((shape) => shape.kind === 'line').map((shape) => [shape.id, shape]))
   for (const shape of oneWireShapes) {
     if (shape.hidden) continue
     const bindingId = shape.bindingId ?? (shape.kind === 'symbol' && shape.sourceLink?.kind === 'board' &&
@@ -69,6 +83,7 @@ export const analyzeCircuitSchedule = (
       const { role: _role, oneWireEligible: _eligible, ratedCurrentA, circuitType, ...electrical } = shape.electrical
       inferred[binding.family] = {
         ...previous,
+        ...railDestination(physicalRails.get(shape.oneWireRailId ?? '')),
         ...Object.fromEntries(Object.entries(electrical).filter(([, value]) => value !== undefined)),
         breakerCurrentA: electrical.breakerCurrentA ?? ratedCurrentA ?? previous.breakerCurrentA,
         ...(circuitType && circuitType !== 'other' ? { circuitType } : {})
@@ -121,6 +136,7 @@ export type ScheduleCircuit = {
   category: string
   modules: number
   railId?: string
+  implicitRail?: boolean
   mainDifferential?: boolean
   suppliedCircuitIds?: string[]
   protectionId?: string
@@ -138,11 +154,13 @@ export type CircuitScheduleEditorItem = {
   ratedCurrent: string
   sensitivity?: string
   symbols?: readonly CabinetCircuitSymbol[]
+  symbolChoice?: CabinetSymbolChoice
   note?: string
   kind: 'differential' | 'residual-breaker' | 'breaker' | 'meter-breaker' | 'circuit'
   modules: number
   cable?: string
   railId?: string
+  implicitRail?: boolean
   differentialIds?: string[]
   circuits?: string[]
   assignmentWarning?: string
@@ -154,8 +172,14 @@ export type CircuitScheduleEditorItem = {
   sourceShapes?: Array<{ pageKey: string; shapeId: string }>
 }
 
-export type CircuitScheduleNoteEdit = { id: string; note: string }
-export type CabinetCircuitSymbol = 'lighting' | 'sockets'
+export type CircuitScheduleNoteEdit = { id: string; note?: string; symbolChoice?: CabinetSymbolChoice }
+export type CircuitScheduleRailEdit = { id: string; boardId: string; railId: string }
+
+export const canAssignCabinetRail = (item: CircuitScheduleEditorItem): boolean =>
+  item.kind === 'circuit' || item.kind === 'differential' || item.id.startsWith('PV:')
+
+export const cabinetSymbols = ({ symbolChoice, symbols }: CircuitScheduleEditorItem): readonly CabinetCircuitSymbol[] =>
+  symbolChoice === 'none' ? [] : symbolChoice && symbolChoice !== 'auto' ? [symbolChoice] : symbols ?? []
 
 export const cabinetDeviceRating = (item: CircuitScheduleEditorItem): string =>
   [item.poles, item.ratedCurrent, item.sensitivity].filter(Boolean).join(' ')
@@ -235,6 +259,7 @@ export const circuitScheduleRows = (analysis: CircuitAnalysis): ScheduleCircuit[
       id,
       boardId: specification.boardId ?? 'main',
       railId: specification.railId ?? 'rail-1',
+      ...(!specification.railId ? { implicitRail: true } : {}),
       protection: `${curve}${specification.breakerCurrentA}A`,
       poles: `${specification.poles}P`,
       cable: cableLabelText({ conductors: specification.cableConductors, sectionMm2: specification.cableSectionMm2,
@@ -297,6 +322,7 @@ const unlabelledBreakerRows = (project: Project | null): ScheduleCircuit[] => {
       const topologyRole = /^board:.+:topology:(?:v\d+:)?(main-switch|main-differential|additional-differential-[a-z]+-\d+|residual-breaker|solar-breaker)$/
         .exec(shape.generationKey ?? '')?.[1]
       const role = shape.sourceLink?.role ?? topologyRole ?? ''
+      if (shape.electrical?.solar && shape.groupId?.startsWith('solar-installation-')) continue
       if (/^(?:main-switch|main-differential|additional-differential-|residual-breaker|solar-breaker|earth)/.test(role)) continue
       const sourceBinding = shape.bindingId ?? (role === 'breaker' && shape.sourceLink?.kind === 'board'
         ? shape.sourceLink.id : '')
@@ -363,14 +389,17 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
       category: 'Hoofdautomaat', note: 'kWh-kast', modules: Math.max(1, poles) })
   }
   if (plan?.mainDifferential && !rows.some((row) => row.boardId === mainBoardId && row.mainDifferential)) {
-    rows.push({ id: `DIFF:${mainBoardId}:MAIN`, boardId: mainBoardId, mainDifferential: true,
+    rows.push({ id: `DIFF:${mainBoardId}:MAIN`, boardId: mainBoardId, mainDifferential: true, railId: plan.mainDifferential.railId,
       protection: `${plan.mainDifferential.ratedCurrentA}A / ${plan.mainDifferential.sensitivityMa}mA`,
       poles: `${plan.mainDifferentialPoles ?? project.electricalProfile?.defaultPoles ?? 2}P`,
       cable: `TYPE ${plan.mainDifferential.rcdType ?? 'A'}`, consumers: [], rooms: [],
       category: 'Hoofddifferentieel', modules: plan.mainDifferentialPoles ?? project.electricalProfile?.defaultPoles ?? 2 })
   }
   const topologyMain = plan?.mainDifferential && rows.find((row) => row.boardId === mainBoardId && row.mainDifferential)
-  if (topologyMain) topologyMain.topologyMain = true
+  if (topologyMain) {
+    topologyMain.topologyMain = true
+    topologyMain.railId ??= plan?.mainDifferential?.railId
+  }
   const residualId = `REM:${mainBoardId}:residual-breaker`
   if (plan?.residualBreaker) {
     const poles = plan.residualBreakerPoles ?? project.electricalProfile?.defaultPoles ?? 2
@@ -380,7 +409,7 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
   }
   if (plan?.solar && plan.solarBreakerRatedCurrentA) {
     const poles = plan.solarBreakerPoles ?? project.electricalProfile?.defaultPoles ?? 2
-    rows.push({ id: `PV:${mainBoardId}:solar-breaker`, boardId: mainBoardId,
+    rows.push({ id: `PV:${mainBoardId}:solar-breaker`, boardId: mainBoardId, railId: plan.solarBreakerRailId,
       protection: `C${plan.solarBreakerRatedCurrentA}A`, poles: `${poles}P`, cable: '', consumers: [], rooms: [],
       category: 'PV-automaat', modules: Math.max(1, poles) })
   }
@@ -417,7 +446,8 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
       if (shape.kind !== 'symbol' || shape.hidden) return []
       const identity = shape.generationKey ?? `${pageKey}:${shape.id}`
       const topology = /^board:(.+):topology:(?:v\d+:)?(main-switch|main-differential|additional-differential-[a-z]+-\d+|residual-breaker|solar-breaker)$/.exec(shape.generationKey ?? '')
-      const role = shape.sourceLink?.role ?? topology?.[2]
+      const installedPv = shape.groupId?.startsWith('solar-installation-') && shape.electrical?.solar && inferCircuitRole(shape) === 'protection'
+      const role = installedPv ? 'solar-breaker' : shape.sourceLink?.role ?? topology?.[2]
       if (!['main-switch', 'solar-breaker', 'residual-breaker'].includes(role ?? '') &&
         role !== 'main-differential' && !role?.startsWith('additional-differential-') &&
         !isOneWireDistributionProtection(shape)) return []
@@ -427,7 +457,8 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
           /^(main-differential|additional-differential-[a-z]+-\d+|residual-breaker)$/.test(role ?? '')
           ? `board:${shape.sourceLink.id}:topology:${role}` : identity)}`
       const top = oneWireSymbolConnectionAnchors(shape).find((anchor) => anchor.side === 'top')
-      const rails = top ? connectedOneWireRails(shapes, top.point) : []
+      const attachedRail = shape.oneWireRailId && shapes.find((rail) => rail.kind === 'line' && rail.id === shape.oneWireRailId)
+      const rails = attachedRail ? [attachedRail] : top ? connectedOneWireRails(shapes, top.point) : []
       const supplied = rails.flatMap((rail) => shapes.filter((item) => item.kind === 'symbol' && item.oneWireRailId === rail.id &&
         inferCircuitRole(item) === 'protection' && !isOneWireDistributionProtection(item))
         .flatMap((item) => {
@@ -435,12 +466,8 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
           return family ? circuits.filter((circuit) => circuit.id === family) : []
         }))
       const destinations = rails.flatMap<Pick<ScheduleCircuit, 'boardId' | 'railId'>>((rail) => {
-        const role = /^rail:(.+)$/.exec(rail.sourceLink?.role ?? '')
-        if (role && rail.sourceLink?.kind === 'board') {
-          const prefix = `${rail.sourceLink.id}:`
-          return [{ boardId: rail.sourceLink.id, railId: role[1].startsWith(prefix) ? role[1].slice(prefix.length) : role[1] }]
-        }
-        return supplied
+        const destination = railDestination(rail)
+        return destination ? [destination] : supplied
       })
       const boardIds = new Set(destinations.map((item) => item.boardId))
       const railIds = new Set(destinations.map((item) => item.railId))
@@ -449,7 +476,7 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
         (role === 'main-differential' || role === 'main-switch' || role === 'solar-breaker' || role === 'residual-breaker'
           ? sourceBoardId === 'main' ? mainBoardId : sourceBoardId : undefined)
       const railId = shape.electrical?.railId ?? (railIds.size === 1 ? [...railIds][0] : undefined)
-      return [{ pageKey, shape, identity, sourceIdentity, role, boardId, railId, supplied }]
+      return [{ pageKey, shape, identity, sourceIdentity, role, boardId, railId, supplied: shape.electrical?.railId ? [] : supplied, installedPv }]
     })
   })
   const destinations = new Map<string, { boards: Set<string>; rails: Set<string>; order: number }>()
@@ -464,13 +491,14 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
     (source.boardId && source.boardId !== 'unassigned' ? 2 : 0) + (source.railId ? 1 : 0)
   sources.sort((a, b) => destinations.get(a.sourceIdentity)!.order - destinations.get(b.sourceIdentity)!.order ||
     priority(b) - priority(a))
-  for (const { pageKey, shape, identity, sourceIdentity, role, boardId, railId, supplied } of sources) {
+  for (const { pageKey, shape, identity, sourceIdentity, role, boardId, railId, supplied, installedPv } of sources) {
     const destination = destinations.get(sourceIdentity)!
     const conflicting = destination.boards.size > 1 || destination.rails.size > 1
     const key = JSON.stringify([sourceIdentity, ...(conflicting ? [boardId, railId] : [])])
     const previous = rowsByIdentity.get(key)
     if (previous) {
       previous.sourceShapes!.push({ pageKey, shapeId: shape.id })
+      previous.railId ??= shape.electrical?.railId
       if (!previous.mainDifferential) {
         previous.railId ??= railId
         if (supplied.length) previous.suppliedCircuitIds = [...new Set([...(previous.suppliedCircuitIds ?? []), ...supplied.map((circuit) => circuit.id)])]
@@ -482,7 +510,7 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
     const solarBreaker = role === 'solar-breaker'
     let row = residual ? rows.find((item) => item.id === residualId)
       : mainSwitch ? rows.find((item) => item.id === `SW:${boardId ?? mainBoardId}:main-switch`)
-        : solarBreaker ? rows.find((item) => item.id === `PV:${boardId ?? mainBoardId}:solar-breaker`)
+        : solarBreaker && !installedPv ? rows.find((item) => item.id === `PV:${boardId ?? mainBoardId}:solar-breaker`)
       : role === 'main-differential' ? rows.find((item) => item.mainDifferential && item.boardId === (boardId ?? mainBoardId))
         : role ? roles.get(role) : undefined
     const values = shape.symbolTextOverrides ?? {}
@@ -490,15 +518,17 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
     const current = shape.electrical?.breakerCurrentA ?? shape.electrical?.ratedCurrentA ?? amperageFromRating(rating)
     const sensitivity = shape.electrical?.rcdSensitivityMa ?? Number.parseFloat(values['residual-current'] ?? values['desc:300mA'] ?? '')
     const poles = shape.electrical?.poles ?? Number.parseInt(values.poles ?? values['desc:nP'] ?? '', 10)
-    if (!row && boardId && !residual) {
+    if (!row && boardId && !residual && !solarBreaker) {
       const matches = rows.filter((item) => configuredIds.has(item.id) && !represented.has(item.id) &&
-        item.boardId === boardId && (item.mainDifferential || (railId && item.railId === railId)) &&
+        item.boardId === boardId && (item.mainDifferential || !item.railId || item.railId === railId) &&
         item.protection === `${current}A / ${sensitivity}mA`)
-      if (matches.length === 1) row = matches[0]
+      const exact = matches.filter((item) => item.mainDifferential || (railId && item.railId === railId))
+      if (exact.length === 1) row = exact[0]
+      else if (!exact.length && matches.length === 1) row = matches[0]
     }
     if (!row) {
       const prefix = residual ? 'REM' : mainSwitch ? 'SW' : solarBreaker ? 'PV' : 'DIFF'
-      const id = `${prefix}:${boardId ?? 'unassigned'}:${identity}`
+      const id = installedPv ? `PV:installation:${pageKey}:${shape.id}` : `${prefix}:${boardId ?? 'unassigned'}:${identity}`
       row = { id: rows.some((item) => item.id === id) ? `${id}:${pageKey}:${shape.id}` : id, boardId: boardId ?? 'unassigned', railId,
         mainDifferential: role === 'main-differential',
         protection: residual || mainSwitch || solarBreaker ? `${Number.isFinite(current) ? `${current}A` : '? A'}`
@@ -512,6 +542,7 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
       rows.push(row)
     }
     represented.add(row.id)
+    if (shape.electrical?.railId || (!row.mainDifferential && !row.railId)) row.railId = railId
     row.sourceShapes ??= []
     row.sourceShapes.push({ pageKey, shapeId: shape.id })
     rowsByIdentity.set(key, row)
@@ -564,11 +595,13 @@ const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[], layout?: C
         : row.id.startsWith('AUT:') || row.id.startsWith('PV:') ? 'breaker'
           : row.id.startsWith('SW:') ? 'meter-breaker' : 'circuit'
     const note = kind === 'circuit' ? row.note : protectionDescriptionLabel(row.id) ? layout?.protectionDescriptions?.[row.id] : undefined
+    const symbolChoice = kind === 'circuit' ? layout?.circuitSymbols?.[row.id] : undefined
     const [ratedCurrent, sensitivity] = row.protection.split(' / ')
     return {
       id: row.id,
       boardId: row.boardId,
       railId: row.railId,
+      ...(row.implicitRail ? { implicitRail: true } : {}),
       mainDifferential: row.mainDifferential,
       suppliedCircuitIds: row.suppliedCircuitIds,
       protectionId: row.protectionId,
@@ -581,6 +614,7 @@ const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[], layout?: C
       ratedCurrent,
       ...(kind === 'differential' && sensitivity ? { sensitivity } : {}),
       ...(row.symbols ? { symbols: row.symbols } : {}),
+      ...(symbolChoice && isCabinetSymbolChoice(symbolChoice) ? { symbolChoice } : {}),
       ...(note?.trim() ? { note: note.trim() } : {}),
       kind,
       modules: row.modules,
@@ -627,7 +661,24 @@ export const linkCircuitScheduleProtections = <T extends CircuitScheduleEditorIt
 }
 
 export type CabinetItem = CircuitScheduleEditorItem & { gapBefore: number; cabinetRow?: number }
-export type CabinetRow = { boardId: string; cells: Array<{ item: CabinetItem; start: number; span: number }>; used: number }
+export type CabinetRow = {
+  boardId: string
+  cells: Array<{ item: CabinetItem; start: number; span: number }>
+  used: number
+  number?: number
+  railId?: string
+  railName?: string
+  overflow?: boolean
+}
+
+export const cabinetRowTitle = (row: CabinetRow, index: number): string => {
+  const number = row.number ?? index + 1
+  const name = row.railName === `Rail ${number}` ? row.railName
+    : `Rij ${number}${row.railName && row.railName !== `Rij ${number}` ? ` · ${row.railName}` : ''}`
+  return `${name}${row.overflow ? ' · past niet op deze rail' : ''}`
+}
+
+const assignedCabinetRail = (item: CabinetItem): string | undefined => item.implicitRail ? undefined : item.railId
 
 export const cabinetRowLabels = ({ cells }: CabinetRow): string[] => {
   const numberDifferentials = cells.filter(({ item }) => item.kind === 'differential').length > 1
@@ -654,7 +705,7 @@ export const configuredCabinetItems = (items: readonly CircuitScheduleEditorItem
 export const cabinetLayoutItems = (items: readonly CabinetItem[]): NonNullable<CircuitScheduleLayout['items']> =>
   items.filter(isCabinetDevice).map(({ id, gapBefore, cabinetRow }) => ({ id, ...(gapBefore ? { gapBefore } : {}), ...(cabinetRow ? { cabinetRow } : {}) }))
 
-export const packCircuitCabinetRows = (
+const packUnassignedCabinetRows = (
   items: readonly CabinetItem[], modulesPerRow: 18 | 24
 ): CabinetRow[] => {
   const devices = items.filter(isCabinetDevice)
@@ -683,7 +734,149 @@ export const packCircuitCabinetRows = (
   return result
 }
 
+export const packCircuitCabinetRows = (
+  items: readonly CabinetItem[], width: 18 | 24, boards: readonly ElectricalBoard[] = []
+): CabinetRow[] => {
+  const devices = items.filter(isCabinetDevice)
+  return [...new Set(devices.map(({ boardId }) => boardId))].flatMap((boardId) => {
+    const boardItems = devices.filter((item) => item.boardId === boardId)
+    const rails = electricalRailOptions(boards.find((board) => board.id === boardId), boardItems.map(assignedCabinetRail))
+    const railNumbers = new Map<string, number>()
+    const occupied = new Set<number>()
+    for (const { id } of rails) {
+      const number = Number(/^rail-([1-9]\d{0,2})$/.exec(id)?.[1])
+      if (number) {
+        railNumbers.set(id, number)
+        occupied.add(number)
+      }
+    }
+    let nextNumber = 1
+    for (const { id } of rails) {
+      if (railNumbers.has(id)) continue
+      while (occupied.has(nextNumber)) nextNumber++
+      railNumbers.set(id, nextNumber++)
+    }
+    const railByNumber = new Map(rails.map((rail) => [railNumbers.get(rail.id)!, rail]))
+    const emptyRow = (number: number): CabinetRow => ({ boardId, cells: [], used: 0, railId: railByNumber.get(number)?.id })
+    const highestRail = Math.max(0, ...railByNumber.keys())
+    if (!boardItems.some(assignedCabinetRail)) {
+      const packed = packUnassignedCabinetRows(boardItems, width)
+      return Array.from({ length: Math.max(highestRail, packed.length) }, (_, index) => ({
+        ...(packed[index] ?? emptyRow(index + 1)), railId: railByNumber.get(index + 1)?.id
+      }))
+    }
+    const placements = new Map<number, CabinetRow[]>()
+    for (const { id, name } of rails) {
+      const number = railNumbers.get(id)!
+      const assigned = boardItems.filter((item) => assignedCabinetRail(item) === id)
+      if (!assigned.length) continue
+      const spanTotal = assigned.reduce((sum, item) => sum + Math.max(1, Math.ceil(item.modules)), 0)
+      let spare = Math.max(0, width - spanTotal)
+      const packed = packUnassignedCabinetRows(assigned.map((item) => {
+        const gapBefore = Math.max(0, Math.min(spare, Math.floor(item.gapBefore) || 0))
+        spare -= gapBefore
+        return { ...item, gapBefore, cabinetRow: undefined }
+      }), width)
+      placements.set(number, packed.map((row, index) => ({ ...row, number, railId: id, railName: name, overflow: index > 0 })))
+    }
+
+    let number = 1
+    for (const item of boardItems.filter((item) => !assignedCabinetRail(item))) {
+      const span = Math.max(1, Math.ceil(item.modules))
+      const gap = Math.max(0, Math.min(width, Math.floor(item.gapBefore) || 0))
+      if (Number.isSafeInteger(item.cabinetRow)) number = Math.max(number, item.cabinetRow!)
+      while (true) {
+        const row = placements.get(number)?.[0]
+        if (!row) {
+          const first = packUnassignedCabinetRows([{ ...item, cabinetRow: undefined }], width)
+          for (const part of first) {
+            while (placements.has(number)) number++
+            placements.set(number, [{ ...part, number, railId: railByNumber.get(number)?.id, railName: railByNumber.get(number)?.name }])
+            if (!part.cells.length) number++
+          }
+          break
+        }
+        if (row.used + gap + span <= width) {
+          row.cells.push({ item, start: row.used + gap + 1, span })
+          row.used += gap + span
+          break
+        }
+        number++
+      }
+    }
+
+    const count = Math.max(highestRail, ...placements.keys())
+    return Array.from({ length: count }, (_, index) => placements.get(index + 1) ?? [{
+      ...emptyRow(index + 1), number: index + 1, railName: railByNumber.get(index + 1)?.name
+    }]).flat()
+  })
+}
+
 export const moveCabinetItem = (
+  rows: readonly CabinetRow[], width: 18 | 24, id: string, rowIndex: number, column: number
+): CabinetItem[] | undefined => {
+  const origin = rows.find((row) => row.cells.some(({ item }) => item.id === id))
+  const source = origin?.cells.find(({ item }) => item.id === id)
+  const target = rows[rowIndex]
+  if (!source || !origin || target?.overflow) return
+  const number = target?.number ?? (target ? rowIndex + 1 : (rows.at(-1)?.number ?? rows.length) + 1)
+  const railId = target?.railId ?? `rail-${number}`
+  if (origin !== target && source.item.boardId !== 'unassigned' && canAssignCabinetRail(source.item)) {
+    if (rows.some((row) => row.railId === railId && row.overflow)) return
+    const destinationCells = (target?.cells ?? []).filter(({ item }) => assignedCabinetRail(item) === railId)
+    const destination = { boardId: origin.boardId, cells: destinationCells, used: 0 }
+    const moved = moveCabinetSlots([
+      destination,
+      { boardId: origin.boardId, used: source.span, cells: [{ ...source, start: 1 }] }
+    ], width, id, 0, column)
+    if (!moved || moved.some((item) => item.cabinetRow)) return
+    const movedIds = new Set(moved.map((item) => item.id))
+    let index = 0
+    return rows.flatMap(({ cells }) => cells.map(({ item }) => movedIds.has(item.id)
+      ? { ...moved[index++], railId, implicitRail: false } : item))
+  }
+  if (rows.some((row) => row.number !== undefined)) {
+    if (origin.overflow) return
+    const assigned = Boolean(assignedCabinetRail(source.item))
+    if (assigned && target !== origin) return
+    const keep = (cell: CabinetRow['cells'][number]) => Boolean(assignedCabinetRail(cell.item)) === assigned
+    const groups = assigned ? [origin] : rows.filter((row) => !row.overflow)
+    const freeStart = (row: CabinetRow | undefined) => assigned ? 0
+      : (row?.cells.filter((cell) => !keep(cell)).reduce((end, { start, span }) => Math.max(end, start + span - 1), 0) ?? 0)
+    const targetStart = freeStart(target)
+    if (column < targetStart || column + source.span > width) return
+    const movingRows = groups.map((row) => ({
+      boardId: row.boardId, used: row.used - freeStart(row),
+      cells: row.cells.filter(keep).map((cell) => ({ ...cell, start: cell.start - freeStart(row) }))
+    }))
+    const moved = moveCabinetSlots(movingRows, width, id, assigned ? 0 : target ? groups.indexOf(target) : groups.length, column - targetStart)
+    if (!moved || (assigned && moved.some((item) => item.cabinetRow))) return
+
+    if (!assigned) {
+      const byNumber = [...groups.map((row) => row.number!), (groups.at(-1)?.number ?? 0) + 1]
+      // Free devices use ordinary cabinet row positions. The packing step
+      // leaves assigned modules at the beginning of each numbered rail.
+      let position = 0
+      for (const item of moved) {
+        const span = Math.max(1, Math.ceil(item.modules))
+        if (item.cabinetRow) position = Math.max(position, (item.cabinetRow - 1) * width)
+        if (position % width + item.gapBefore + span > width) position += width - position % width
+        const index = Math.floor(position / width)
+        const number = byNumber[index] ?? byNumber.at(-1)! + index - byNumber.length + 1
+        const start = position % width + item.gapBefore
+        if (freeStart(groups[index]) + start + span > width) return
+        item.cabinetRow = number
+        position += item.gapBefore + span
+      }
+    }
+    const pending = new Set(moved.map((item) => item.id))
+    let index = 0
+    return rows.flatMap(({ cells }) => cells.map(({ item }) => pending.has(item.id) ? moved[index++] : item))
+  }
+  return moveCabinetSlots(rows, width, id, rowIndex, column)
+}
+
+const moveCabinetSlots = (
   rows: readonly CabinetRow[], width: 18 | 24, id: string, rowIndex: number, column: number
 ): CabinetItem[] | undefined => {
   const cells = rows.flatMap(({ cells }, index) => cells.map((cell) => ({ ...cell, offset: index * width + cell.start - 1 })))

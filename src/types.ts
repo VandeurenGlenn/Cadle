@@ -55,6 +55,7 @@ export type OneWireTopologyPlan = {
   mainDifferential?: {
     ratedCurrentA: number
     sensitivityMa: number
+    railId?: string
     rcdType?: 'AC' | 'A' | 'F' | 'B' | 'other'
     manufacturer?: string
     neutralPosition?: 'left' | 'right'
@@ -70,6 +71,7 @@ export type OneWireTopologyPlan = {
   solar: boolean
   solarBreakerRatedCurrentA?: number
   solarBreakerPoles?: number
+  solarBreakerRailId?: string
   solarBreakerManufacturer?: string
   solarBreakerNeutralPosition?: 'left' | 'right'
   consumers: boolean
@@ -113,10 +115,14 @@ export type ProjectCircuitSpecification = {
   notes?: string
 }
 
+export type CabinetCircuitSymbol = 'lighting' | 'sockets' | 'ev-charger' | 'heat-pump'
+export type CabinetSymbolChoice = CabinetCircuitSymbol | 'auto' | 'none'
+
 export type CircuitScheduleLayout = {
   modulesPerRow?: 18 | 24
   boardModulesPerRow?: Record<string, 18 | 24>
   protectionDescriptions?: Record<string, string>
+  circuitSymbols?: Record<string, CabinetSymbolChoice>
   /** @deprecated Legacy equal-column layout; read only for migration. */
   columns?: number
   items?: Array<{

@@ -24,6 +24,7 @@ import type { CircuitOperationKind } from '../../editor/circuit-operations.js'
 import { neutralPositionForManufacturer, type ElectricalPhaseConfiguration } from '../../editor/model/electrical.js'
 import { CONNECTION_NAMES, connectionDefaults, type ConnectionKind, type ElectricalConnection } from '../../editor/model/electrical-connection.js'
 import type { ElectricalBoard } from '../../types.js'
+import { electricalRailOptions } from '../../editor/electrical-profile.js'
 import '../header.js'
 import '@vandeurenglenn/flex-elements/it.js'
 import '@vandeurenglenn/lite-elements/icon-button.js'
@@ -1023,6 +1024,8 @@ export class ObjectPane extends LiteElement {
     const isProtectionDevice = this._nativeCircuitPropertiesEditable
     const breakerCurrentA = this.#effectiveElectrical().breakerCurrentA
     const boardId = this.#effectiveElectrical().boardId ?? ''
+    const railId = this.#effectiveElectrical().railId ?? ''
+    const rails = electricalRailOptions(this.boards.find((board) => board.id === boardId), [railId])
     const hasSelection = this._selectionCount > 0
     if (!hasSelection) {
       return html`
@@ -1461,13 +1464,13 @@ ${isProtectionDevice ? html`                    <div class="native-row">
                         </select></label>
                     </div>
                     <button type="button" class="native-button" @click=${this.#addBoard}>Kast toevoegen</button>
-                    <label class="native-label">Rail</label
-                    ><input
-                      class="native-input"
-                      .value=${this.#effectiveElectrical().railId ?? ''}
-                      @change=${(event: Event) =>
-                        this.#updateElectrical('railId', (event.target as HTMLInputElement).value)}
-                      placeholder="rail-1" />
+                    <label><span class="native-label">Rail</span>
+                      <select class="native-select" data-electrical-field="railId"
+                        @change=${(event: Event) => this.#updateElectrical('railId', (event.target as HTMLSelectElement).value)}>
+                        <option value="" .selected=${!railId}>Niet gekoppeld</option>
+                        ${rails.map((rail) => html`<option value=${rail.id} .selected=${rail.id === railId}>${rail.name}</option>`)}
+                      </select>
+                    </label>
                     <label class="native-label">Circuit notes</label
                     ><textarea
                       class="native-input"

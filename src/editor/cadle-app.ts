@@ -829,6 +829,7 @@ export class CadleApp extends LiteElement {
           if (typeof poles === 'number') topology.mainDifferentialPoles = poles
           else delete topology.mainDifferentialPoles
           if (topology.mainDifferential) {
+            if ('railId' in payload.electrical) topology.mainDifferential.railId = updatedProtection.electrical?.railId
             topology.mainDifferential.rcdType = updatedProtection.electrical?.rcdType ?? 'A'
             if (typeof ratedCurrentA === 'number') topology.mainDifferential.ratedCurrentA = ratedCurrentA
             if (typeof sensitivityMa === 'number') topology.mainDifferential.sensitivityMa = sensitivityMa
@@ -846,6 +847,7 @@ export class CadleApp extends LiteElement {
           if (neutralPosition) topology.residualBreakerNeutralPosition = neutralPosition
           else delete topology.residualBreakerNeutralPosition
         } else if (role === 'solar-breaker') {
+          if ('railId' in payload.electrical) topology.solarBreakerRailId = updatedProtection.electrical?.railId
           if (typeof ratedCurrentA === 'number') topology.solarBreakerRatedCurrentA = ratedCurrentA
           if (typeof poles === 'number') topology.solarBreakerPoles = poles
           else delete topology.solarBreakerPoles
@@ -906,6 +908,8 @@ export class CadleApp extends LiteElement {
             ]
             const target = displayedOrder[Number(additionalMatch[1]) - 1]
             if (target) {
+              if ('railId' in payload.electrical) target.railId = updatedProtection.electrical?.railId
+              if ('boardId' in payload.electrical) target.boardId = updatedProtection.electrical?.boardId
               target.rcdType = updatedProtection.electrical?.rcdType ?? 'A'
               if (typeof ratedCurrentA === 'number') target.ratedCurrentA = ratedCurrentA
               else delete target.ratedCurrentA

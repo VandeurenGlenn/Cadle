@@ -4,7 +4,7 @@ import { heatingPipeGeometry } from './heating-geometry.js'
 import { heatingDesignLimits, type HeatingDesignInputs } from './heating-design.js'
 import { heatingCoverageSignature } from './heating-coverage.js'
 
-export type HeatingCheck = { code: string; severity: 'error' | 'review'; circuits: string[]; message: string; point?: Point }
+export type HeatingCheck = { code: string; severity: 'error' | 'review'; circuits: string[]; message: string; point?: Point; clearanceMm?: number }
 export type HeatingAudit = { errors: number; reviews: number; issues: HeatingCheck[] }
 export const sanitizeHeatingAudit = (value: unknown): HeatingAudit | undefined => {
   if (!value || typeof value !== 'object' || !Array.isArray((value as { issues?: unknown }).issues)) return
@@ -15,6 +15,7 @@ export const sanitizeHeatingAudit = (value: unknown): HeatingAudit | undefined =
     const p = raw.point as Point | undefined
     return [{ code: raw.code.slice(0, 60), message: raw.message.slice(0, 500), severity: raw.severity,
       circuits: raw.circuits.filter((id): id is string => typeof id === 'string').slice(0, 24),
+      ...(typeof raw.clearanceMm === 'number' && Number.isFinite(raw.clearanceMm) && raw.clearanceMm >= 0 ? { clearanceMm: raw.clearanceMm } : {}),
       ...(p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { point: { x: p.x, y: p.y } } : {}) }]
   })
   return { issues, errors: issues.filter((i) => i.severity === 'error').length, reviews: issues.filter((i) => i.severity === 'review').length }
@@ -124,6 +125,7 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
           const free = (distance.distance - minimum) * scale / 8, key = ids.join(':')
           if (tightClearance && distance.distance < minimum + tightClearance && free < (tightPairs.get(key)?.distance ?? Infinity)) {
             tightPairs.set(key, { distance: free, issue: { code: 'tight-clearance', severity: 'review', circuits: ids, point: distance.point,
+              clearanceMm: Math.max(0, free),
               message: `${ids.join(' / ')}: ${Math.max(0, free).toFixed(1)} mm vrije ruimte tussen de buizen.` } })
           }
           continue

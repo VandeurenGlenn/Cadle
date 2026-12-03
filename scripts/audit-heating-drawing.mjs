@@ -16,9 +16,11 @@ import { segmentDistance } from '../src/editor/heating-distance.ts'
 const flags = new Set(process.argv.slice(4))
 const coverageEdge = [...flags].find((flag) => flag.startsWith('--coverage-edge='))
 const coverageEdgeMm = coverageEdge ? Number(coverageEdge.slice('--coverage-edge='.length)) : undefined
-if (process.argv.length < 4 || [...flags].some((flag) => flag !== '--require-coverage' && flag !== '--strict-clearance' && flag !== coverageEdge) ||
-  coverageEdgeMm !== undefined && (!Number.isFinite(coverageEdgeMm) || coverageEdgeMm < 0 || coverageEdgeMm > 1000))
-  throw new Error('Use original.json generated.json [--require-coverage] [--strict-clearance] [--coverage-edge=0..1000]')
+const minimumGap = [...flags].find((flag) => flag.startsWith('--min-tube-gap='))
+const minimumGapMm = minimumGap ? Number(minimumGap.slice('--min-tube-gap='.length)) : undefined
+if (process.argv.length < 4 || [...flags].some((flag) => !['--require-coverage', '--strict-clearance', coverageEdge, minimumGap].includes(flag)) ||
+  [coverageEdgeMm, minimumGapMm].some((value) => value !== undefined && (!Number.isFinite(value) || value < 0 || value > 1000)))
+  throw new Error('Use original.json generated.json [--require-coverage] [--strict-clearance] [--coverage-edge=0..1000] [--min-tube-gap=0..1000]')
 const bytes = readFileSync(process.argv[2]), original = JSON.parse(bytes)
 const generated = JSON.parse(readFileSync(process.argv[3], 'utf8'))
 const scene = sanitizeShapes(original.shapes ?? original), shapes = sanitizeShapes(generated.shapes ?? generated)
@@ -38,8 +40,8 @@ const geometry = new Map(pipes.map((pipe) => [pipe, heatingPipeGeometry(pipe)]))
 const obstacles = heatingObstacleBounds(scene, shapeBounds, scale)
 // Inspect physical tubes without a manifold exemption, then independently
 // check continuity/length/capacity with the actual manifold metadata present.
-const strictTubeClearance = flags.has('--strict-clearance')
-const audit = checkHeatingPlan(pipes, [], settings.design, obstacles, { strictTubeClearance, reportTightClearanceMm: 5 })
+const strictTubeClearance = flags.has('--strict-clearance') || minimumGapMm !== undefined
+const audit = checkHeatingPlan(pipes, [], settings.design, obstacles, { strictTubeClearance, reportTightClearanceMm: Math.max(5, minimumGapMm ?? 0) })
 const scheduleAudit = checkHeatingPlan(shapes, rows, settings.design, obstacles, { strictTubeClearance })
 const errors = [...audit.issues, ...scheduleAudit.issues].filter((issue, i, all) => issue.severity === 'error' &&
   all.findIndex((other) => JSON.stringify(other) === JSON.stringify(issue)) === i)
@@ -85,7 +87,7 @@ const wallClearanceMm = (pipe) => {
   let clearance = Infinity
   for (const piece of geometry.get(pipe).pieces) for (const segment of solidWalls)
     clearance = Math.min(clearance, separation(piece.a, piece.b, segment.a, segment.b) - segment.width)
-  return clearance === Infinity ? undefined : +Math.max(0, clearance * scale / 8 - pipe.heating.diameterMm / 2).toFixed(1)
+  return clearance === Infinity ? undefined : Math.max(0, clearance * scale / 8 - pipe.heating.diameterMm / 2)
 }
 const crossesOpening = (curve, opening) => {
   const dx = opening.end.x - opening.start.x, dy = opening.end.y - opening.start.y
@@ -127,7 +129,7 @@ const feedChecks = new Map()
 const coverageGrid = { ...grid, rooms: grid.rooms.filter((room) =>
   !settings.excludedRoomKeys?.includes(heatingRoomKey(room)) && (settings.heatSourceRoom !== false || room.id !== sourceRoom)) }
 const evaluationEdge = coverageEdgeMm ?? settings.edgeMm ?? 100
-const coverage = measureHeatingCoverage(coverageGrid, pipes, scale, settings.spacingMm, evaluationEdge, () => {}, false).coverage
+const { coverage, spacingByCircuit } = measureHeatingCoverage(coverageGrid, pipes, scale, settings.spacingMm, evaluationEdge)
 const coverageProblems = coverage.rooms.filter((room) => room.gapM2 > Math.max(.05, room.eligibleM2 * .02))
 for (const pipe of pipes) {
   const curve = geometry.get(pipe)
@@ -163,24 +165,32 @@ for (const row of rows) {
   const roles = pipes.filter((pipe) => pipe.heating.circuitId === row.id).map((pipe) => pipe.heating.pipeRole).sort()
   if (JSON.stringify(roles) !== JSON.stringify(['loop', 'return', 'supply'])) problems.push({ circuit: row.id, reason: 'incomplete-circuit', roles })
 }
+const loopWallClearanceMm = Object.fromEntries(pipes.filter((pipe) => pipe.heating.pipeRole === 'loop').map((pipe) => {
+  const clearance = wallClearanceMm(pipe)
+  if (clearance !== undefined && clearance + 1e-6 < settings.edgeMm)
+    problems.push({ circuit: pipe.heating.circuitId, reason: 'insufficient-loop-wall-setback', clearanceMm: clearance, requiredMm: settings.edgeMm })
+  return [pipe.heating.circuitId, clearance === undefined ? undefined : +clearance.toFixed(1)]
+}))
+const tightClearances = audit.issues.filter((issue) => issue.code === 'tight-clearance')
+const belowMinimumGap = minimumGapMm === undefined ? [] : tightClearances.filter((issue) => issue.clearanceMm + 1e-6 < minimumGapMm)
 const result = { sourceSha256: createHash('sha256').update(bytes).digest('hex'), circuits: rows.length,
   pipeDiametersMm: [...new Set(pipes.map((pipe) => pipe.heating.diameterMm))],
   nominalSpacingsMm: [...new Set(pipes.map((pipe) => pipe.heating.spacingMm))],
   designWallSetbackMm: settings.edgeMm,
-  loopWallClearanceMm: Object.fromEntries(pipes.filter((pipe) => pipe.heating.pipeRole === 'loop')
-    .map((pipe) => [pipe.heating.circuitId, wallClearanceMm(pipe)])),
+  loopWallClearanceMm,
   minimumBendRadiusMm: Math.min(...[...geometry.values()].flatMap((curve) => curve.bends.map((bend) => bend.radiusMm))),
   originalShapes: scene.length, originalDrawingProblems,
-  tightClearances: audit.issues.filter((issue) => issue.code === 'tight-clearance'),
+  tightClearances, ...(minimumGapMm === undefined ? {} : { minimumGapMm, belowMinimumGap }),
   strictTubeClearance, geometryErrors: errors.length, geometryIssues: errors, nativeSceneProblems: problems, wallPassages: markers.length,
   sourceEnds: feeds.length, maximumDrawnCircuitM: Math.max(...rows.map((row) => row.totalM)),
   maximumCuttingLengthM: Math.max(...rows.map((row) => row.cutM ?? row.totalM)),
   circuitChecks: rows.map((row) => ({
     id: row.id, room: row.room, loopM: row.loopM, supplyM: row.supplyM, returnM: row.returnM, cutM: row.cutM ?? row.totalM,
+    sampledLoopSpacingMm: spacingByCircuit.get(row.id),
     connections: feeds.filter((pipe) => pipe.heating.circuitId === row.id).map((pipe) => feedChecks.get(pipe)),
   })),
   cuttingReserveM: settings.design?.allowanceM ?? 0, designReviews: owner.heating.audit?.issues.filter((issue) => issue.severity === 'review') ?? [] }
 result.coverage = { evaluationEdgeMm: evaluationEdge, rooms: coverage.rooms, gapM2: coverage.rooms.reduce((sum, room) => sum + room.gapM2, 0),
   eligibleM2: coverage.rooms.reduce((sum, room) => sum + room.eligibleM2, 0), roomsRequiringReview: coverageProblems.map((room) => room.key) }
 console.log(JSON.stringify(result, null, 2))
-if (originalDrawingProblems.length || errors.length || problems.length || flags.has('--require-coverage') && coverageProblems.length) process.exitCode = 1
+if (originalDrawingProblems.length || errors.length || problems.length || belowMinimumGap.length || flags.has('--require-coverage') && coverageProblems.length) process.exitCode = 1

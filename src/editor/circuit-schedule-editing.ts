@@ -1,8 +1,75 @@
 import type { CircuitScheduleLayout, DifferentialProtection, Project } from '../types.js'
-import { normalizeElectricalProfile } from './electrical-profile.js'
+import { electricalRailOptions, normalizeElectricalProfile } from './electrical-profile.js'
 import { circuitScheduleDescriptionLabel, refreshCircuitScheduleItems, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit } from './circuit-schedule-page.js'
 import { updateCircuitSpecifications } from './layout/onewire-circuit-presentation.js'
 import { orderedOneWireDifferentials } from './layout/onewire-topology.js'
+import type { SymbolShape } from './model/types.js'
+
+export const assignCircuitScheduleRail = (
+  project: Project, items: CircuitScheduleEditorItem[], id: string, boardId: string, railId?: string, addMissingRail = false
+): { project: Project; items: CircuitScheduleEditorItem[] } => {
+  const item = items.find((item) => item.id === id)
+  if (!item) throw new Error('Het toestel bestaat niet meer.')
+  const profile = normalizeElectricalProfile(project.electricalProfile)
+  const board = profile.boards?.find((item) => item.id === boardId)
+  if (!board) throw new Error('De gekozen kast bestaat niet meer.')
+  const selected = railId ?? board.rails[0]?.id
+  const references = items.filter((item) => item.boardId === boardId).map((item) => item.railId)
+  if (addMissingRail && selected && /^rail-[1-9]\d{0,2}$/.test(selected)) references.push(selected)
+  board.rails = electricalRailOptions(board, references)
+  if (selected && !board.rails.some(({ id }) => id === selected)) throw new Error('De gekozen rail bestaat niet meer.')
+
+  let next: Project = { ...project, electricalProfile: profile }
+  if (item.kind === 'circuit') {
+    next.circuitSpecifications = { ...next.circuitSpecifications,
+      [id]: { ...next.circuitSpecifications?.[id], boardId, railId: selected } }
+    if (item.boardId !== boardId && next.circuitScheduleLayout?.items) {
+      next.circuitScheduleLayout = { ...next.circuitScheduleLayout, items: next.circuitScheduleLayout.items.map((entry) =>
+        entry.id === id ? { ...entry, cabinetRow: undefined } : entry) }
+    }
+    items = items.map((item) => item.id === id ? { ...item, boardId, railId: selected, implicitRail: false } : item)
+  } else if (item.kind === 'differential') {
+    next = assignScheduleDifferential(next, items, id, boardId, selected || undefined)
+  } else if (item.id.startsWith('PV:')) {
+    next = assignSchedulePvRail(next, item, boardId, selected || undefined)
+  } else throw new Error(`${item.title} heeft geen bewerkbare railkoppeling.`)
+  return { project: next, items: refreshCircuitScheduleItems(next, items) }
+}
+
+const updateScheduleProtectionSources = (
+  project: Project, item: CircuitScheduleEditorItem, boardId: string, railId?: string
+): Project => {
+  const pages = { ...project.pages }
+  for (const pageKey of new Set(item.sourceShapes?.map((reference) => reference.pageKey))) {
+    const shapeIds = new Set(item.sourceShapes?.filter((reference) => reference.pageKey === pageKey).map((reference) => reference.shapeId))
+    const page = pages[pageKey]
+    if (!page) throw new Error('Het schemablad bestaat niet meer.')
+    let updated = 0
+    const objects = page.schema.objects.map((object) => {
+      const wrapper = object as { kind?: string; payload?: { shapes?: unknown[] } }
+      if (wrapper.kind !== 'cadle-native-svg-document' || !Array.isArray(wrapper.payload?.shapes)) return object
+      return { ...wrapper, payload: { ...wrapper.payload, shapes: wrapper.payload.shapes.map((value) => {
+        const shape = value as SymbolShape | undefined
+        if (shape?.kind !== 'symbol' || !shapeIds.has(shape.id)) return value
+        if (shape.locked) throw new Error(`Ontgrendel ${item.kind === 'differential' ? 'het differentieel' : 'de PV-automaat'} op het eendraads voordat je de kastkoppeling wijzigt.`)
+        updated++
+        return { ...shape, electrical: { ...shape.electrical, role: 'protection', oneWireEligible: true, boardId, railId } }
+      }) } }
+    })
+    if (updated !== shapeIds.size) throw new Error('De beveiliging kon niet op het opgeslagen schemablad worden teruggevonden.')
+    pages[pageKey] = { ...page, schema: { ...page.schema, objects } }
+  }
+  return { ...project, pages }
+}
+
+export const assignSchedulePvRail = (project: Project, item: CircuitScheduleEditorItem, boardId: string, railId?: string): Project => {
+  if (!item.id.startsWith('PV:')) throw new Error('De PV-automaat bestaat niet meer.')
+  const next = updateScheduleProtectionSources(project, item, boardId, railId)
+  if (next.oneWireTopology && item.id === `PV:${item.boardId}:solar-breaker`) {
+    next.oneWireTopology = { ...next.oneWireTopology, solarBreakerRailId: railId }
+  }
+  return next
+}
 
 export const applyCircuitScheduleEdits = (
   project: Project, items: readonly CircuitScheduleEditorItem[], layout: CircuitScheduleLayout | undefined,
@@ -10,11 +77,19 @@ export const applyCircuitScheduleEdits = (
 ): Project => {
   const byId = new Map(items.map((item) => [item.id, item]))
   const descriptions = { ...project.circuitScheduleLayout?.protectionDescriptions }
+  const symbols = { ...project.circuitScheduleLayout?.circuitSymbols }
   let editedProtection = false
+  let editedSymbol = false
   let circuitSpecifications = project.circuitSpecifications
-  for (const { id, note } of edits) {
+  for (const { id, note, symbolChoice } of edits) {
     const item = byId.get(id)
     if (!item || !circuitScheduleDescriptionLabel(item)) continue
+    if (item.kind === 'circuit' && symbolChoice !== undefined) {
+      if (symbolChoice === 'auto') delete symbols[id]
+      else symbols[id] = symbolChoice
+      editedSymbol = true
+    }
+    if (note === undefined) continue
     const value = note.trim()
     if (item.kind === 'circuit') {
       circuitSpecifications = updateCircuitSpecifications(circuitSpecifications, id, { notes: value || null })?.circuitSpecifications ?? circuitSpecifications
@@ -26,11 +101,12 @@ export const applyCircuitScheduleEdits = (
   }
   const next = { ...project }
   if (circuitSpecifications !== project.circuitSpecifications) next.circuitSpecifications = circuitSpecifications
-  if (layout || editedProtection) {
-    const { protectionDescriptions: _descriptions, ...placement } = layout ?? project.circuitScheduleLayout ?? {}
+  if (layout || editedProtection || editedSymbol) {
+    const { protectionDescriptions: _descriptions, circuitSymbols: _symbols, ...placement } = layout ?? project.circuitScheduleLayout ?? {}
     next.circuitScheduleLayout = {
       ...placement,
-      ...(Object.keys(descriptions).length ? { protectionDescriptions: descriptions } : {})
+      ...(Object.keys(descriptions).length ? { protectionDescriptions: descriptions } : {}),
+      ...(Object.keys(symbols).length ? { circuitSymbols: symbols } : {})
     }
   }
   return next
@@ -77,7 +153,7 @@ export const assignScheduleDifferential = (
     if (!source || !protection) throw new Error('De opgeslagen beveiliging bestaat niet meer.')
     if (item.mainDifferential) {
       source.mainDifferential = undefined
-      target.mainDifferential = { ...protection, railId: undefined }
+      target.mainDifferential = { ...protection, railId }
     } else {
       source.additionalDifferentials = source.additionalDifferentials?.filter((entry) => entry.id !== protection.id)
       const ids = new Set(target.additionalDifferentials?.map((entry) => entry.id))
@@ -94,27 +170,10 @@ export const assignScheduleDifferential = (
   if (item.protectionId === undefined && item.topologyIndex === undefined && !item.sourceShapes?.length && !item.topologyMain) {
     throw new Error('Dit differentieel heeft geen bewerkbare kastkoppeling.')
   }
-  for (const pageKey of new Set(item.sourceShapes?.map((reference) => reference.pageKey))) {
-    const shapeIds = new Set(item.sourceShapes?.filter((reference) => reference.pageKey === pageKey).map((reference) => reference.shapeId))
-    const page = next.pages[pageKey]
-    if (!page) throw new Error('Het schemablad bestaat niet meer.')
-    let updated = 0
-    const objects = page.schema.objects.map((object) => {
-      const wrapper = object as { kind?: string; payload?: { shapes?: unknown[] } }
-      if (wrapper.kind !== 'cadle-native-svg-document' || !Array.isArray(wrapper.payload?.shapes)) return object
-      return { ...wrapper, payload: { ...wrapper.payload, shapes: wrapper.payload.shapes.map((value) => {
-        if (!value || typeof value !== 'object') return value
-        const shape = value as { id?: string; kind?: string; locked?: boolean; electrical?: Record<string, unknown> }
-        if (shape.kind !== 'symbol' || !shape.id || !shapeIds.has(shape.id)) return value
-        if (shape.locked) throw new Error('Ontgrendel het differentieel op het eendraads voordat je de kastkoppeling wijzigt.')
-        updated++
-        return { ...shape, electrical: { ...shape.electrical, role: 'protection', oneWireEligible: true,
-          boardId, railId: item.mainDifferential ? undefined : railId } }
-      }) } }
-    })
-    if (updated !== shapeIds.size) throw new Error('Het differentieel kon niet op het opgeslagen schemablad worden teruggevonden.')
-    next.pages[pageKey] = { ...page, schema: { ...page.schema, objects } }
+  if (item.topologyMain && next.oneWireTopology?.mainDifferential) {
+    next.oneWireTopology = { ...next.oneWireTopology, mainDifferential: { ...next.oneWireTopology.mainDifferential, railId } }
   }
+  next = updateScheduleProtectionSources(next, item, boardId, railId)
   const refreshed = refreshCircuitScheduleItems(next, items)
   const moved = refreshed.find((candidate) => candidate.kind === 'differential' && candidate.boardId === boardId &&
     (protectionId !== undefined ? candidate.protectionId === protectionId

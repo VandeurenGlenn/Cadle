@@ -71,7 +71,9 @@ test('reports the smallest clear gap without calling it a crossing', () => {
   const options = { strictTubeClearance: true, reportTightClearanceMm: 5 }
   const audit = checkHeatingPlan([a, b], [], undefined, [], options)
   assert.equal(audit.errors, 0)
-  assert.match(audit.issues.find((issue) => issue.code === 'tight-clearance')!.message, /4\.0 mm/)
+  const warning = audit.issues.find((issue) => issue.code === 'tight-clearance')!
+  assert.match(warning.message, /4\.0 mm/)
+  assert.ok(Math.abs(warning.clearanceMm! - 4) < 1e-9)
   assert.ok(!checkHeatingPlan([a, horizontal('VV03', 1.76)], [], undefined, [], options).issues.some((issue) => issue.code === 'tight-clearance'))
   assert.ok(checkHeatingPlan([a, horizontal('VV04', 1.2)], [], undefined, [], options).issues.some((issue) => issue.code === 'collision'))
 })

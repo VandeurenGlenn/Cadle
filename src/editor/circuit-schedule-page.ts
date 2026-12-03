@@ -251,9 +251,9 @@ export const circuitScheduleRows = (analysis: CircuitAnalysis): ScheduleCircuit[
   return [...families.entries()].map(([id, groups]) => {
     const specification = groups[0].specification
     const curve = breakerCurveLabel(specification.breakerCurve)
-    const circuitTypes = specification.circuitType === 'mixed'
-      ? groups.flatMap(({ components }) => components.filter(({ role }) => role === 'load').map(({ circuitType }) => circuitType))
-      : [specification.circuitType]
+    const circuitTypes = groups.flatMap(({ components, specification: groupSpecification }) => groupSpecification.circuitType === 'mixed'
+      ? components.filter(({ role }) => role === 'load').map(({ circuitType }) => circuitType)
+      : [groupSpecification.circuitType])
     const symbols = (['sockets', 'lighting'] as const).filter((type) => circuitTypes.includes(type))
     return {
       id,

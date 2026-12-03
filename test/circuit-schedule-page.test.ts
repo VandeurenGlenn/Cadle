@@ -170,6 +170,21 @@ test('exports socket and lighting pictograms from circuit types and keeps the br
   assert.equal(automatic.circuitScheduleLayout?.circuitSymbols?.A, undefined)
 })
 
+test('combines socket and lighting pictograms across numbered circuits in one family', () => {
+  const project = projectFixture()
+  const sockets = group('A1', 'Stopcontacten')
+  const lighting = group('A2', 'Verlichting')
+  lighting.specification = { ...lighting.specification, circuitType: 'lighting' }
+  const items = circuitScheduleEditorItems(project, analysis([sockets, lighting]))
+
+  assert.equal(items.length, 1)
+  assert.deepEqual(items[0].symbols, ['sockets', 'lighting'])
+  const [page] = buildCabinetLayoutPages(project, items)
+  const svg = page.render()
+  assert.equal(svg.match(/data-symbol="sockets"/g)?.length, 1)
+  assert.equal(svg.match(/data-symbol="lighting"/g)?.length, 1)
+})
+
 test('recovers rail 3 from existing PV and differential symbols and persists rail changes', () => {
   const project = projectFixture()
   project.oneWireTopology = { version: 1, consumers: true, solar: true, solarBreakerRatedCurrentA: 25,

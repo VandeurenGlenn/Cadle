@@ -133,7 +133,7 @@ export type CircuitScheduleEditorItem = {
   title: string
   subtitle: string
   note?: string
-  kind: 'differential' | 'residual-breaker' | 'breaker' | 'switch' | 'circuit'
+  kind: 'differential' | 'residual-breaker' | 'breaker' | 'meter-breaker' | 'circuit'
   modules: number
   cable?: string
   railId?: string
@@ -325,7 +325,7 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
     const poles = plan.mainSwitchPoles ?? project.electricalProfile?.defaultPoles ?? 2
     rows.push({ id: `SW:${mainBoardId}:main-switch`, boardId: mainBoardId,
       protection: `${plan.mainSwitch.ratedCurrentA}A`, poles: `${poles}P`, cable: '', consumers: [], rooms: [],
-      category: 'Hoofdschakelaar', modules: Math.max(1, poles) })
+      category: 'Hoofdautomaat', note: 'kWh-kast', modules: Math.max(1, poles) })
   }
   if (plan?.mainDifferential && !rows.some((row) => row.boardId === mainBoardId && row.mainDifferential)) {
     rows.push({ id: `DIFF:${mainBoardId}:MAIN`, boardId: mainBoardId, mainDifferential: true,
@@ -471,8 +471,8 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
         poles: Number.isFinite(poles) ? `${poles}P` : '? P',
         cable: residual || mainSwitch || solarBreaker ? '' : shape.electrical?.rcdType ?? values['rcd-type'] ?? '',
         consumers: [], rooms: [], category: residual ? 'Remautomaat'
-          : mainSwitch ? 'Hoofdschakelaar' : solarBreaker ? 'PV-automaat' : 'Differentieel (eendraads)',
-        ...(residual ? { note: 'Voedingsbeveiliging' } : {}),
+          : mainSwitch ? 'Hoofdautomaat' : solarBreaker ? 'PV-automaat' : 'Differentieel (eendraads)',
+        ...(residual ? { note: 'Voedingsbeveiliging' } : mainSwitch ? { note: 'kWh-kast' } : {}),
         modules: Number.isFinite(poles) ? poles : 2 }
       rows.push(row)
     }
@@ -526,7 +526,7 @@ const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[]): CircuitSc
     const kind = row.id.startsWith('REM:') ? 'residual-breaker'
       : row.id.startsWith('DIFF:') ? 'differential'
         : row.id.startsWith('AUT:') || row.id.startsWith('PV:') ? 'breaker'
-          : row.id.startsWith('SW:') ? 'switch' : 'circuit'
+          : row.id.startsWith('SW:') ? 'meter-breaker' : 'circuit'
     return {
       id: row.id,
       boardId: row.boardId,
@@ -587,7 +587,9 @@ export const linkCircuitScheduleProtections = <T extends CircuitScheduleEditorIt
 export type CabinetItem = CircuitScheduleEditorItem & { gapBefore: number; cabinetRow?: number }
 export type CabinetRow = { boardId: string; cells: Array<{ item: CabinetItem; start: number; span: number }>; used: number }
 
-export const configuredCabinetItems = (items: readonly CircuitScheduleEditorItem[], layout: CircuitScheduleLayout): CabinetItem[] => {
+export const isCabinetDevice = ({ kind }: CircuitScheduleEditorItem): boolean => kind !== 'meter-breaker'
+
+export const configuredScheduleItems = (items: readonly CircuitScheduleEditorItem[], layout: CircuitScheduleLayout): CabinetItem[] => {
   const config = new Map((layout.items ?? []).map((item, index) => [item.id, { ...item, index }]))
   return items.map((item, index) => ({
     ...item,
@@ -597,21 +599,25 @@ export const configuredCabinetItems = (items: readonly CircuitScheduleEditorItem
   })).sort((a, b) => a.order - b.order).map(({ order: _order, ...item }) => item)
 }
 
+export const configuredCabinetItems = (items: readonly CircuitScheduleEditorItem[], layout: CircuitScheduleLayout): CabinetItem[] =>
+  configuredScheduleItems(items.filter(isCabinetDevice), layout)
+
 export const cabinetLayoutItems = (items: readonly CabinetItem[]): NonNullable<CircuitScheduleLayout['items']> =>
-  items.map(({ id, gapBefore, cabinetRow }) => ({ id, ...(gapBefore ? { gapBefore } : {}), ...(cabinetRow ? { cabinetRow } : {}) }))
+  items.filter(isCabinetDevice).map(({ id, gapBefore, cabinetRow }) => ({ id, ...(gapBefore ? { gapBefore } : {}), ...(cabinetRow ? { cabinetRow } : {}) }))
 
 export const packCircuitCabinetRows = (
   items: readonly CabinetItem[], modulesPerRow: 18 | 24
 ): CabinetRow[] => {
+  const devices = items.filter(isCabinetDevice)
   const result: CabinetRow[] = []
-  for (const boardId of new Set(items.map((item) => item.boardId))) {
+  for (const boardId of new Set(devices.map((item) => item.boardId))) {
     let row: CabinetRow = { boardId, cells: [], used: 0 }
     const firstRow = result.length
     const nextRow = () => {
       result.push(row)
       row = { boardId, cells: [], used: 0 }
     }
-    for (const item of items.filter((item) => item.boardId === boardId)) {
+    for (const item of devices.filter((item) => item.boardId === boardId)) {
       const span = Math.max(1, Math.ceil(item.modules))
       const gap = Math.max(0, Math.min(modulesPerRow, Math.floor(item.gapBefore) || 0))
       while (Number.isSafeInteger(item.cabinetRow) && item.cabinetRow! > result.length - firstRow + 1) nextRow()

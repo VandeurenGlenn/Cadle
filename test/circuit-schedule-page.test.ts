@@ -209,7 +209,7 @@ test('includes unlabelled one-wire breakers in the schedule and reserves their m
   assert.match(buildCircuitScheduleSvgs(project, analysis([])).join(''), />AUT<\/text>/)
 })
 
-test('accounts for the main switch, residual breaker and PV breaker in cabinet module layout', () => {
+test('excludes the meter breaker from planned cabinet slots and dossier cabinet sheets', () => {
   const project = projectFixture()
   project.oneWireTopology = {
     version: 1,
@@ -223,16 +223,24 @@ test('accounts for the main switch, residual breaker and PV breaker in cabinet m
     residualBreakerRatedCurrentA: 40,
     residualBreakerPoles: 4
   }
+  project.circuitScheduleLayout = { items: [{ id: 'SW:main:main-switch', gapBefore: 4, cabinetRow: 3 }] }
 
-  const items = circuitScheduleEditorItems(project, analysis([]))
-  assert.equal(items.find((item) => item.kind === 'switch')?.modules, 2)
+  const { items, pages } = buildCircuitSchedulePages(project, analysis([]))
+  const meterBreaker = items.find((item) => item.kind === 'meter-breaker')!
+  assert.equal(meterBreaker.title, 'Hoofdautomaat')
   assert.equal(items.find((item) => item.kind === 'residual-breaker')?.modules, 4)
   assert.equal(items.find((item) => item.id.startsWith('PV:'))?.modules, 2)
-  const cabinet = packCircuitCabinetRows(items.map((item) => ({ ...item, gapBefore: 0 })), 18)
-  assert.equal(cabinet[0].used, 8)
-  const labels = cabinet[0].cells.map(({ item }) => item.id).map((id) =>
-    id.startsWith('SW:') ? 'INT' : id.startsWith('REM:') ? 'REM' : id.startsWith('PV:') ? 'PV' : id)
-  assert.deepEqual(labels, ['INT', 'REM', 'PV'])
+  const configured = configuredCabinetItems(items, project.circuitScheduleLayout)
+  assert.deepEqual(configured.map(({ id }) => id), ['REM:main:residual-breaker', 'PV:main:solar-breaker'])
+  assert.deepEqual(cabinetLayoutItems(items.map((item) => ({ ...item, gapBefore: 0 }))), cabinetLayoutItems(configured))
+  const rows = packCircuitCabinetRows(configured, 18)
+  assert.deepEqual(rows.map(({ used }) => used), [6])
+  const [cabinet] = buildCabinetLayoutPages(project, items).map((page) => page.render())
+  assert.match(cabinet, />REM<\/text>/)
+  assert.match(cabinet, />PV<\/text>/)
+  assert.doesNotMatch(cabinet, />INT<\/text>/)
+  assert.match(pages[0].render(), />kWh-kast<\/text>/)
+  assert.deepEqual(buildCabinetLayoutPages(project, [meterBreaker]), [])
 })
 
 test('recognizes schematic-only residual breakers and counts their versioned copies once without including ordinary breakers', () => {
@@ -243,6 +251,8 @@ test('recognizes schematic-only residual breakers and counts their versioned cop
   const shapes = buildOneWireTopology(project.oneWireTopology, { start: { x: 200, y: 1200 }, end: { x: 1800, y: 1200 } },
     () => `rem-${++sequence}`)
   const residual = shapes.find((shape) => shape.kind === 'symbol' && shape.sourceLink?.role === 'residual-breaker')!
+  const meterBreaker = shapes.find((shape) => shape.kind === 'symbol' && shape.sourceLink?.role === 'main-switch')!
+  delete meterBreaker.sourceLink
   const copy = { ...residual, id: 'old-rem', sourceLink: undefined,
     generationKey: residual.generationKey!.replace(/:v\d+:/, ':v1:') }
   project.pages.schematic = { name: 'Eendraads', creationTime: 1, pageType: 'onewire',
@@ -250,7 +260,9 @@ test('recognizes schematic-only residual breakers and counts their versioned cop
   project.pages.old = { name: 'Vervolg', creationTime: 2, pageType: 'onewire', schema: schematicSchema([copy]) }
   const before = structuredClone(project)
   const items = refreshCircuitScheduleItems(project, [])
-  assert.equal(items.filter((item) => item.kind === 'switch').length, 1)
+  assert.equal(items.filter((item) => item.kind === 'meter-breaker').length, 1)
+  const packed = packCircuitCabinetRows(items.map((item) => ({ ...item, gapBefore: 0 })), 18)
+  assert.ok(packed.every(({ cells }) => cells.every(({ item }) => item.kind !== 'meter-breaker')))
   assert.equal(items.filter((item) => item.kind === 'breaker').length, 0)
   const remautomaat = items.filter((item) => item.kind === 'residual-breaker')
   assert.equal(remautomaat.length, 1)

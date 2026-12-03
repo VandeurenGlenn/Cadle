@@ -1,6 +1,6 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard, Project } from '../types.js'
-import { cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleItemLabel, configuredCabinetItems, linkCircuitScheduleProtections, type CabinetItem, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
+import { cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleItemLabel, configuredScheduleItems, isCabinetDevice, linkCircuitScheduleProtections, type CabinetItem, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
 import { cableEstimateBoardLocation, estimateCircuitCables, floorPlanBoardLocations, formatCableMetres } from '../editor/cable-estimate.js'
 import styles from './circuit-schedule.css' with { type: 'css' }
 
@@ -25,7 +25,7 @@ export class CircuitScheduleField extends LiteElement {
   #sync() {
     this.modulesPerRow = this.layout?.modulesPerRow === 18 ? 18 : 24
     this.boardModulesPerRow = { ...this.layout?.boardModulesPerRow }
-    this.rows = linkCircuitScheduleProtections(configuredCabinetItems(this.items, this.layout ?? {}))
+    this.rows = linkCircuitScheduleProtections(configuredScheduleItems(this.items, this.layout ?? {}))
   }
 
   #save() {
@@ -222,10 +222,11 @@ export class CircuitScheduleField extends LiteElement {
                           class="device"
                           data-kind=${item.kind}
                           data-circuit-id=${item.id}
-                          draggable="true"
+                          draggable=${String(isCabinetDevice(item))}
                           @dragstart=${() => (this.draggedId = item.id)}
-                          @dragover=${(event: DragEvent) => event.preventDefault()}
+                          @dragover=${(event: DragEvent) => { if (isCabinetDevice(item)) event.preventDefault() }}
                           @drop=${(event: DragEvent) => {
+                            if (!isCabinetDevice(item)) return
                             event.preventDefault()
                             this.#drop(item.id)
                           }}>
@@ -243,7 +244,7 @@ export class CircuitScheduleField extends LiteElement {
                             </button>` : html`<span class="description">${item.title}</span>`}
                           <span class="protection">${item.subtitle.replace(`${item.id} · `, '')}</span>
                           <span class="protection-assignment">
-                            <strong>${item.kind === 'residual-breaker' ? 'Voedingsbeveiliging' : item.railId ? board.rails.find((rail) => rail.id === item.railId)?.name ?? item.railId : item.mainDifferential ? 'Hele kast' : 'Rij niet gekoppeld'}</strong>
+                            <strong>${item.kind === 'meter-breaker' ? 'Meterbeveiliging' : item.kind === 'residual-breaker' ? 'Voedingsbeveiliging' : item.railId ? board.rails.find((rail) => rail.id === item.railId)?.name ?? item.railId : item.mainDifferential ? 'Hele kast' : 'Rij niet gekoppeld'}</strong>
                             ${item.kind === 'differential'
                               ? html`<span>${item.circuits?.length ? `Voedt: ${item.circuits.join(', ')}` : ''}</span>`
                               : (item.differentialIds ?? []).map((id) => {
@@ -277,8 +278,8 @@ export class CircuitScheduleField extends LiteElement {
                                 <option value="unassigned" disabled .selected=${item.boardId === 'unassigned'}>Niet gekoppeld aan een kast</option>
                                 ${boards.filter((option) => option.id !== 'unassigned').map((option) =>
                                   html`<option value=${option.id} .selected=${option.id === item.boardId}>${option.name}</option>`)}
-                              </select>` : html`<span>${board.name}</span>`}
-                          <input
+                              </select>` : html`<span>${isCabinetDevice(item) ? board.name : 'kWh-kast'}</span>`}
+                          ${isCabinetDevice(item) ? html`<input
                             class="gap"
                             aria-label=${`Vrije modules voor ${item.id}`}
                             type="number"
@@ -286,7 +287,7 @@ export class CircuitScheduleField extends LiteElement {
                             .max=${String(this.#width(item.boardId))}
                             .value=${String(item.gapBefore)}
                             @change=${(event: Event) =>
-                              this.#setGap(item.id, (event.target as HTMLInputElement).value)} />
+                              this.#setGap(item.id, (event.target as HTMLInputElement).value)} />` : ''}
                         </article>
                       `
                     )

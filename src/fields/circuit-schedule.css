@@ -137,6 +137,7 @@ main {
 .device:active {
   cursor: grabbing;
 }
+.device[draggable='false'] { cursor: default; }
 .device[data-kind='differential'] {
   box-shadow: inset 4px 0 var(--md-sys-color-primary);
   background: var(--md-sys-color-surface-container-low);

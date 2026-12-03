@@ -116,6 +116,7 @@ export type ProjectCircuitSpecification = {
 export type CircuitScheduleLayout = {
   modulesPerRow?: 18 | 24
   boardModulesPerRow?: Record<string, 18 | 24>
+  protectionDescriptions?: Record<string, string>
   /** @deprecated Legacy equal-column layout; read only for migration. */
   columns?: number
   items?: Array<{

@@ -58,9 +58,8 @@ import { downloadBom, downloadDataUrl } from '../editor/export/export-commands.j
 import { evaluateOneWirePreflight } from '../editor/onewire-preflight.js'
 import { validateOneWireTopology } from '../editor/onewire-topology-schema.js'
 import { storeOneWireTrainingExample } from '../editor/onewire-training-data.js'
-import { refreshCircuitScheduleItems, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit } from '../editor/circuit-schedule-page.js'
-import { addScheduleDifferential, assignScheduleDifferential } from '../editor/circuit-schedule-editing.js'
-import { updateCircuitSpecifications } from '../editor/layout/onewire-circuit-presentation.js'
+import { circuitScheduleDescription, circuitScheduleDescriptionLabel, refreshCircuitScheduleItems, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit } from '../editor/circuit-schedule-page.js'
+import { addScheduleDifferential, applyCircuitScheduleEdits, assignScheduleDifferential } from '../editor/circuit-schedule-editing.js'
 import { isRcdType } from '../editor/model/electrical.js'
 import { addElectricalBoard, normalizeElectricalProfile } from '../editor/electrical-profile.js'
 import { nativeStateForProjectPage } from '../data/project-document.js'
@@ -936,21 +935,24 @@ export class AppShell extends LiteElement {
     }
   }
 
-  #requestCircuitNote = async (id: string, value: string): Promise<string | null> => {
+  #requestCircuitNote = async (item: CircuitScheduleEditorItem, value: string): Promise<string | null> => {
+    const label = circuitScheduleDescriptionLabel(item)
+    if (!label) return null
     const projectKey = this.projectKey
     const values = await this.requestInput({
-      title: `Omschrijving kring ${id}`,
+      title: `Omschrijving ${label}`,
       submitLabel: 'Omschrijving toepassen',
-      fields: [{ name: 'note', label: 'Omschrijving', type: 'textarea', value, placeholder: 'Bijv. verlichting keuken' }]
+      fields: [{ name: 'note', label: 'Omschrijving', type: 'textarea', value }]
     })
     return this.projectKey === projectKey ? values?.note ?? null : null
   }
 
   async #editScheduleNote(id: string) {
-    const item = this.circuitScheduleItems.find((item) => item.id === id && item.kind === 'circuit')
+    const item = this.circuitScheduleItems.find((item) => item.id === id)
     if (!item) return
-    const note = await this.#requestCircuitNote(id, item.note ?? '')
-    if (note !== null && note !== (item.note ?? '')) await this.#saveScheduleLayout(undefined, [{ id, note }])
+    const description = circuitScheduleDescription(item)
+    const note = await this.#requestCircuitNote(item, description)
+    if (note !== null && note !== description) await this.#saveScheduleLayout(undefined, [{ id, note }])
   }
 
   #scheduleSaves = Promise.resolve()
@@ -969,15 +971,7 @@ export class AppShell extends LiteElement {
   async #persistScheduleLayout(projectKey: UUID, layout: CircuitScheduleLayout | undefined, notes: readonly CircuitScheduleNoteEdit[]): Promise<boolean> {
     if (!projectKey || this.projectKey !== projectKey || !this.project) return false
     const previous = this.project
-    let circuitSpecifications = previous.circuitSpecifications
-    for (const { id, note } of notes) {
-      circuitSpecifications = updateCircuitSpecifications(circuitSpecifications, id, { notes: note || null })?.circuitSpecifications ?? circuitSpecifications
-    }
-    const next = {
-      ...previous,
-      ...(layout ? { circuitScheduleLayout: layout } : {}),
-      ...(notes.length ? { circuitSpecifications } : {})
-    }
+    const next = applyCircuitScheduleEdits(previous, this.circuitScheduleItems, layout, notes)
     // Keep planner drafts available until the combined write succeeds.
     if (!notes.length) this.project = next
     try {
@@ -985,15 +979,17 @@ export class AppShell extends LiteElement {
     } catch (error) {
       if (this.project === next) this.project = { ...previous, circuitScheduleLayout: { ...previous.circuitScheduleLayout } }
       console.error('Kastindeling opslaan mislukt.', error)
-      globalThis.alert(layout ? 'De kastindeling kon niet worden opgeslagen. Probeer opnieuw.' : 'De kringomschrijving kon niet worden opgeslagen. Probeer opnieuw.')
+      globalThis.alert(layout ? 'De kastindeling kon niet worden opgeslagen. Probeer opnieuw.' : 'De omschrijving kon niet worden opgeslagen. Probeer opnieuw.')
       return false
     }
     if (this.projectKey !== projectKey) return false
     if (notes.length) {
       this.project = next
-      const byId = new Map(notes.map(({ id, note }) => [id, note]))
-      this.circuitScheduleItems = this.circuitScheduleItems.map((item) => byId.has(item.id)
-        ? { ...item, note: byId.get(item.id) || undefined } : item)
+      const editedIds = new Set(notes.map(({ id }) => id))
+      this.circuitScheduleItems = this.circuitScheduleItems.map((item) => editedIds.has(item.id) ? {
+        ...item,
+        note: item.kind === 'circuit' ? next.circuitSpecifications?.[item.id]?.notes : next.circuitScheduleLayout?.protectionDescriptions?.[item.id]
+      } : item)
     }
     const app = this.shadowRoot?.querySelector('cadle-app:not([read-only])') as NativeAppElement | null
     app?.refreshProjectContext?.(this.project)

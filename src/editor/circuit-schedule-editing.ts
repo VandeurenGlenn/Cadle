@@ -1,7 +1,40 @@
-import type { DifferentialProtection, Project } from '../types.js'
+import type { CircuitScheduleLayout, DifferentialProtection, Project } from '../types.js'
 import { normalizeElectricalProfile } from './electrical-profile.js'
-import { refreshCircuitScheduleItems, type CircuitScheduleEditorItem } from './circuit-schedule-page.js'
+import { circuitScheduleDescriptionLabel, refreshCircuitScheduleItems, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit } from './circuit-schedule-page.js'
+import { updateCircuitSpecifications } from './layout/onewire-circuit-presentation.js'
 import { orderedOneWireDifferentials } from './layout/onewire-topology.js'
+
+export const applyCircuitScheduleEdits = (
+  project: Project, items: readonly CircuitScheduleEditorItem[], layout: CircuitScheduleLayout | undefined,
+  edits: readonly CircuitScheduleNoteEdit[]
+): Project => {
+  const byId = new Map(items.map((item) => [item.id, item]))
+  const descriptions = { ...project.circuitScheduleLayout?.protectionDescriptions }
+  let editedProtection = false
+  let circuitSpecifications = project.circuitSpecifications
+  for (const { id, note } of edits) {
+    const item = byId.get(id)
+    if (!item || !circuitScheduleDescriptionLabel(item)) continue
+    const value = note.trim()
+    if (item.kind === 'circuit') {
+      circuitSpecifications = updateCircuitSpecifications(circuitSpecifications, id, { notes: value || null })?.circuitSpecifications ?? circuitSpecifications
+    } else {
+      if (value && value !== item.title) descriptions[id] = value
+      else delete descriptions[id]
+      editedProtection = true
+    }
+  }
+  const next = { ...project }
+  if (circuitSpecifications !== project.circuitSpecifications) next.circuitSpecifications = circuitSpecifications
+  if (layout || editedProtection) {
+    const { protectionDescriptions: _descriptions, ...placement } = layout ?? project.circuitScheduleLayout ?? {}
+    next.circuitScheduleLayout = {
+      ...placement,
+      ...(Object.keys(descriptions).length ? { protectionDescriptions: descriptions } : {})
+    }
+  }
+  return next
+}
 
 export const addScheduleDifferential = (
   project: Project, boardId: string, protection: DifferentialProtection, main = false

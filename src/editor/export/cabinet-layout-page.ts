@@ -1,6 +1,6 @@
 import type { Project } from '../../types.js'
 import {
-  cabinetBoardName, cabinetModulesPerRow, circuitScheduleItemLabel, configuredCabinetItems, packCircuitCabinetRows,
+  cabinetBoardName, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleItemLabel, configuredCabinetItems, packCircuitCabinetRows,
   type CabinetRow, type CircuitScheduleEditorItem
 } from '../circuit-schedule-page.js'
 import { dossierText as text, type DossierCircuitPage } from './dossier-page-svg.js'
@@ -34,7 +34,10 @@ const noteLines = (note: string): string[] => note.split(/\r\n?|\n/).flatMap((pa
 })
 
 const notePairs = (row: CabinetRow): NotePair[] => {
-  const notes = row.cells.flatMap(({ item }) => item.note ? [{ id: item.id, lines: noteLines(item.note) }] : [])
+  const notes = row.cells.flatMap(({ item }) => {
+    const note = circuitScheduleDescription(item)
+    return note ? [{ id: circuitScheduleItemLabel(item.id), lines: noteLines(note) }] : []
+  })
   const pairs: NotePair[] = []
   for (let index = 0; index < notes.length; index += 2) {
     const pair = notes.slice(index, index + 2)

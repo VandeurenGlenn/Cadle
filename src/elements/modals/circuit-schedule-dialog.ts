@@ -1,7 +1,8 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard } from '../../types.js'
 import {
-  cabinetBoardName, cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleItemLabel, configuredCabinetItems, moveCabinetItem,
+  cabinetBoardName, cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleDescriptionLabel,
+  circuitScheduleItemLabel, configuredCabinetItems, moveCabinetItem,
   packCircuitCabinetRows, type CabinetItem, type CabinetRow, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit
 } from '../../editor/circuit-schedule-page.js'
 import styles from './circuit-schedule-dialog.css' with { type: 'css' }
@@ -15,7 +16,7 @@ export class CircuitScheduleDialog extends LiteElement {
   @property({ attribute: false }) accessor items: CircuitScheduleEditorItem[] = []
   @property({ attribute: false }) accessor layout: CircuitScheduleLayout = {}
   @property({ attribute: false }) accessor boards: ElectricalBoard[] = []
-  @property({ attribute: false }) accessor requestNoteEdit: ((id: string, value: string) => Promise<string | null>) | undefined
+  @property({ attribute: false }) accessor requestNoteEdit: ((item: CircuitScheduleEditorItem, value: string) => Promise<string | null>) | undefined
   @property() accessor projectName = ''
   @property({ attribute: false }) private accessor rows: CabinetItem[] = []
   @property({ type: Number }) private accessor modulesPerRow: 18 | 24 = 24
@@ -150,8 +151,9 @@ export class CircuitScheduleDialog extends LiteElement {
   async #editNote(item: CabinetItem) {
     this.selectedId = ''
     const edits = this.#noteEdits
-    const note = await this.requestNoteEdit?.(item.id, item.note ?? '')
-    if (note == null || !this.open || this.#noteEdits !== edits) return
+    const value = circuitScheduleDescription(item)
+    const note = await this.requestNoteEdit?.(item, value)
+    if (note == null || note === value || !this.open || this.#noteEdits !== edits) return
     const savedNote = this.items.find(({ id }) => id === item.id)?.note ?? ''
     if (note === savedNote) edits.delete(item.id)
     else edits.set(item.id, note)
@@ -228,7 +230,7 @@ export class CircuitScheduleDialog extends LiteElement {
       for (const label of rail.querySelectorAll('.device-note')) {
         const note = document.createElement('li')
         const id = document.createElement('strong')
-        id.textContent = label.closest<HTMLElement>('.cabinet-device')?.dataset.itemId ?? ''
+        id.textContent = circuitScheduleItemLabel(label.closest<HTMLElement>('.cabinet-device')?.dataset.itemId ?? '')
         note.append(id, label.textContent ?? '')
         notes.append(note)
         label.remove()
@@ -271,10 +273,12 @@ export class CircuitScheduleDialog extends LiteElement {
         <div class="cabinet-row-heading"><span>Rij ${index + 1}</span><span>${row.used}/${width} modules</span></div>
         <div class="cabinet-row" data-row=${index} style=${`--modules:${width}`}>
           ${row.cells.map(({ item, start, span }) => {
-            const description = [item.note, item.title, item.subtitle].filter(Boolean).join(' · ')
+            const label = circuitScheduleDescriptionLabel(item)
+            const note = circuitScheduleDescription(item)
+            const description = [item.note || item.title, item.subtitle].join(' · ')
             const gridColumn = `grid-column:${start} / span ${span}`
             return html`
-              <button type="button" class="cabinet-device" data-kind=${item.kind} data-item-id=${item.id}
+              <button type="button" class="cabinet-device" data-kind=${item.kind} data-item-id=${item.id} ?data-description-editor=${Boolean(label)}
                 style=${gridColumn}
                 title=${description} aria-label=${`${description} · Rij ${index + 1}, module ${start}`}
                 aria-pressed=${String(this.selectedId === item.id)}
@@ -283,11 +287,11 @@ export class CircuitScheduleDialog extends LiteElement {
                 @keydown=${(event: KeyboardEvent) => this.#moveByKey(event, item, index, start - 1, span)}>
                 <strong>${circuitScheduleItemLabel(item.id)}</strong>
                 <small>${item.modules}M</small>
-                ${item.note ? html`<span class="device-note">${item.note}</span>` : ''}
+                ${note ? html`<span class="device-note">${note}</span>` : ''}
               </button>
-              ${item.kind === 'circuit' ? html`
+              ${label ? html`
                 <button type="button" class="edit-description" style=${gridColumn}
-                  title="Omschrijving bewerken" aria-label=${`Omschrijving kring ${item.id} bewerken`}
+                  title="Omschrijving bewerken" aria-label=${`Omschrijving ${label} bewerken`}
                   @click=${() => this.#editNote(item)}><custom-icon icon="edit" aria-hidden="true"></custom-icon></button>` : ''}`
           })}
           ${this.#dropIndicator(boardId, index)}
@@ -302,7 +306,7 @@ export class CircuitScheduleDialog extends LiteElement {
     return html`
       <div class="panel" role="dialog" aria-modal="true" aria-label="Kastlayoutplanner">
         <header>
-          <div><h3>Kastlayoutplanner</h3><p>Versleep toestellen of verplaats ze met Enter en de pijltjestoetsen. Gebruik het potlood voor de kringomschrijving.</p></div>
+          <div><h3>Kastlayoutplanner</h3><p>Versleep toestellen of verplaats ze met Enter en de pijltjestoetsen. Bewerk omschrijvingen met het potlood.</p></div>
           <button type="button" @click=${this.#close}>Sluiten</button>
         </header>
         <div class="settings">

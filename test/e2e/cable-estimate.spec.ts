@@ -425,7 +425,7 @@ test('counts versioned differential copies once in the overview and planner and 
   await expect(planner.locator(`.cabinet-device[data-item-id="${assignedId}"]`)).toHaveAttribute('style', /grid-column:4 \/ span 4/)
 })
 
-test('includes the residual breaker once in the overview and saved cabinet planner without changing schematic geometry', async ({ page }) => {
+test('edits the residual and PV breaker descriptions without changing the schematic', async ({ page }) => {
   await page.setViewportSize({ width: 1700, height: 1100 })
   const project = fixture()
   project.name = 'Remautomaat in kastoverzicht'
@@ -449,6 +449,15 @@ test('includes the residual breaker once in the overview and saved cabinet plann
   await expect(meterBreaker).toContainText('kWh-kast')
   await expect(meterBreaker.locator('.gap')).toHaveCount(0)
   const before = await shell.evaluate((element) => (element as AppShell).project.pages)
+  const pvEdit = overview.getByRole('button', { name: 'Omschrijving PV-automaat bewerken', exact: true })
+  const input = page.locator('input-form-dialog')
+  const description = input.getByLabel('Omschrijving', { exact: true })
+  const apply = input.getByRole('button', { name: 'Omschrijving toepassen', exact: true })
+  await pvEdit.click()
+  await description.fill('Omvormer garage')
+  await apply.click()
+  await expect(pvEdit.locator('.description-text')).toHaveText('Omvormer garage')
+
   await overview.getByRole('button', { name: 'Kastlayoutplanner', exact: true }).click()
   const planner = page.getByRole('dialog', { name: 'Kastlayoutplanner', exact: true })
   await expect(planner.locator('.cabinet-device[data-kind="meter-breaker"]')).toHaveCount(0)
@@ -456,6 +465,12 @@ test('includes the residual breaker once in the overview and saved cabinet plann
   await expect(module).toHaveCount(1)
   await expect(module).toContainText('REM')
   await expect(module).toContainText('4M')
+  await expect(planner.locator('.cabinet-device[data-item-id^="PV:"]')).toContainText('Omvormer garage')
+  await planner.getByRole('button', { name: 'Omschrijving remautomaat bewerken', exact: true }).click()
+  await expect(description).toHaveValue(/^remautomaat$/i)
+  await description.fill('Voeding hoofdkast')
+  await apply.click()
+  await expect(module).toContainText('Voeding hoofdkast')
   const firstRail = planner.locator('.cabinet-board[data-board-id="main"] .cabinet-row[data-row="0"]')
   await module.click()
   await expect(module).toHaveAttribute('aria-pressed', 'true')
@@ -468,6 +483,8 @@ test('includes the residual breaker once in the overview and saved cabinet plann
   await page.locator('custom-button[label="Open"]').click()
   await expect(residual).toHaveCount(1)
   await expect(residual.locator('.protection')).toHaveText('4P · C63A')
+  await expect(residual.locator('.description-text')).toHaveText('Voeding hoofdkast')
+  await expect(pvEdit.locator('.description-text')).toHaveText('Omvormer garage')
   await overview.getByRole('button', { name: 'Kastlayoutplanner', exact: true }).click()
   await expect(module).toHaveAttribute('style', /grid-column:3 \/ span 4/)
 })

@@ -150,6 +150,15 @@ export type CircuitScheduleEditorItem = {
 
 export type CircuitScheduleNoteEdit = { id: string; note: string }
 
+const protectionDescriptionLabel = (id: string): string | undefined =>
+  id.startsWith('REM:') ? 'remautomaat' : id.startsWith('PV:') ? 'PV-automaat' : undefined
+
+export const circuitScheduleDescriptionLabel = (item: CircuitScheduleEditorItem): string | undefined =>
+  item.kind === 'circuit' ? `kring ${item.id}` : protectionDescriptionLabel(item.id)
+
+export const circuitScheduleDescription = (item: CircuitScheduleEditorItem): string =>
+  item.note ?? (protectionDescriptionLabel(item.id) ? item.title : '')
+
 export const circuitScheduleItemLabel = (id: string): string =>
   id.startsWith('DIFF:') ? 'DIFF'
     : id.startsWith('REM:') ? 'REM'
@@ -518,15 +527,16 @@ export const circuitScheduleEditorItems = (
 ): CircuitScheduleEditorItem[] => {
   const circuits = circuitScheduleRows(analysis)
   const protections = scheduleProtections(project, circuits)
-  return scheduleEditorItemsForRows([...protections, ...unlabelledBreakerRows(project), ...circuits])
+  return scheduleEditorItemsForRows([...protections, ...unlabelledBreakerRows(project), ...circuits], project?.circuitScheduleLayout)
 }
 
-const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[]): CircuitScheduleEditorItem[] => {
+const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[], layout?: CircuitScheduleLayout): CircuitScheduleEditorItem[] => {
   const items: CircuitScheduleEditorItem[] = rows.map((row) => {
     const kind = row.id.startsWith('REM:') ? 'residual-breaker'
       : row.id.startsWith('DIFF:') ? 'differential'
         : row.id.startsWith('AUT:') || row.id.startsWith('PV:') ? 'breaker'
           : row.id.startsWith('SW:') ? 'meter-breaker' : 'circuit'
+    const note = kind === 'circuit' ? row.note : protectionDescriptionLabel(row.id) ? layout?.protectionDescriptions?.[row.id] : undefined
     return {
       id: row.id,
       boardId: row.boardId,
@@ -539,7 +549,7 @@ const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[]): CircuitSc
       sourceShapes: row.sourceShapes,
       title: row.category || row.id,
       subtitle: `${kind === 'circuit' ? `${row.id} · ` : row.id.startsWith('AUT:') ? 'Geen kring · ' : ''}${row.poles} · ${row.protection}${kind === 'differential' && row.cable ? ` · ${row.cable}` : ''}`,
-      ...(kind === 'circuit' && row.note?.trim() ? { note: row.note.trim() } : {}),
+      ...(note?.trim() ? { note: note.trim() } : {}),
       kind,
       modules: row.modules,
       ...(kind === 'circuit' || kind === 'breaker' ? { cable: row.cable } : {})
@@ -553,7 +563,7 @@ export const refreshCircuitScheduleItems = (
 ): CircuitScheduleEditorItem[] => {
   const circuits = items.filter((item) => item.kind === 'circuit')
   return linkCircuitScheduleProtections([
-    ...scheduleEditorItemsForRows([...scheduleProtections(project, circuits), ...unlabelledBreakerRows(project)]),
+    ...scheduleEditorItemsForRows([...scheduleProtections(project, circuits), ...unlabelledBreakerRows(project)], project.circuitScheduleLayout),
     ...circuits
   ])
 }
@@ -703,10 +713,11 @@ export const buildCircuitSchedulePages = (project: Project | null, analysis: Cir
 } => {
   const circuits = circuitScheduleRows(analysis)
   const rows = [...scheduleProtections(project, circuits), ...unlabelledBreakerRows(project), ...circuits]
-  const items = scheduleEditorItemsForRows(rows)
-  for (const item of items.filter((item) => item.kind === 'differential')) {
-    const row = rows.find((row) => row.id === item.id)!
-    row.note = item.circuits?.length ? `Voedt: ${item.circuits.join(', ')}` : item.assignmentWarning
+  const items = scheduleEditorItemsForRows(rows, project?.circuitScheduleLayout)
+  for (const [index, item] of items.entries()) {
+    if (item.kind === 'differential') {
+      rows[index].note = item.circuits?.length ? `Voedt: ${item.circuits.join(', ')}` : item.assignmentWarning
+    } else if (protectionDescriptionLabel(item.id) && item.note) rows[index].note = item.note
   }
   const pages = scheduleBoards(project, rows).flatMap((board) => {
     const entries = configuredRows(

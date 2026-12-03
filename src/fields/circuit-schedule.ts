@@ -1,6 +1,6 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard, Project } from '../types.js'
-import { cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleItemLabel, configuredScheduleItems, isCabinetDevice, linkCircuitScheduleProtections, type CabinetItem, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
+import { cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescriptionLabel, circuitScheduleItemLabel, configuredScheduleItems, isCabinetDevice, linkCircuitScheduleProtections, type CabinetItem, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
 import { cableEstimateBoardLocation, estimateCircuitCables, floorPlanBoardLocations, formatCableMetres } from '../editor/cable-estimate.js'
 import styles from './circuit-schedule.css' with { type: 'css' }
 
@@ -216,8 +216,9 @@ export class CircuitScheduleField extends LiteElement {
                   <span>Kring</span><span>Omschrijving</span><span>Beveiliging</span><span>Rij / differentieel / kringen</span><span>Kabelraming</span><span>Kast</span><span>Vrij</span>
                 </div>
                 ${boardRows.length
-                  ? boardRows.map(
-                      (item) => html`
+                  ? boardRows.map((item) => {
+                      const descriptionLabel = circuitScheduleDescriptionLabel(item)
+                      return html`
                         <article
                           class="device"
                           data-kind=${item.kind}
@@ -231,14 +232,14 @@ export class CircuitScheduleField extends LiteElement {
                             this.#drop(item.id)
                           }}>
                           <strong class="circuit-id">${circuitScheduleItemLabel(item.id)}</strong>
-                          ${item.kind === 'circuit' ? html`
-                            <button type="button" class="description description-edit" aria-label=${`Omschrijving kring ${item.id} bewerken`}
+                          ${descriptionLabel ? html`
+                            <button type="button" class="description description-edit" aria-label=${`Omschrijving ${descriptionLabel} bewerken`}
                               @click=${() => this.dispatchEvent(new CustomEvent('schedule-note-edit', {
                                 bubbles: true, composed: true, detail: { id: item.id }
                               }))}>
                               <span class="description-copy">
                                 <span class="description-text">${item.note || (item.title === item.id ? 'Omschrijving toevoegen' : item.title)}</span>
-                                ${item.note && item.title !== item.id ? html`<small>${item.title}</small>` : ''}
+                                ${item.kind === 'circuit' && item.note && item.title !== item.id ? html`<small>${item.title}</small>` : ''}
                               </span>
                               <custom-icon icon="edit" aria-hidden="true"></custom-icon>
                             </button>` : html`<span class="description">${item.title}</span>`}
@@ -290,7 +291,7 @@ export class CircuitScheduleField extends LiteElement {
                               this.#setGap(item.id, (event.target as HTMLInputElement).value)} />` : ''}
                         </article>
                       `
-                    )
+                    })
                   : html`<p class="empty">Nog geen kringen aan deze kast toegewezen.</p>`}
               </div>
             </section>

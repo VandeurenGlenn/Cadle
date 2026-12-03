@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyzeCircuitSchedule, buildCircuitSchedulePages, buildCircuitScheduleSvgs, cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleEditorItems, circuitScheduleRows, configuredCabinetItems, moveCabinetItem, packCircuitCabinetRows, refreshCircuitScheduleItems } from '../src/editor/circuit-schedule-page.ts'
-import { addScheduleDifferential, assignScheduleDifferential } from '../src/editor/circuit-schedule-editing.ts'
+import { analyzeCircuitSchedule, buildCircuitSchedulePages, buildCircuitScheduleSvgs, cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleEditorItems, circuitScheduleRows, configuredCabinetItems, moveCabinetItem, packCircuitCabinetRows, refreshCircuitScheduleItems } from '../src/editor/circuit-schedule-page.ts'
+import { addScheduleDifferential, applyCircuitScheduleEdits, assignScheduleDifferential } from '../src/editor/circuit-schedule-editing.ts'
 import { buildCabinetLayoutPages } from '../src/editor/export/cabinet-layout-page.ts'
 import type { CircuitAnalysis, CircuitGroup } from '../src/editor/circuit-analysis.ts'
 import { analyzeCircuits } from '../src/editor/circuit-analysis.ts'
@@ -276,6 +276,40 @@ test('recognizes schematic-only residual breakers and counts their versioned cop
   assert.equal(schematicOnly[0].sourceShapes!.length, 2)
   project.pages = {}
   assert.equal(refreshCircuitScheduleItems(project, []).length, 0)
+})
+
+test('preserves editable PV and residual breaker descriptions through layout saves and dossier export', () => {
+  const project = projectFixture()
+  project.oneWireTopology = { version: 1, consumers: true, solar: true, solarBreakerRatedCurrentA: 25, residualBreaker: true }
+  let sequence = 0
+  const shapes = buildOneWireTopology(project.oneWireTopology, { start: { x: 200, y: 1200 }, end: { x: 1800, y: 1200 } },
+    () => `protection-${++sequence}`, { descriptionsByRole: { 'solar-breaker': 'B', 'residual-breaker': 'C' } })
+  project.pages.schematic = { name: 'Eendraads', creationTime: 1, pageType: 'onewire', schema: schematicSchema(shapes) }
+  const input = analysis([group('A1', 'A')])
+  const items = circuitScheduleEditorItems(project, input)
+  const pv = items.find(({ id }) => id.startsWith('PV:'))!
+  const residual = items.find(({ kind }) => kind === 'residual-breaker')!
+  assert.equal(circuitScheduleDescription(pv), 'B')
+  assert.equal(circuitScheduleDescription(residual), 'C')
+
+  const placement = { modulesPerRow: 18 as const, items: [{ id: residual.id, gapBefore: 2 }] }
+  const renamed = applyCircuitScheduleEdits(project, items, placement, [
+    { id: pv.id, note: ' Omvormer garage ' }, { id: residual.id, note: 'Voeding hoofdkast' }, { id: 'A', note: 'Stopcontacten' }
+  ])
+  assert.deepEqual(renamed.pages, project.pages)
+  assert.deepEqual(renamed.circuitSpecifications, { A: { notes: 'Stopcontacten' } })
+  const reopened = applyCircuitScheduleEdits(renamed, items, placement, [])
+  const dossier = buildCircuitSchedulePages(reopened, input)
+  const [cabinet] = buildCabinetLayoutPages(reopened, dossier.items).map((page) => page.render())
+  for (const svg of [cabinet, dossier.pages[0].render()]) {
+    assert.match(svg, />Omvormer garage<\/text>/)
+    assert.match(svg, />Voeding hoofdkast<\/text>/)
+  }
+  const cleared = applyCircuitScheduleEdits(reopened, dossier.items, undefined, [{ id: pv.id, note: '' }])
+  const updated = refreshCircuitScheduleItems(cleared, dossier.items)
+  assert.equal(circuitScheduleDescription(updated.find(({ id }) => id === pv.id)!), 'B')
+  assert.equal(circuitScheduleDescription(updated.find(({ id }) => id === residual.id)!), 'Voeding hoofdkast')
+  assert.deepEqual(cleared.circuitScheduleLayout?.items, placement.items)
 })
 
 test('counts versioned schematic copies once and prefers their known cabinet without merging distinct devices', () => {

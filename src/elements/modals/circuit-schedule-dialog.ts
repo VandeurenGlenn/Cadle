@@ -404,7 +404,13 @@ export class CircuitScheduleDialog extends LiteElement {
               const rows = this.#boardRows(boardId)
               return html`
                 <section class="cabinet-board" data-board-id=${boardId}>
-                  <h4>${name}</h4>
+                  <div class="cabinet-board-heading">
+                    <h4>${name}</h4>
+                    ${boardId !== 'unassigned' ? html`<button type="button" aria-label=${`Rail toevoegen aan ${name}`}
+                      @click=${() => this.dispatchEvent(new CustomEvent('schedule-rail-added', {
+                        bubbles: true, composed: true, detail: { boardId }
+                      }))}>Rail toevoegen</button>` : ''}
+                  </div>
                   ${boardId !== 'unassigned' ? html`<label><span>Modules per rij</span>
                     <select aria-label=${`Modules per rij voor ${name}`}
                       @change=${(event: Event) => this.#setWidth((event.target as HTMLSelectElement).value, boardId)}>

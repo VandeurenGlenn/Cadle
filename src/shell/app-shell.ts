@@ -2351,7 +2351,8 @@ export class AppShell extends LiteElement {
         @close=${() => (this.circuitScheduleDialogOpen = false)}
         @saved=${async (event: CustomEvent<{ layout: CircuitScheduleLayout; notes: CircuitScheduleNoteEdit[]; rails: CircuitScheduleRailEdit[] }>) => {
           if (await this.#saveScheduleLayout(event.detail.layout, event.detail.notes, event.detail.rails)) this.circuitScheduleDialogOpen = false
-        }}></circuit-schedule-dialog>
+        }}
+        @schedule-rail-added=${(event: CustomEvent<{ boardId: string }>) => this.#addScheduleRail(event.detail.boardId)}></circuit-schedule-dialog>
       <project-share-dialog
         .open=${this.projectShareDialogOpen}
         .project=${this.project}

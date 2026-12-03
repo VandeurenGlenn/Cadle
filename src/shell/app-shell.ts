@@ -913,22 +913,22 @@ export class AppShell extends LiteElement {
     if (!values || this.projectKey !== projectKey || !this.project) return
     try {
       if (!isRcdType(values.type)) throw new Error('Kies een geldig differentieeltype.')
-      const next = addScheduleDifferential(
-        this.project,
-        boardId,
-        {
-          id: crypto.randomUUID(),
-          ratedCurrentA: Number(values.current),
-          sensitivityMa: Number(values.sensitivity),
-          poles: Number(values.poles),
-          type: values.type,
-          railId: values.railId || undefined
-        },
-        values.function === 'main'
-      )
-      await setProjectData(projectKey, next)
-      this.project = next
-      this.circuitScheduleItems = refreshCircuitScheduleItems(next, this.circuitScheduleItems)
+      const protection = {
+        id: crypto.randomUUID(),
+        ratedCurrentA: Number(values.current),
+        sensitivityMa: Number(values.sensitivity),
+        poles: Number(values.poles),
+        type: values.type,
+        railId: values.railId || undefined
+      }
+      await this.#queueScheduleSave(async () => {
+        if (this.projectKey !== projectKey || !this.project) return
+        const next = addScheduleDifferential(this.project, boardId, protection, values.function === 'main')
+        await setProjectData(projectKey, next)
+        if (this.projectKey !== projectKey) return
+        this.project = next
+        this.circuitScheduleItems = refreshCircuitScheduleItems(next, this.circuitScheduleItems)
+      })
     } catch (error) {
       console.error('Differentieel toevoegen mislukt.', error)
       globalThis.alert(`Differentieel toevoegen mislukt: ${error instanceof Error ? error.message : String(error)}`)
@@ -1024,16 +1024,14 @@ export class AppShell extends LiteElement {
     })
     if (!values || this.projectKey !== projectKey || !this.project) return
     try {
-      const next = assignScheduleDifferential(
-        this.project,
-        this.circuitScheduleItems,
-        id,
-        boardId,
-        values.railId || undefined
-      )
-      await setProjectData(projectKey, next)
-      this.project = next
-      this.circuitScheduleItems = refreshCircuitScheduleItems(next, this.circuitScheduleItems)
+      await this.#queueScheduleSave(async () => {
+        if (this.projectKey !== projectKey || !this.project) return
+        const next = assignScheduleDifferential(this.project, this.circuitScheduleItems, id, boardId, values.railId || undefined)
+        await setProjectData(projectKey, next)
+        if (this.projectKey !== projectKey) return
+        this.project = next
+        this.circuitScheduleItems = refreshCircuitScheduleItems(next, this.circuitScheduleItems)
+      })
     } catch (error) {
       console.error('Differentieel toewijzen mislukt.', error)
       globalThis.alert(`Differentieel toewijzen mislukt: ${error instanceof Error ? error.message : String(error)}`)

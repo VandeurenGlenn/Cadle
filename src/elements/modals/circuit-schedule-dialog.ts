@@ -1,10 +1,11 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard } from '../../types.js'
 import {
-  cabinetBoardName, cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleDescriptionLabel,
+  cabinetBoardName, cabinetDeviceRating, cabinetLayoutItems, cabinetModulesPerRow, cabinetRowLabels, circuitScheduleDescription, circuitScheduleDescriptionLabel,
   circuitScheduleItemLabel, configuredCabinetItems, moveCabinetItem,
   packCircuitCabinetRows, type CabinetItem, type CabinetRow, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit
 } from '../../editor/circuit-schedule-page.js'
+import { cabinetCircuitSymbols } from '../../editor/cabinet-circuit-symbols.js'
 import styles from './circuit-schedule-dialog.css' with { type: 'css' }
 
 type CabinetTarget = { boardId: string; row: number; column: number }
@@ -215,9 +216,12 @@ export class CircuitScheduleDialog extends LiteElement {
       .cabinet-row-heading { display: flex; justify-content: space-between; margin: 3mm 0 1mm; font-size: 9pt; }
       .cabinet-row { display: grid; grid-template-columns: repeat(var(--modules), minmax(0, 1fr)); position: relative; min-height: 12mm; border: 1px solid #676767; }
       .cabinet-slot { grid-row: 1; border-right: 1px solid #b8b8b8; }
-      .cabinet-device { grid-row: 1; z-index: 1; display: grid; place-content: center; justify-items: center; margin: 1mm 0.3mm; min-width: 0; overflow: hidden; border: 1px solid #333; border-radius: 1mm; background: white; font-size: 9pt; print-color-adjust: exact; }
+      .cabinet-device { grid-row: 1; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; margin: 1mm 0.3mm; min-width: 0; overflow: hidden; border: 1px solid #333; border-radius: 1mm; background: white; font-size: 9pt; print-color-adjust: exact; }
       .cabinet-device[data-kind='differential'] { border: 2px solid #333; }
       .cabinet-device small, .overflow-warning { font-size: 8pt; }
+      .device-rating { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
+      .device-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 0.6mm; max-width: 100%; }
+      .device-symbol { width: 3mm; height: 3mm; }
       .cabinet-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1mm 5mm; margin: 2mm 0 0; padding: 0; list-style: none; font-size: 9pt; overflow-wrap: anywhere; }
       .cabinet-notes li { white-space: pre-line; }
       .cabinet-notes strong { margin-inline-end: 1mm; }
@@ -230,8 +234,8 @@ export class CircuitScheduleDialog extends LiteElement {
       for (const label of rail.querySelectorAll('.device-note')) {
         const note = document.createElement('li')
         const id = document.createElement('strong')
-        id.textContent = circuitScheduleItemLabel(label.closest<HTMLElement>('.cabinet-device')?.dataset.itemId ?? '')
-        note.append(id, label.textContent ?? '')
+        id.textContent = label.closest('.cabinet-device')?.querySelector('strong')?.textContent ?? ''
+        note.append(id, ` ${label.textContent ?? ''}`)
         notes.append(note)
         label.remove()
       }
@@ -268,14 +272,17 @@ export class CircuitScheduleDialog extends LiteElement {
   }
 
   #renderRow(boardId: string, width: number, row: CabinetRow, index: number) {
+    const labels = cabinetRowLabels(row)
     return html`
       <div class="cabinet-rail">
         <div class="cabinet-row-heading"><span>Rij ${index + 1}</span><span>${row.used}/${width} modules</span></div>
         <div class="cabinet-row" data-row=${index} style=${`--modules:${width}`}>
-          ${row.cells.map(({ item, start, span }) => {
+          ${row.cells.map(({ item, start, span }, cellIndex) => {
             const label = circuitScheduleDescriptionLabel(item)
             const note = circuitScheduleDescription(item)
-            const description = [item.note || item.title, item.subtitle].join(' · ')
+            const symbols = item.symbols?.map((symbol) => cabinetCircuitSymbols[symbol]) ?? []
+            const symbolLabels = symbols.map(({ label }) => label).filter((label) => label !== item.title)
+            const description = [item.note || item.title, ...symbolLabels, item.subtitle].join(' · ')
             const gridColumn = `grid-column:${start} / span ${span}`
             return html`
               <button type="button" class="cabinet-device" data-kind=${item.kind} data-item-id=${item.id} ?data-description-editor=${Boolean(label)}
@@ -285,8 +292,12 @@ export class CircuitScheduleDialog extends LiteElement {
                 @pointerdown=${(event: PointerEvent) => this.#pointerDown(event, item, span)}
                 @click=${(event: MouseEvent) => { if (!event.detail) this.#pick(item) }}
                 @keydown=${(event: KeyboardEvent) => this.#moveByKey(event, item, index, start - 1, span)}>
-                <strong>${circuitScheduleItemLabel(item.id)}</strong>
-                <small>${item.modules}M</small>
+                <span class="device-heading">
+                  ${item.symbols?.map((symbol) => html`<svg class="device-symbol" data-symbol=${symbol} aria-hidden="true" viewBox="0 0 24 24"
+                    fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d=${cabinetCircuitSymbols[symbol].path}></path></svg>`)}
+                  <strong>${labels[cellIndex]}</strong>
+                </span>
+                <small class="device-rating">${cabinetDeviceRating(item)}</small>
                 ${note ? html`<span class="device-note">${note}</span>` : ''}
               </button>
               ${label ? html`

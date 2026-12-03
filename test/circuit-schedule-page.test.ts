@@ -105,6 +105,56 @@ test('links each circuit to the main and matching row differential and includes 
   assert.doesNotMatch(exported, />DIFF:main:/)
 })
 
+test('exports editable differential descriptions alongside their circuit coverage and identifies each module', () => {
+  const project = projectFixture()
+  project.electricalProfile!.boards![0] = {
+    id: 'main', name: 'Hoofdkast', rails: [{ id: 'rail-1', name: 'Rij 1' }],
+    mainDifferential: { id: 'main', ratedCurrentA: 40, sensitivityMa: 300, poles: 2, type: 'A' },
+    additionalDifferentials: [{ id: 'wet', railId: 'rail-1', ratedCurrentA: 40, sensitivityMa: 30, poles: 2, type: 'A' }]
+  }
+  const circuit = group('A1', 'A')
+  circuit.specification.railId = 'rail-1'
+  const input = analysis([circuit])
+  const items = circuitScheduleEditorItems(project, input)
+  const renamed = applyCircuitScheduleEdits(project, items, undefined, [
+    { id: 'DIFF:main:MAIN', note: 'Algemene beveiliging' }, { id: 'DIFF:main:wet', note: 'Badkamer & wasplaats' }
+  ])
+  const { items: reopened, pages } = buildCircuitSchedulePages(renamed, input)
+  assert.equal(circuitScheduleDescription(reopened.find(({ id }) => id === 'DIFF:main:MAIN')!), 'Algemene beveiliging')
+  assert.equal(circuitScheduleDescription(reopened.find(({ id }) => id === 'DIFF:main:wet')!), 'Badkamer & wasplaats')
+  assert.match(pages[0].render(), />Badkamer &amp; wasplaats<\/text>\s*<text[^>]+>Voedt: A<\/text>/)
+  const [cabinet] = buildCabinetLayoutPages(renamed, reopened)
+  const svg = cabinet.render()
+  assert.equal(svg.match(/>DIFF 1<\/text>/g)?.length, 2)
+  assert.equal(svg.match(/>DIFF 2<\/text>/g)?.length, 2)
+  assert.match(svg, />DIFF 1<\/text>\s*<text[^>]+>Algemene beveiliging<\/text>/)
+  assert.match(svg, />DIFF 2<\/text>\s*<text[^>]+>Badkamer &amp; wasplaats<\/text>/)
+  assert.equal(svg.match(/>2P 40A<\/text>/g)?.length, 2)
+  assert.match(svg, />300mA<\/text>/)
+  assert.match(svg, />30mA<\/text>/)
+})
+
+test('exports socket and lighting pictograms from circuit types and keeps the breaker curve', () => {
+  const project = projectFixture()
+  const sockets = group('A1', 'A')
+  const lights = group('B1', 'B')
+  lights.specification = { ...lights.specification, circuitType: 'lighting', breakerCurve: 'B', breakerCurrentA: 16, poles: 1 }
+  const mixed = group('C1', 'C')
+  mixed.specification.circuitType = 'mixed'
+  mixed.components = [
+    { ...mixed.components[0], circuitType: 'sockets' },
+    { ...mixed.components[0], shapeId: 'mixed-light', circuitType: 'lighting' }
+  ]
+  const items = circuitScheduleEditorItems(project, analysis([sockets, lights, mixed]))
+  assert.deepEqual(items.map(({ symbols }) => symbols), [['sockets'], ['lighting'], ['sockets', 'lighting']])
+  const [page] = buildCabinetLayoutPages(project, items)
+  const svg = page.render()
+  assert.equal(svg.match(/data-symbol="sockets"/g)?.length, 2)
+  assert.equal(svg.match(/data-symbol="lighting"/g)?.length, 2)
+  assert.match(svg, />B16A<\/text>/)
+  assert.match(svg, />2P C20A<\/text>/)
+})
+
 test('includes manually wired differentials via real rail contacts and reports unconnected devices honestly', () => {
   const project = projectFixture()
   const diff: Shape = { id: 'manual-diff', kind: 'symbol', name: 'Differentieel',
@@ -160,6 +210,7 @@ test('includes the configured residual breaker with its actual cabinet, rating a
   assert.equal(residual.title, 'Remautomaat')
   assert.equal(residual.boardId, 'actual-cabinet')
   assert.equal(residual.subtitle, '4P · C63A')
+  assert.equal(residual.ratedCurrent, 'C63A')
   assert.equal(residual.modules, 4)
   assert.deepEqual(items.find((item) => item.id === 'A')!.differentialIds, [])
   assert.equal(packCircuitCabinetRows(items.map((item) => ({ ...item, gapBefore: 0 })), 18)[0].used, 6)
@@ -202,6 +253,7 @@ test('includes unlabelled one-wire breakers in the schedule and reserves their m
   const unlabelled = items.find((item) => item.kind === 'breaker')!
   assert.equal(unlabelled.title, 'Automaat zonder kring')
   assert.equal(unlabelled.subtitle, 'Geen kring · 2P · B16A')
+  assert.equal(unlabelled.ratedCurrent, 'B16A')
   assert.equal(unlabelled.modules, 2)
   assert.equal(unlabelled.cable, '3G2.5 mm² VOB')
   assert.deepEqual(unlabelled.sourceShapes, [{ pageKey: 'schematic', shapeId: breaker.id }])
@@ -284,6 +336,11 @@ test('preserves editable PV and residual breaker descriptions through layout sav
   let sequence = 0
   const shapes = buildOneWireTopology(project.oneWireTopology, { start: { x: 200, y: 1200 }, end: { x: 1800, y: 1200 } },
     () => `protection-${++sequence}`, { descriptionsByRole: { 'solar-breaker': 'B', 'residual-breaker': 'C' } })
+  const solarSymbol = shapes.find((shape) => shape.kind === 'symbol' && shape.sourceLink?.role === 'solar-breaker')!
+  solarSymbol.electrical!.breakerCurve = 'D'
+  const residualSymbol = shapes.find((shape) => shape.kind === 'symbol' && shape.sourceLink?.role === 'residual-breaker')!
+  delete residualSymbol.electrical!.breakerCurve
+  residualSymbol.symbolTextOverrides!['rated-current'] = ' b 40 A '
   project.pages.schematic = { name: 'Eendraads', creationTime: 1, pageType: 'onewire', schema: schematicSchema(shapes) }
   const input = analysis([group('A1', 'A')])
   const items = circuitScheduleEditorItems(project, input)
@@ -291,6 +348,8 @@ test('preserves editable PV and residual breaker descriptions through layout sav
   const residual = items.find(({ kind }) => kind === 'residual-breaker')!
   assert.equal(circuitScheduleDescription(pv), 'B')
   assert.equal(circuitScheduleDescription(residual), 'C')
+  assert.equal(pv.ratedCurrent, 'D25A')
+  assert.equal(residual.ratedCurrent, 'B40A')
 
   const placement = { modulesPerRow: 18 as const, items: [{ id: residual.id, gapBefore: 2 }] }
   const renamed = applyCircuitScheduleEdits(project, items, placement, [
@@ -301,6 +360,9 @@ test('preserves editable PV and residual breaker descriptions through layout sav
   const reopened = applyCircuitScheduleEdits(renamed, items, placement, [])
   const dossier = buildCircuitSchedulePages(reopened, input)
   const [cabinet] = buildCabinetLayoutPages(reopened, dossier.items).map((page) => page.render())
+  assert.match(cabinet, />2P D25A<\/text>/)
+  assert.match(cabinet, />2P B40A<\/text>/)
+  assert.doesNotMatch(cabinet, />\d+M<\/text>/)
   for (const svg of [cabinet, dossier.pages[0].render()]) {
     assert.match(svg, />Omvormer garage<\/text>/)
     assert.match(svg, />Voeding hoofdkast<\/text>/)
@@ -525,7 +587,7 @@ test('moving protections handles local ID collisions and prevents a second main 
   assert.throws(() => assignScheduleDifferential(project, withLoose, schematicMain.id, 'garage'), /al een hoofddifferentieel/)
 })
 
-test('assigns every schematic copy of an unassigned differential without touching geometry or losing its saved slot', () => {
+test('assigns every schematic copy of an unassigned differential and carries its saved slot and description', () => {
   const project = projectFixture()
   project.electricalProfile!.boards!.push({ id: 'garage', name: 'Garage', rails: [{ id: 'rail-1', name: 'Rail 1' }] })
   const diff: Shape = { id: 'loose-diff', kind: 'symbol', name: 'Differentieel',
@@ -539,11 +601,16 @@ test('assigns every schematic copy of an unassigned differential without touchin
   const item = items[0]
   assert.equal(item.boardId, 'unassigned')
   assert.equal(item.sourceShapes!.length, 2)
-  project.circuitScheduleLayout = { modulesPerRow: 18, boardModulesPerRow: { garage: 24 }, items: [{ id: item.id, gapBefore: 3 }] }
+  project.circuitScheduleLayout = {
+    modulesPerRow: 18, boardModulesPerRow: { garage: 24 }, items: [{ id: item.id, gapBefore: 3 }],
+    protectionDescriptions: { [item.id]: 'Buitenkringen garage' }
+  }
   const before = structuredClone(project)
   const next = assignScheduleDifferential(project, items, item.id, 'garage', 'rail-1')
   const moved = refreshCircuitScheduleItems(next, items)[0]
   assert.equal(moved.boardId, 'garage')
+  assert.equal(circuitScheduleDescription(moved), 'Buitenkringen garage')
+  assert.deepEqual(next.circuitScheduleLayout?.protectionDescriptions, { [moved.id]: 'Buitenkringen garage' })
   assert.deepEqual(next.circuitScheduleLayout?.items, [{ id: moved.id, gapBefore: 3 }])
   assert.deepEqual(next.circuitScheduleLayout?.boardModulesPerRow, { garage: 24 })
   for (const [pageKey, original] of [['first', diff], ['second', copy]] as const) {
@@ -584,6 +651,7 @@ test('groups point bindings into one breaker schedule cell', () => {
     consumers: ['Socket ×2'],
     rooms: [],
     category: 'Stopcontacten',
+    symbols: ['sockets'],
     modules: 2
   })
 })

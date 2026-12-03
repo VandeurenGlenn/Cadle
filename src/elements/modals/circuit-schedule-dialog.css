@@ -16,10 +16,13 @@ header p, .settings p { margin-top: 4px; color: var(--md-sys-color-on-surface-va
 .cabinet-row { min-height: 60px; padding: 5px 0; background: repeating-linear-gradient(to right, transparent 0, transparent calc(100% / var(--modules) - 1px), var(--md-sys-color-outline-variant) calc(100% / var(--modules) - 1px), var(--md-sys-color-outline-variant) calc(100% / var(--modules))); }
 .cabinet-new-row { min-height: 26px; margin-top: 10px; border-style: dashed; cursor: crosshair; }
 .cabinet-new-row > span:first-child { grid-row: 1; grid-column: 1 / -1; align-self: center; text-align: center; font-size: 11px; color: var(--md-sys-color-on-surface-variant); }
-.cabinet-device { grid-row: 1; display: grid; align-content: center; justify-items: center; min-width: 0; margin: 0 1px; border: 1px solid var(--md-sys-color-outline); border-radius: 3px; background: var(--md-sys-color-surface-container-highest); font-size: 11px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
+.cabinet-device { grid-row: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; min-width: 0; margin: 0 1px; border: 1px solid var(--md-sys-color-outline); border-radius: 3px; background: var(--md-sys-color-surface-container-highest); font-size: 11px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
 .cabinet-device[data-kind='differential'] { border-color: var(--md-sys-color-primary); background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
 .cabinet-device[aria-pressed='true'] { outline: 2px solid var(--md-sys-color-primary); outline-offset: -2px; }
 .cabinet-device small { font-size: 9px; }
+.cabinet-device .device-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 3px; max-width: 100%; }
+.device-symbol { width: 13px; height: 13px; }
+.cabinet-device .device-rating { max-width: 100%; text-align: center; line-height: 1.15; overflow-wrap: anywhere; }
 .cabinet-device .device-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-align: center; font-size: 10px; line-height: 1.15; }
 .cabinet-row > .edit-description { grid-row: 1; z-index: 1; justify-self: end; align-self: start; display: grid; place-items: center; width: 20px; max-width: 100%; min-height: 18px; margin: 1px 2px 0 0; padding: 0; }
 .edit-description custom-icon { width: 12px; height: 12px; }

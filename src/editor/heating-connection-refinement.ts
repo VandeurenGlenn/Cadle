@@ -514,12 +514,25 @@ export const refineHeatingConnectionBundle = (grid: HeatingGrid, flows: readonly
       ? new Set([...options.permittedWallCells].filter((cell) => native.has(nativeFloor.index(grid.point(cell)))))
       : native
     const before = snapshot()
+    const walls = { fine, native }
+    const fits = () => completeM() <= limits.maxCircuitLengthM + .05
+    const longerFirst = [...pair].sort((a, b) => geometryFor(envelopes[b]).length - geometryFor(envelopes[a]).length)
+    const resetPair = () => {
+      restore(before)
+      refined.splice(0, refined.length, ...refined.filter((goal) => !pair.includes(goal)))
+    }
     try {
-      for (const goal of [...pair].sort((a, b) => geometryFor(envelopes[b]).length - geometryFor(envelopes[a]).length)) {
-        restore(before)
-        refined.splice(0, refined.length, ...refined.filter((i) => i !== goal))
-        if (!refined.includes(goal ^ 1)) refined.push(goal ^ 1)
-        if (routeGoal(goal, { fine, native }) && completeM() < limits.maxCircuitLengthM) return
+      // Prefer keeping an existing door route whenever one shorter lead is
+      // enough. Some long door detours only fit after both leads are rerouted
+      // through the same already-authorised opening.
+      for (const goal of longerFirst) {
+        resetPair()
+        refined.push(goal ^ 1)
+        if (routeGoal(goal, walls) && fits()) return
+      }
+      for (const order of [longerFirst, [...longerFirst].reverse()]) {
+        resetPair()
+        if (routeGoal(order[0], walls) && routeGoal(order[1], walls) && fits()) return
       }
       restore(before)
     } catch (error) {

@@ -250,7 +250,7 @@ export class CircuitScheduleField extends LiteElement {
                               ? html`<span>${item.circuits?.length ? `Voedt: ${item.circuits.join(', ')}` : ''}</span>`
                               : (item.differentialIds ?? []).map((id) => {
                                 const differential = this.rows.find((row) => row.id === id)!
-                                return html`<small>${differential.title} · ${differential.subtitle.replace(`${id} · `, '')}</small>`
+                                return html`<small>${differential.note || differential.title} · ${differential.subtitle.replace(`${id} · `, '')}</small>`
                               })}
                             ${item.assignmentWarning ? html`<small class="assignment-warning">${item.assignmentWarning}</small>` : ''}
                           </span>

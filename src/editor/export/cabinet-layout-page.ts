@@ -1,6 +1,7 @@
 import type { Project } from '../../types.js'
+import { cabinetCircuitSymbols } from '../cabinet-circuit-symbols.js'
 import {
-  cabinetBoardName, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleItemLabel, configuredCabinetItems, packCircuitCabinetRows,
+  cabinetBoardName, cabinetDeviceRating, cabinetModulesPerRow, cabinetRowLabels, circuitScheduleDescription, configuredCabinetItems, packCircuitCabinetRows,
   type CabinetRow, type CircuitScheduleEditorItem
 } from '../circuit-schedule-page.js'
 import { dossierText as text, type DossierCircuitPage } from './dossier-page-svg.js'
@@ -9,7 +10,8 @@ const LEFT = 8
 const RAIL_WIDTH = 194
 const BODY_TOP = 31
 const BODY_HEIGHT = 251
-const RAIL_HEIGHT = 24
+const RAIL_HEIGHT = 26
+const MODULE_HEIGHT = 17
 const NOTE_GAP = 1.5
 const NOTE_LINE_HEIGHT = 3.8
 const NOTE_LINE_CHARS = 30
@@ -34,9 +36,10 @@ const noteLines = (note: string): string[] => note.split(/\r\n?|\n/).flatMap((pa
 })
 
 const notePairs = (row: CabinetRow): NotePair[] => {
-  const notes = row.cells.flatMap(({ item }) => {
+  const labels = cabinetRowLabels(row)
+  const notes = row.cells.flatMap(({ item }, index) => {
     const note = circuitScheduleDescription(item)
-    return note ? [{ id: circuitScheduleItemLabel(item.id), lines: noteLines(note) }] : []
+    return note ? [{ id: labels[index], lines: noteLines(note) }] : []
   })
   const pairs: NotePair[] = []
   for (let index = 0; index < notes.length; index += 2) {
@@ -94,24 +97,42 @@ const paginateRails = (rows: readonly CabinetRow[]): RailFragment[][] => {
 const railSvg = (fragment: RailFragment, width: 18 | 24, y: number): string => {
   const railY = y + 6
   const slot = RAIL_WIDTH / width
+  const labels = cabinetRowLabels(fragment.row)
   return `<g>
     ${text(LEFT, y + 3, `Rij ${fragment.number}${fragment.continued ? ' · vervolg' : ''}`, { size: 3.4, weight: 700 })}
     ${text(LEFT + RAIL_WIDTH, y + 3, `${fragment.row.used}/${width} modules`, { size: 2.7, fill: '#625850', anchor: 'end' })}
-    <rect x="${LEFT}" y="${railY}" width="${RAIL_WIDTH}" height="15" rx="0.6" fill="#ffffff" stroke="#958780" stroke-width="0.3"/>
+    <rect x="${LEFT}" y="${railY}" width="${RAIL_WIDTH}" height="${MODULE_HEIGHT}" rx="0.6" fill="#ffffff" stroke="#958780" stroke-width="0.3"/>
     ${Array.from({ length: width - 1 }, (_, index) => {
       const x = LEFT + (index + 1) * slot
-      return `<path d="M${x} ${railY}v15" stroke="#cfc5bf" stroke-width="0.22"/>`
+      return `<path d="M${x} ${railY}v${MODULE_HEIGHT}" stroke="#cfc5bf" stroke-width="0.22"/>`
     }).join('')}
-    ${fragment.row.cells.map(({ item, start, span }) => {
+    ${fragment.row.cells.map(({ item, start, span }, index) => {
       const x = LEFT + (start - 1) * slot
       const cellWidth = Math.min(span, width - start + 1) * slot
       const middle = x + cellWidth / 2
       const differential = item.kind === 'differential'
+      const singleModule = cellWidth < 14
+      const symbols = item.symbols ?? []
+      const iconSize = 3.2
+      const iconsWidth = symbols.length * (iconSize + 0.6)
+      const labelWidth = labels[index].length * 1.8
+      const stackIcons = iconsWidth > 0 && iconsWidth + labelWidth > cellWidth - 1.6
+      const iconsX = middle - (stackIcons ? (iconsWidth - 0.6) / 2 : (iconsWidth + labelWidth) / 2)
+      const labelX = stackIcons ? middle : middle + iconsWidth / 2
+      const icons = symbols.map((symbol, symbolIndex) => `<svg data-symbol="${symbol}" x="${iconsX + (iconSize + 0.6) * symbolIndex}"
+        y="${railY + (stackIcons ? 1.7 : 3.2)}" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24"
+        fill="none" stroke="#201a17" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${cabinetCircuitSymbols[symbol].path}"/></svg>`).join('')
+      const ratingLines = singleModule ? [item.poles, item.ratedCurrent, item.sensitivity].filter(Boolean)
+        : item.sensitivity && cellWidth < 23 ? [`${item.poles} ${item.ratedCurrent}`, item.sensitivity]
+          : [cabinetDeviceRating(item)]
+      const labelY = railY + (stackIcons ? 8 : ratingLines.length > 1 ? 6.2 : 7.3)
+      const rating = ratingLines.map((line, lineIndex) => text(middle, labelY + (ratingLines.length === 1 ? 4.3 : 3) + lineIndex * 2.6,
+        line, { size: ratingLines.length === 1 ? 2.5 : 2.2, anchor: 'middle' })).join('')
       return `
-        <rect x="${x + 0.3}" y="${railY + 1}" width="${cellWidth - 0.6}" height="13" rx="0.7"
+        <rect x="${x + 0.3}" y="${railY + 1}" width="${cellWidth - 0.6}" height="${MODULE_HEIGHT - 2}" rx="0.7"
           fill="${differential ? '#f5e1d5' : '#f1ebe7'}" stroke="${differential ? '#9a4c26' : '#786961'}" stroke-width="0.35"/>
-        ${text(middle, railY + 6.7, circuitScheduleItemLabel(item.id), { size: 3.1, weight: 700, anchor: 'middle' })}
-        ${text(middle, railY + 10.8, `${item.modules}M`, { size: 2.5, anchor: 'middle' })}`
+        ${icons}${text(labelX, labelY, labels[index], { size: 3.1, weight: 700, anchor: 'middle' })}
+        ${rating}`
     }).join('')}
   </g>`
 }

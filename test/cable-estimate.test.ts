@@ -28,8 +28,8 @@ const project = (scale: 50 | 100 = 100): Project => ({
   pages: { ground: plan([board, device('a', 80, 0), device('b', 80, 80), device('c', 160, 80, 'A2')], scale) }
 })
 const items: CircuitScheduleEditorItem[] = [
-  { id: 'DIFF:main', kind: 'differential', boardId: 'main', title: '', subtitle: '', modules: 2 },
-  { id: 'A', kind: 'circuit', boardId: 'main', title: '', subtitle: '', modules: 2, cable: '3G2.5 mm² VOB' }
+  { id: 'DIFF:main', kind: 'differential', boardId: 'main', title: '', subtitle: '', poles: '2P', ratedCurrent: '40A', modules: 2 },
+  { id: 'A', kind: 'circuit', boardId: 'main', title: '', subtitle: '', poles: '2P', ratedCurrent: 'C20A', modules: 2, cable: '3G2.5 mm² VOB' }
 ]
 
 test('estimates a shared orthogonal network at the physical page scale, including repeated point IDs', () => {

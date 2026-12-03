@@ -115,6 +115,8 @@ export type ScheduleCircuit = {
   cable: string
   consumers: string[]
   note?: string
+  description?: string
+  symbols?: readonly CabinetCircuitSymbol[]
   rooms: string[]
   category: string
   modules: number
@@ -132,6 +134,10 @@ export type CircuitScheduleEditorItem = {
   boardId: string
   title: string
   subtitle: string
+  poles: string
+  ratedCurrent: string
+  sensitivity?: string
+  symbols?: readonly CabinetCircuitSymbol[]
   note?: string
   kind: 'differential' | 'residual-breaker' | 'breaker' | 'meter-breaker' | 'circuit'
   modules: number
@@ -149,12 +155,19 @@ export type CircuitScheduleEditorItem = {
 }
 
 export type CircuitScheduleNoteEdit = { id: string; note: string }
+export type CabinetCircuitSymbol = 'lighting' | 'sockets'
+
+export const cabinetDeviceRating = (item: CircuitScheduleEditorItem): string =>
+  [item.poles, item.ratedCurrent, item.sensitivity].filter(Boolean).join(' ')
 
 const protectionDescriptionLabel = (id: string): string | undefined =>
-  id.startsWith('REM:') ? 'remautomaat' : id.startsWith('PV:') ? 'PV-automaat' : undefined
+  id.startsWith('REM:') ? 'remautomaat' : id.startsWith('PV:') ? 'PV-automaat' : id.startsWith('DIFF:') ? 'differentieel' : undefined
 
-export const circuitScheduleDescriptionLabel = (item: CircuitScheduleEditorItem): string | undefined =>
-  item.kind === 'circuit' ? `kring ${item.id}` : protectionDescriptionLabel(item.id)
+export const circuitScheduleDescriptionLabel = (item: CircuitScheduleEditorItem): string | undefined => {
+  if (item.kind === 'circuit') return `kring ${item.id}`
+  if (item.mainDifferential) return 'hoofddifferentieel'
+  return protectionDescriptionLabel(item.id)
+}
 
 export const circuitScheduleDescription = (item: CircuitScheduleEditorItem): string =>
   item.note ?? (protectionDescriptionLabel(item.id) ? item.title : '')
@@ -196,6 +209,14 @@ const countedNames = (groups: readonly CircuitGroup[]): string[] => {
   return [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
 }
 
+const curveFromRating = (rating: string): string => /^[BCD](?=\s*\d)/.exec(rating.trim().toUpperCase())?.[0] ?? ''
+
+const breakerCurveLabel = (curve: CircuitGroup['specification']['breakerCurve'], rating = '', fallback = ''): string =>
+  curve === 'other' ? '' : curve ?? (curveFromRating(rating) || fallback)
+
+const amperageFromRating = (rating: string): number =>
+  Number.parseFloat(rating.trim().slice(curveFromRating(rating).length).replace(',', '.'))
+
 export const circuitScheduleRows = (analysis: CircuitAnalysis): ScheduleCircuit[] => {
   const families = new Map<string, CircuitGroup[]>()
   for (const group of analysis.groups) {
@@ -205,7 +226,11 @@ export const circuitScheduleRows = (analysis: CircuitAnalysis): ScheduleCircuit[
   }
   return [...families.entries()].map(([id, groups]) => {
     const specification = groups[0].specification
-    const curve = specification.breakerCurve && specification.breakerCurve !== 'other' ? specification.breakerCurve : ''
+    const curve = breakerCurveLabel(specification.breakerCurve)
+    const circuitTypes = specification.circuitType === 'mixed'
+      ? groups.flatMap(({ components }) => components.filter(({ role }) => role === 'load').map(({ circuitType }) => circuitType))
+      : [specification.circuitType]
+    const symbols = (['sockets', 'lighting'] as const).filter((type) => circuitTypes.includes(type))
     return {
       id,
       boardId: specification.boardId ?? 'main',
@@ -224,6 +249,7 @@ export const circuitScheduleRows = (analysis: CircuitAnalysis): ScheduleCircuit[
         )
       ],
       category: circuitCategory(specification.circuitType),
+      ...(symbols.length ? { symbols } : {}),
       modules: Math.max(1, specification.poles),
       ...(specification.notes ? { note: specification.notes } : {})
     }
@@ -287,10 +313,10 @@ const unlabelledBreakerRows = (project: Project | null): ScheduleCircuit[] => {
       }
       const electrical = shape.electrical
       const overrides = shape.symbolTextOverrides ?? {}
-      const current = electrical?.breakerCurrentA ?? electrical?.ratedCurrentA ??
-        Number.parseFloat((overrides['rated-current'] ?? '').replace(/^[BCD]/, ''))
+      const rating = overrides['rated-current'] || overrides['desc:40A'] || ''
+      const current = electrical?.breakerCurrentA ?? electrical?.ratedCurrentA ?? amperageFromRating(rating)
       const poles = electrical?.poles ?? Number.parseInt(overrides.poles ?? overrides['desc:nP'] ?? '', 10)
-      const curve = electrical?.breakerCurve ?? /^[BCD]/.exec(overrides['rated-current'] ?? '')?.[0]
+      const curve = breakerCurveLabel(electrical?.breakerCurve, rating)
       const conductors = electrical?.cableConductors
       const section = electrical?.cableSectionMm2
       const cable = conductors && section
@@ -306,7 +332,7 @@ const unlabelledBreakerRows = (project: Project | null): ScheduleCircuit[] => {
         id,
         boardId: electrical?.boardId ?? 'unassigned',
         railId: electrical?.railId,
-        protection: `${curve ?? ''}${Number.isFinite(current) ? `${current}A` : '? A'}`,
+        protection: `${curve}${Number.isFinite(current) ? `${current}A` : '? A'}`,
         poles: Number.isFinite(poles) ? `${poles}P` : '? P',
         cable,
         consumers: [],
@@ -460,8 +486,8 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
       : role === 'main-differential' ? rows.find((item) => item.mainDifferential && item.boardId === (boardId ?? mainBoardId))
         : role ? roles.get(role) : undefined
     const values = shape.symbolTextOverrides ?? {}
-    const current = shape.electrical?.breakerCurrentA ?? shape.electrical?.ratedCurrentA ??
-      Number.parseFloat((values['rated-current'] ?? values['desc:40A'] ?? '').replace(/^[BCD]/, ''))
+    const rating = values['rated-current'] || values['desc:40A'] || ''
+    const current = shape.electrical?.breakerCurrentA ?? shape.electrical?.ratedCurrentA ?? amperageFromRating(rating)
     const sensitivity = shape.electrical?.rcdSensitivityMa ?? Number.parseFloat(values['residual-current'] ?? values['desc:300mA'] ?? '')
     const poles = shape.electrical?.poles ?? Number.parseInt(values.poles ?? values['desc:nP'] ?? '', 10)
     if (!row && boardId && !residual) {
@@ -490,11 +516,12 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
     row.sourceShapes.push({ pageKey, shapeId: shape.id })
     rowsByIdentity.set(key, row)
     if (!row.mainDifferential && supplied.length) row.suppliedCircuitIds = [...new Set([...(row.suppliedCircuitIds ?? []), ...supplied.map((circuit) => circuit.id)])]
-    if (residual && Number.isFinite(current)) {
-      const curve = shape.electrical?.breakerCurve ?? /^[BCD]/.exec(values['rated-current'] ?? '')?.[0] ?? 'C'
+    if ((residual || solarBreaker) && Number.isFinite(current)) {
+      const curve = breakerCurveLabel(shape.electrical?.breakerCurve, rating, curveFromRating(row.protection))
       row.protection = `${curve}${current}A`
+    } else if (!residual && !solarBreaker && Number.isFinite(current) && Number.isFinite(sensitivity)) {
+      row.protection = `${current}A / ${sensitivity}mA`
     }
-    else if (!residual && Number.isFinite(current) && Number.isFinite(sensitivity)) row.protection = `${current}A / ${sensitivity}mA`
     if (Number.isFinite(poles) && poles > 0) { row.poles = `${poles}P`; row.modules = poles }
     if (!residual && (shape.electrical?.rcdType || values['rcd-type'])) row.cable = shape.electrical?.rcdType ?? values['rcd-type']
     if (values.description?.trim()) row.category = values.description.trim()
@@ -537,6 +564,7 @@ const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[], layout?: C
         : row.id.startsWith('AUT:') || row.id.startsWith('PV:') ? 'breaker'
           : row.id.startsWith('SW:') ? 'meter-breaker' : 'circuit'
     const note = kind === 'circuit' ? row.note : protectionDescriptionLabel(row.id) ? layout?.protectionDescriptions?.[row.id] : undefined
+    const [ratedCurrent, sensitivity] = row.protection.split(' / ')
     return {
       id: row.id,
       boardId: row.boardId,
@@ -549,6 +577,10 @@ const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[], layout?: C
       sourceShapes: row.sourceShapes,
       title: row.category || row.id,
       subtitle: `${kind === 'circuit' ? `${row.id} · ` : row.id.startsWith('AUT:') ? 'Geen kring · ' : ''}${row.poles} · ${row.protection}${kind === 'differential' && row.cable ? ` · ${row.cable}` : ''}`,
+      poles: row.poles,
+      ratedCurrent,
+      ...(kind === 'differential' && sensitivity ? { sensitivity } : {}),
+      ...(row.symbols ? { symbols: row.symbols } : {}),
       ...(note?.trim() ? { note: note.trim() } : {}),
       kind,
       modules: row.modules,
@@ -596,6 +628,13 @@ export const linkCircuitScheduleProtections = <T extends CircuitScheduleEditorIt
 
 export type CabinetItem = CircuitScheduleEditorItem & { gapBefore: number; cabinetRow?: number }
 export type CabinetRow = { boardId: string; cells: Array<{ item: CabinetItem; start: number; span: number }>; used: number }
+
+export const cabinetRowLabels = ({ cells }: CabinetRow): string[] => {
+  const numberDifferentials = cells.filter(({ item }) => item.kind === 'differential').length > 1
+  let differentialIndex = 0
+  return cells.map(({ item }) => numberDifferentials && item.kind === 'differential'
+    ? `DIFF ${++differentialIndex}` : circuitScheduleItemLabel(item.id))
+}
 
 export const isCabinetDevice = ({ kind }: CircuitScheduleEditorItem): boolean => kind !== 'meter-breaker'
 
@@ -686,13 +725,16 @@ const scheduleTableHeader = (): string => `<g>
 const scheduleTableRow = (circuit: ScheduleCircuit, rowIndex: number): string => {
   const y = TABLE_Y + rowIndex * TABLE_ROW_H
   const consumers = circuit.note?.trim() || circuit.consumers.join(', ') || 'Reserve'
+  const remarks = wrap(consumers, 27, 1)[0] ?? ''
   return `<g>
     <rect x="${PAGE_X}" y="${y}" width="${PAGE_W}" height="${TABLE_ROW_H}" fill="${rowIndex % 2 ? '#fdfbf9' : '#ffffff'}" stroke="#e4dad4" stroke-width="0.3"/>
     ${text(12, y + 5, circuitScheduleItemLabel(circuit.id), { size: 3, weight: 750, fill: '#a85427' })}
     ${text(30, y + 5, circuit.category || 'Overig', { size: 2.6, weight: 600 })}
     ${text(72, y + 5, `${circuit.poles} · ${circuit.protection}`, { size: 2.6, weight: 650 })}
     ${text(100, y + 5, circuit.cable, { size: 2.45, fill: '#4d433d' })}
-    ${text(137, y + 5, wrap(consumers, 27, 1)[0] ?? '', { size: 2.45 })}
+    ${circuit.description
+      ? text(137, y + 3.2, wrap(circuit.description, 27, 1)[0] ?? '', { size: 2.45 }) + text(137, y + 6.3, remarks, { size: 2.45 })
+      : text(137, y + 5, remarks, { size: 2.45 })}
     ${text(181, y + 5, wrap(circuit.rooms.join(', '), 16, 1)[0] ?? '', { size: 2.35, fill: '#756a63' })}
   </g>`
 }
@@ -716,6 +758,7 @@ export const buildCircuitSchedulePages = (project: Project | null, analysis: Cir
   const items = scheduleEditorItemsForRows(rows, project?.circuitScheduleLayout)
   for (const [index, item] of items.entries()) {
     if (item.kind === 'differential') {
+      rows[index].description = item.note
       rows[index].note = item.circuits?.length ? `Voedt: ${item.circuits.join(', ')}` : item.assignmentWarning
     } else if (protectionDescriptionLabel(item.id) && item.note) rows[index].note = item.note
   }

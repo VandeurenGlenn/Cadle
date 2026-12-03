@@ -121,11 +121,18 @@ export const assignScheduleDifferential = (
       : item.topologyIndex !== undefined ? candidate.topologyIndex === item.topologyIndex
         : item.sourceShapes?.some((reference) => candidate.sourceShapes?.some((source) =>
           source.pageKey === reference.pageKey && source.shapeId === reference.shapeId))))
-  if (moved && moved.id !== id && next.circuitScheduleLayout?.items) {
-    const used = new Set<string>()
-    next = { ...next, circuitScheduleLayout: { ...next.circuitScheduleLayout, items: next.circuitScheduleLayout.items
-      .map(({ cabinetRow, ...entry }) => entry.id === id ? { ...entry, id: moved.id } : { ...entry, cabinetRow })
-      .filter((entry) => { if (used.has(entry.id)) return false; used.add(entry.id); return true }) } }
+  const layout = next.circuitScheduleLayout
+  if (moved && moved.id !== id && layout) {
+    const updatedLayout = { ...layout }
+    if (layout.items) {
+      const used = new Set<string>()
+      updatedLayout.items = layout.items
+        .map(({ cabinetRow, ...entry }) => entry.id === id ? { ...entry, id: moved.id } : { ...entry, cabinetRow })
+        .filter((entry) => { if (used.has(entry.id)) return false; used.add(entry.id); return true })
+    }
+    const { [id]: description, ...descriptions } = layout.protectionDescriptions ?? {}
+    if (description !== undefined) updatedLayout.protectionDescriptions = { ...descriptions, [moved.id]: description }
+    next = { ...next, circuitScheduleLayout: updatedLayout }
   }
   return next
 }

@@ -15,18 +15,17 @@ const MODULE_HEIGHT = 34
 const NOTE_GAP = 1.5
 const NOTE_LINE_HEIGHT = 3.8
 const NOTE_LINE_CHARS = 30
-const NOTE_WORD_PARTS = new RegExp(`\\S{1,${NOTE_LINE_CHARS}}`, 'gu')
 
 type Note = { id: string; lines: string[] }
 type NotePair = { notes: Note[]; lineCount: number }
 type RailFragment = { row: CabinetRow; number: number; continued: boolean; pairs: NotePair[] }
 
-const noteLines = (note: string): string[] => note.split(/\r\n?|\n/).flatMap((paragraph) => {
-  const words = paragraph.match(NOTE_WORD_PARTS) ?? []
+const noteLines = (note: string, lineChars = NOTE_LINE_CHARS): string[] => note.split(/\r\n?|\n/).flatMap((paragraph) => {
+  const words = paragraph.match(new RegExp(`\\S{1,${lineChars}}`, 'gu')) ?? []
   const lines: string[] = []
   let line = ''
   for (const word of words) {
-    if (line && Array.from(line).length + Array.from(word).length + 1 > NOTE_LINE_CHARS) {
+    if (line && Array.from(line).length + Array.from(word).length + 1 > lineChars) {
       lines.push(line)
       line = ''
     }
@@ -124,15 +123,22 @@ const railSvg = (fragment: RailFragment, width: 18 | 24, y: number): string => {
           : [cabinetDeviceRating(item)]
       const labelY = railY + (stackIcons ? 12 : ratingLines.length > 1 ? 10 : 14)
       const icons = symbols.map((symbol, symbolIndex) => `<svg data-symbol="${symbol}" x="${iconsX + (iconSize + 0.6) * symbolIndex}"
-        y="${railY + (stackIcons ? 3.5 : labelY - iconSize + 0.5)}" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24"
+        y="${stackIcons ? railY + 3.5 : labelY - iconSize + 0.5}" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24"
         fill="none" stroke="#201a17" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${cabinetCircuitSymbols[symbol].path}"/></svg>`).join('')
       const rating = ratingLines.map((line, lineIndex) => text(middle, labelY + (ratingLines.length === 1 ? 5 : 4) + lineIndex * 3.2,
         line, { size: ratingLines.length === 1 ? 2.8 : 2.5, anchor: 'middle' })).join('')
+      const description = circuitScheduleDescription(item)
+      const lineChars = Math.max(2, Math.floor((cellWidth - 1.6) / 1.4))
+      const descriptionLines = description ? noteLines(description, lineChars) : []
+      const preview = descriptionLines.slice(0, 2)
+      if (descriptionLines.length > preview.length) preview[preview.length - 1] = `${Array.from(preview.at(-1)!).slice(0, lineChars - 1).join('')}…`
+      const descriptionSvg = preview.map((line, lineIndex) => text(middle, railY + 25 + lineIndex * 2.8,
+        line, { size: 2.3, anchor: 'middle' })).join('')
       return `
         <rect x="${x + 0.3}" y="${railY + 1}" width="${cellWidth - 0.6}" height="${MODULE_HEIGHT - 2}" rx="0.7"
           fill="${differential ? '#f5e1d5' : '#f1ebe7'}" stroke="${differential ? '#9a4c26' : '#786961'}" stroke-width="0.35"/>
         ${icons}${text(labelX, labelY, labels[index], { size: 3.5, weight: 700, anchor: 'middle' })}
-        ${rating}`
+        ${rating}${descriptionSvg}`
     }).join('')}
   </g>`
 }

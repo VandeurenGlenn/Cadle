@@ -586,6 +586,21 @@ test('dossier cabinet sheets keep board widths, saved rail positions and full ci
   assert.deepEqual(buildCabinetLayoutPages(project, []), [])
 })
 
+test('shows circuit descriptions inside dossier devices and keeps the full text below the rail', () => {
+  const circuit = group('A1', 'A')
+  circuit.specification.notes = 'Verlichting keuken en eetkamer'
+  const items = circuitScheduleEditorItems(null, analysis([circuit, group('B1', 'B')]))
+  const svg = buildCabinetLayoutPages(null, items)[0].render()
+  const rail = svg.slice(svg.indexOf('>Rij 1</text>'), svg.indexOf('  </g><g>'))
+  assert.match(rail, />Verlichtin<\/text>/)
+  assert.match(rail, />g keuken…<\/text>/)
+  assert.match(rail, />Stopcontac<\/text>/)
+  const icon = /data-symbol="sockets"[^>]+y="([^"]+)"/.exec(rail)
+  assert.ok(icon)
+  assert.ok(Number(icon[1]) >= 37 && Number(icon[1]) < 71)
+  assert.match(svg, />Verlichting keuken en eetkamer<\/text>/)
+})
+
 test('puts selected PV and differential rails on physical row 3 in the planner and dossier', () => {
   const project = projectFixture()
   project.oneWireTopology = { version: 1, consumers: true, solar: true, solarBreakerRatedCurrentA: 25,

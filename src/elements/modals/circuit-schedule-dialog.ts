@@ -283,6 +283,7 @@ export class CircuitScheduleDialog extends LiteElement {
       .device-rating { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
       .device-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 0.6mm; max-width: 100%; }
       .device-symbol { width: 3mm; height: 3mm; }
+      .device-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; max-width: 100%; text-align: center; font-size: 8pt; line-height: 1.15; white-space: pre-line; }
       .cabinet-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1mm 5mm; margin: 2mm 0 0; padding: 0; list-style: none; font-size: 9pt; overflow-wrap: anywhere; }
       .cabinet-notes li { white-space: pre-line; }
       .cabinet-notes strong { margin-inline-end: 1mm; }
@@ -298,7 +299,6 @@ export class CircuitScheduleDialog extends LiteElement {
         id.textContent = label.closest('.cabinet-device')?.querySelector('strong')?.textContent ?? ''
         note.append(id, ` ${label.textContent ?? ''}`)
         notes.append(note)
-        label.remove()
       }
       if (notes.childElementCount) rail.append(notes)
     }

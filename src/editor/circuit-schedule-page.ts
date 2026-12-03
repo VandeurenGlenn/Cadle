@@ -194,7 +194,7 @@ export const circuitScheduleDescriptionLabel = (item: CircuitScheduleEditorItem)
 }
 
 export const circuitScheduleDescription = (item: CircuitScheduleEditorItem): string =>
-  item.note ?? (protectionDescriptionLabel(item.id) ? item.title : '')
+  item.note ?? (protectionDescriptionLabel(item.id) || (item.kind === 'circuit' && item.title !== item.id) ? item.title : '')
 
 export const circuitScheduleItemLabel = (id: string): string =>
   id.startsWith('DIFF:') ? 'DIFF'

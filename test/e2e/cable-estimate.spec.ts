@@ -80,13 +80,50 @@ const cabinetSlot = async (rail: Locator, column: number) => {
 
 const dragCabinetDevice = async (page: Page, device: Locator, rail: Locator, column: number) => {
   await device.scrollIntoViewIfNeeded()
-  const destination = await cabinetSlot(rail, column)
   const source = (await device.boundingBox())!
   await page.mouse.move(source.x + 3, source.y + source.height / 2)
   await page.mouse.down()
+  const destination = await cabinetSlot(rail, column)
   await page.mouse.move(destination.x, destination.y, { steps: 6 })
   await page.mouse.up()
 }
+
+test('shows two-pole devices taller than wide in the planner and print layout', async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 1100 })
+  const project = fixture()
+  await seed(page, project)
+  const shell = page.locator('app-shell')
+  await shell.evaluate((element) => (element as AppShell).openCircuitScheduleDialog())
+  const overview = page.locator('circuit-schedule-field')
+  await overview.getByRole('button', { name: 'Kastlayoutplanner' }).click()
+  const planner = page.getByRole('dialog', { name: 'Kastlayoutplanner', exact: true })
+  const module = planner.locator('.cabinet-device[data-item-id="A"]')
+  const assertProportions = async (device: Locator) => {
+    const size = await device.boundingBox()
+    expect(size).not.toBeNull()
+    expect(size!.height / size!.width).toBeGreaterThan(2)
+  }
+
+  await page.evaluate(() => {
+    const open = window.open.bind(window)
+    window.open = (...args) => {
+      const popup = open(...args)
+      if (popup) popup.print = () => { popup.document.documentElement.dataset.printRequested = 'true' }
+      return popup
+    }
+  })
+  for (const width of ['18', '24']) {
+    await planner.getByRole('combobox', { name: 'Modules per rij voor Hoofdkast' }).selectOption(width)
+    await assertProportions(module)
+    const [print] = await Promise.all([
+      page.context().waitForEvent('page'), planner.getByRole('button', { name: 'Kastlayout afdrukken' }).click()
+    ])
+    await expect(print.locator('html')).toHaveAttribute('data-print-requested', 'true')
+    await print.emulateMedia({ media: 'print' })
+    await assertProportions(print.locator('[data-item-id="A"]'))
+    await print.close()
+  }
+})
 
 test('shares circuit descriptions and symbols between the overview and cabinet layout', async ({ page }) => {
   await page.setViewportSize({ width: 1700, height: 1100 })
@@ -495,7 +532,7 @@ test('moves a selected PV breaker and differential together and saves their rail
   await expect(module).toContainText('REM')
   await expect(module.locator('.device-rating')).toHaveText('4P C63A')
   await expect(planner.locator('.cabinet-row[data-cabinet-row="3"] .cabinet-device[data-item-id^="PV:"]')).toContainText('Omvormer garage')
-  await planner.getByRole('button', { name: 'Rail toevoegen aan Hoofdkast' }).click()
+  await planner.getByRole('button', { name: 'Rij 4 toevoegen aan Hoofdkast' }).click()
   await expect(planner.locator('.cabinet-row[data-cabinet-row="4"]')).toBeVisible()
   await planner.getByRole('button', { name: 'Omschrijving remautomaat bewerken', exact: true }).click()
   await expect(description).toHaveValue(/^remautomaat$/i)

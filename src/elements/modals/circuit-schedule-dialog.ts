@@ -275,7 +275,7 @@ export class CircuitScheduleDialog extends LiteElement {
       .cabinet-board { margin: 0 0 7mm; }
       .cabinet-rail { break-inside: avoid; }
       .cabinet-row-heading { display: flex; justify-content: space-between; margin: 3mm 0 1mm; font-size: 9pt; }
-      .cabinet-row { display: grid; grid-template-columns: repeat(var(--modules), minmax(0, 1fr)); position: relative; min-height: 12mm; border: 1px solid #676767; }
+      .cabinet-row { display: grid; grid-template-columns: repeat(var(--modules), minmax(0, 1fr)); position: relative; aspect-ratio: var(--modules) / 5; border: 1px solid #676767; }
       .cabinet-slot { grid-row: 1; border-right: 1px solid #b8b8b8; }
       .cabinet-device { grid-row: 1; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; margin: 1mm 0.3mm; min-width: 0; overflow: hidden; border: 1px solid #333; border-radius: 1mm; background: white; font-size: 9pt; print-color-adjust: exact; }
       .cabinet-device[data-kind='differential'] { border: 2px solid #333; }
@@ -402,25 +402,29 @@ export class CircuitScheduleDialog extends LiteElement {
               const name = cabinetBoardName(this.boards, boardId)
               const width = this.#width(boardId)
               const rows = this.#boardRows(boardId)
+              const nextRow = (rows.at(-1)?.number ?? rows.length) + 1
               return html`
                 <section class="cabinet-board" data-board-id=${boardId}>
-                  <div class="cabinet-board-heading">
-                    <h4>${name}</h4>
-                    ${boardId !== 'unassigned' ? html`<button type="button" aria-label=${`Rail toevoegen aan ${name}`}
-                      @click=${() => this.dispatchEvent(new CustomEvent('schedule-rail-added', {
-                        bubbles: true, composed: true, detail: { boardId }
-                      }))}>Rail toevoegen</button>` : ''}
-                  </div>
+                  <h4>${name}</h4>
                   ${boardId !== 'unassigned' ? html`<label><span>Modules per rij</span>
                     <select aria-label=${`Modules per rij voor ${name}`}
                       @change=${(event: Event) => this.#setWidth((event.target as HTMLSelectElement).value, boardId)}>
                       <option value="18" .selected=${width === 18}>18 modules</option>
                       <option value="24" .selected=${width === 24}>24 modules</option>
                     </select></label>` : ''}
-                  <div class="cabinet-new-row" data-row=${rows.length} style=${`--modules:${width}`}>
-                    <span>Rij ${(rows.at(-1)?.number ?? rows.length) + 1} toevoegen</span>
-                    ${this.#dropIndicator(boardId, rows.length)}
-                  </div>
+                  ${boardId !== 'unassigned' ? html`
+                    <button type="button" class="cabinet-new-row" data-row=${rows.length}
+                      aria-label=${`Rij ${nextRow} toevoegen aan ${name}`} style=${`--modules:${width}`}
+                      @click=${() => this.dispatchEvent(new CustomEvent('schedule-rail-added', {
+                        bubbles: true, composed: true, detail: { boardId }
+                      }))}>
+                      <span>Rij ${nextRow} toevoegen</span>
+                      ${this.#dropIndicator(boardId, rows.length)}
+                    </button>` : html`
+                    <div class="cabinet-new-row" data-row=${rows.length} style=${`--modules:${width}`}>
+                      <span>Rij ${nextRow} toevoegen</span>
+                      ${this.#dropIndicator(boardId, rows.length)}
+                    </div>`}
                   ${rows.reverse().map((row, index) => this.#renderRow(boardId, width, row, rows.length - 1 - index))}
                 </section>`
             })}

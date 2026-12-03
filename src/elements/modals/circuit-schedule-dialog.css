@@ -11,12 +11,11 @@ header p, .settings p { margin-top: 4px; color: var(--md-sys-color-on-surface-va
 .settings .selection-mode[aria-pressed='true'] { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); border-color: var(--md-sys-color-primary); }
 .layout { min-height: 0; overflow: auto; padding: 12px 20px 20px; }
 .cabinet-preview { display: grid; gap: 16px; }
-.cabinet-board-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.cabinet-board h4 { margin: 0; }
+.cabinet-board h4 { margin: 0 0 8px; }
 .cabinet-row-heading { display: flex; justify-content: space-between; margin: 8px 0 4px; font-size: 11px; color: var(--md-sys-color-on-surface-variant); }
 .cabinet-row, .cabinet-new-row { display: grid; grid-template-columns: repeat(var(--modules), minmax(0, 1fr)); border: 1px solid var(--md-sys-color-outline-variant); }
-.cabinet-row { min-height: 60px; padding: 5px 0; background: repeating-linear-gradient(to right, transparent 0, transparent calc(100% / var(--modules) - 1px), var(--md-sys-color-outline-variant) calc(100% / var(--modules) - 1px), var(--md-sys-color-outline-variant) calc(100% / var(--modules))); }
-.cabinet-new-row { min-height: 26px; margin-top: 10px; border-style: dashed; cursor: crosshair; }
+.cabinet-row { aspect-ratio: var(--modules) / 5; min-height: 100px; padding: 5px 0; background: repeating-linear-gradient(to right, transparent 0, transparent calc(100% / var(--modules) - 1px), var(--md-sys-color-outline-variant) calc(100% / var(--modules) - 1px), var(--md-sys-color-outline-variant) calc(100% / var(--modules))); }
+.cabinet-new-row { width: 100%; min-height: 26px; margin-top: 10px; padding: 0; border-style: dashed; background: transparent; font-size: 11px; font-weight: 400; cursor: pointer; }
 .cabinet-new-row > span:first-child { grid-row: 1; grid-column: 1 / -1; align-self: center; text-align: center; font-size: 11px; color: var(--md-sys-color-on-surface-variant); }
 .cabinet-device { grid-row: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; min-width: 0; margin: 0 1px; border: 1px solid var(--md-sys-color-outline); border-radius: 3px; background: var(--md-sys-color-surface-container-highest); font-size: 11px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
 .cabinet-device[data-kind='differential'] { border-color: var(--md-sys-color-primary); background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }

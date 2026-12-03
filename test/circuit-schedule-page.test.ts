@@ -154,6 +154,9 @@ test('exports socket and lighting pictograms from circuit types and keeps the br
   assert.equal(svg.match(/data-symbol="lighting"/g)?.length, 2)
   assert.match(svg, />B16A<\/text>/)
   assert.match(svg, />2P C20A<\/text>/)
+  const twoPoleDevice = /<rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)" rx="0\.7"\s+fill="#f1ebe7"/.exec(svg)
+  assert.ok(twoPoleDevice)
+  assert.ok(Number(twoPoleDevice[2]) > Number(twoPoleDevice[1]))
   const customized = applyCircuitScheduleEdits(project, items, undefined, [
     { id: 'A', symbolChoice: 'ev-charger' }, { id: 'B', symbolChoice: 'heat-pump' }, { id: 'C', symbolChoice: 'none' }
   ])

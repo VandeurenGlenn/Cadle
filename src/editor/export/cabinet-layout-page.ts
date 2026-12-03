@@ -10,8 +10,8 @@ const LEFT = 8
 const RAIL_WIDTH = 194
 const BODY_TOP = 31
 const BODY_HEIGHT = 251
-const RAIL_HEIGHT = 26
-const MODULE_HEIGHT = 17
+const RAIL_HEIGHT = 43
+const MODULE_HEIGHT = 34
 const NOTE_GAP = 1.5
 const NOTE_LINE_HEIGHT = 3.8
 const NOTE_LINE_CHARS = 30
@@ -119,19 +119,19 @@ const railSvg = (fragment: RailFragment, width: 18 | 24, y: number): string => {
       const stackIcons = iconsWidth > 0 && iconsWidth + labelWidth > cellWidth - 1.6
       const iconsX = middle - (stackIcons ? (iconsWidth - 0.6) / 2 : (iconsWidth + labelWidth) / 2)
       const labelX = stackIcons ? middle : middle + iconsWidth / 2
-      const icons = symbols.map((symbol, symbolIndex) => `<svg data-symbol="${symbol}" x="${iconsX + (iconSize + 0.6) * symbolIndex}"
-        y="${railY + (stackIcons ? 1.7 : 3.2)}" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24"
-        fill="none" stroke="#201a17" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${cabinetCircuitSymbols[symbol].path}"/></svg>`).join('')
       const ratingLines = singleModule ? [item.poles, item.ratedCurrent, item.sensitivity].filter(Boolean)
         : item.sensitivity && cellWidth < 23 ? [`${item.poles} ${item.ratedCurrent}`, item.sensitivity]
           : [cabinetDeviceRating(item)]
-      const labelY = railY + (stackIcons ? 8 : ratingLines.length > 1 ? 6.2 : 7.3)
-      const rating = ratingLines.map((line, lineIndex) => text(middle, labelY + (ratingLines.length === 1 ? 4.3 : 3) + lineIndex * 2.6,
-        line, { size: ratingLines.length === 1 ? 2.5 : 2.2, anchor: 'middle' })).join('')
+      const labelY = railY + (stackIcons ? 12 : ratingLines.length > 1 ? 10 : 14)
+      const icons = symbols.map((symbol, symbolIndex) => `<svg data-symbol="${symbol}" x="${iconsX + (iconSize + 0.6) * symbolIndex}"
+        y="${railY + (stackIcons ? 3.5 : labelY - iconSize + 0.5)}" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24"
+        fill="none" stroke="#201a17" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${cabinetCircuitSymbols[symbol].path}"/></svg>`).join('')
+      const rating = ratingLines.map((line, lineIndex) => text(middle, labelY + (ratingLines.length === 1 ? 5 : 4) + lineIndex * 3.2,
+        line, { size: ratingLines.length === 1 ? 2.8 : 2.5, anchor: 'middle' })).join('')
       return `
         <rect x="${x + 0.3}" y="${railY + 1}" width="${cellWidth - 0.6}" height="${MODULE_HEIGHT - 2}" rx="0.7"
           fill="${differential ? '#f5e1d5' : '#f1ebe7'}" stroke="${differential ? '#9a4c26' : '#786961'}" stroke-width="0.35"/>
-        ${icons}${text(labelX, labelY, labels[index], { size: 3.1, weight: 700, anchor: 'middle' })}
+        ${icons}${text(labelX, labelY, labels[index], { size: 3.5, weight: 700, anchor: 'middle' })}
         ${rating}`
     }).join('')}
   </g>`

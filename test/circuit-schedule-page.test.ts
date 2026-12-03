@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyzeCircuitSchedule, buildCircuitSchedulePages, buildCircuitScheduleSvgs, cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleEditorItems, circuitScheduleRows, configuredCabinetItems, moveCabinetItem, packCircuitCabinetRows, refreshCircuitScheduleItems } from '../src/editor/circuit-schedule-page.ts'
+import { analyzeCircuitSchedule, buildCircuitSchedulePages, buildCircuitScheduleSvgs, cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleEditorItems, circuitScheduleRows, configuredCabinetItems, moveCabinetGroup, moveCabinetItem, packCircuitCabinetRows, refreshCircuitScheduleItems } from '../src/editor/circuit-schedule-page.ts'
 import { addScheduleDifferential, applyCircuitScheduleEdits, assignCircuitScheduleRail, assignScheduleDifferential, assignSchedulePvRail } from '../src/editor/circuit-schedule-editing.ts'
 import { electricalRailOptions } from '../src/editor/electrical-profile.ts'
 import { buildCabinetLayoutPages } from '../src/editor/export/cabinet-layout-page.ts'
@@ -597,29 +597,31 @@ test('puts selected PV and differential rails on physical row 3 in the planner a
   assert.equal(overfull.some(({ number }) => number === 4), false)
 })
 
-test('saves dropped PV and differentials with their new rail and positioned descriptions', () => {
+test('saves a group of differentials and PV on one new rail, preserving order and descriptions', () => {
   const project = projectFixture()
   project.oneWireTopology = { version: 1, consumers: true, solar: true, solarBreakerRatedCurrentA: 25,
     solarBreakerRailId: 'rail-1', residualBreaker: false, additionalDifferentials: [
-      { count: 1, purpose: 'consumers', sensitivityMa: 30, ratedCurrentA: 40, railId: 'rail-1' }
+      { count: 1, purpose: 'consumers', sensitivityMa: 30, ratedCurrentA: 40, railId: 'rail-1' },
+      { count: 1, purpose: 'ev', sensitivityMa: 30, ratedCurrentA: 40, railId: 'rail-2' }
     ] }
   project.electricalProfile!.boards![0].rails.push({ id: 'rail-3', name: 'Technische ruimte' })
   project.circuitScheduleLayout = { modulesPerRow: 24 }
   const input = analysis([group('A1', 'A')])
   const items = circuitScheduleEditorItems(project, input)
-  const diff = items.find(({ kind }) => kind === 'differential')!
+  const [diff, evDiff] = items.filter(({ kind }) => kind === 'differential')
   const pv = items.find(({ id }) => id.startsWith('PV:'))!
   const initial = packCircuitCabinetRows(configuredCabinetItems(items, project.circuitScheduleLayout), 24, project.electricalProfile!.boards)
-  const pvMoved = moveCabinetItem(initial, 24, pv.id, 2, 6)!
-  const preview = packCircuitCabinetRows(pvMoved, 24, project.electricalProfile!.boards)
-  const bothMoved = moveCabinetItem(preview, 24, diff.id, 2, 0)!
-  assert.equal(bothMoved.find(({ id }) => id === pv.id)?.railId, 'rail-3')
-  const draft = applyCircuitScheduleEdits(project, items, { ...project.circuitScheduleLayout, items: cabinetLayoutItems(bothMoved) },
+  const selectedIds = [evDiff.id, pv.id, diff.id]
+  const moved = moveCabinetGroup(initial, 24, selectedIds, 2, 4)!
+  const preview = packCircuitCabinetRows(moved, 24, project.electricalProfile!.boards)
+  assert.deepEqual(preview[2].cells.map(({ item, start }) => [item.id, start]), [[pv.id, 5], [diff.id, 7], [evDiff.id, 9]])
+  const draft = applyCircuitScheduleEdits(project, items, { ...project.circuitScheduleLayout, items: cabinetLayoutItems(moved) },
     [{ id: diff.id, note: 'Badkamer' }])
   const updatedPv = assignCircuitScheduleRail(draft, items, pv.id, 'main', 'rail-3', true)
-  const saved = assignCircuitScheduleRail(updatedPv.project, updatedPv.items, diff.id, 'main', 'rail-3', true)
+  const updatedDiff = assignCircuitScheduleRail(updatedPv.project, updatedPv.items, diff.id, 'main', 'rail-3', true)
+  const saved = assignCircuitScheduleRail(updatedDiff.project, updatedDiff.items, evDiff.id, 'main', 'rail-3', true)
   assert.equal(saved.project.oneWireTopology?.solarBreakerRailId, 'rail-3')
-  assert.equal(saved.project.oneWireTopology?.additionalDifferentials?.[0].railId, 'rail-3')
+  assert.deepEqual(saved.project.oneWireTopology?.additionalDifferentials?.map(({ railId }) => railId), ['rail-3', 'rail-3'])
   assert.equal(saved.items.find(({ id }) => id === diff.id)?.note, 'Badkamer')
   const reopened = buildCircuitSchedulePages(saved.project, input)
   const [page] = buildCabinetLayoutPages(saved.project, reopened.items)
@@ -631,6 +633,15 @@ test('saves dropped PV and differentials with their new rail and positioned desc
   const added = assignCircuitScheduleRail(saved.project, saved.items, pv.id, 'main', 'rail-4', true)
   assert.deepEqual(added.project.electricalProfile!.boards![0].rails.at(-1), { id: 'rail-4', name: 'Rail 4' })
   assert.equal(added.items.find(({ id }) => id === pv.id)?.railId, 'rail-4')
+})
+
+test('refuses the whole cabinet selection when the destination lacks module space', () => {
+  const layout = { modulesPerRow: 18 as const }
+  const items = circuitScheduleEditorItems(null, analysis([group('A1', 'A'), group('B1', 'B'), group('C1', 'C')]))
+    .map((item) => ({ ...item, modules: 8, railId: item.id === 'C' ? 'rail-2' : 'rail-1', implicitRail: false }))
+  const rows = packCircuitCabinetRows(configuredCabinetItems(items, layout), 18)
+  assert.equal(moveCabinetGroup(rows, 18, ['A', 'B'], 1, 0), undefined)
+  assert.deepEqual(rows.map(({ cells }) => cells.map(({ item }) => item.id)), [['A', 'B'], ['C']])
 })
 
 test('continues a cabinet rail on the next PDF sheet when its description exceeds one page', () => {

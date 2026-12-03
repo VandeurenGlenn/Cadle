@@ -8,6 +8,7 @@ h3, p { margin: 0; }
 header p, .settings p { margin-top: 4px; color: var(--md-sys-color-on-surface-variant); font-size: 13px; }
 .settings { display: flex; align-items: end; gap: 20px; padding: 14px 20px; background: var(--md-sys-color-surface-container-high); }
 .settings p { flex: 1; margin-bottom: 8px; }
+.settings .selection-mode[aria-pressed='true'] { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); border-color: var(--md-sys-color-primary); }
 .layout { min-height: 0; overflow: auto; padding: 12px 20px 20px; }
 .cabinet-preview { display: grid; gap: 16px; }
 .cabinet-board h4 { margin: 0 0 8px; }

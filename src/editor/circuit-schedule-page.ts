@@ -876,6 +876,46 @@ export const moveCabinetItem = (
   return moveCabinetSlots(rows, width, id, rowIndex, column)
 }
 
+export const moveCabinetGroup = (
+  rows: readonly CabinetRow[], width: 18 | 24, ids: readonly string[], rowIndex: number, column: number
+): CabinetItem[] | undefined => {
+  const selectedIds = new Set(ids)
+  const cells = rows.flatMap((row) => row.cells)
+  const group = cells.filter(({ item }) => selectedIds.has(item.id))
+  const first = group[0]
+  if (!first || group.length !== selectedIds.size || rowIndex < 0 || rowIndex > rows.length ||
+      first.item.boardId === 'unassigned' || group.some(({ item }) => item.boardId !== first.item.boardId || !canAssignCabinetRail(item))) return
+
+  const target = rows[rowIndex]
+  const number = target?.number ?? (target ? rowIndex + 1 : (rows.at(-1)?.number ?? rows.length) + 1)
+  const railId = target?.railId ?? `rail-${number}`
+  if (target?.overflow || rows.some((row) => row.railId === railId && row.overflow)) return
+
+  const destination = (target?.cells ?? []).filter(({ item }) => !selectedIds.has(item.id))
+  const linked = destination.filter(({ item }) => assignedCabinetRail(item) === railId)
+  const free = destination.filter(({ item }) => assignedCabinetRail(item) !== railId)
+  const freeSpan = free.reduce((total, { item, span }) => total + Math.max(0, Math.floor(item.gapBefore) || 0) + span, 0)
+  const groupSpan = group.reduce((total, { span }) => total + span, 0)
+  if (linked.reduce((total, { span }) => total + span, 0) + groupSpan + freeSpan > width) return
+
+  const used = linked.at(-1) ? linked.at(-1)!.start + linked.at(-1)!.span - 1 : 0
+  const placement = moveCabinetSlots([
+    { boardId: first.item.boardId, cells: linked, used },
+    { boardId: first.item.boardId, cells: [{ item: first.item, start: 1, span: groupSpan }], used: groupSpan }
+  ], width, first.item.id, 0, Math.min(column, width - freeSpan - groupSpan))
+  if (!placement || placement.some(({ cabinetRow }) => cabinetRow)) return
+  const spans = new Map(linked.map(({ item, span }) => [item.id, span]))
+  const end = placement.reduce((total, { id, gapBefore }) => total + gapBefore + (spans.get(id) ?? groupSpan), 0)
+  if (end + freeSpan > width) return
+
+  const moved = placement.flatMap((item) => item.id === first.item.id
+    ? group.map(({ item: device }, index) => ({ ...device, gapBefore: index ? 0 : item.gapBefore })) : [item])
+  const movedIds = new Set(moved.map(({ id }) => id))
+  let index = 0
+  return cells.map(({ item }) => movedIds.has(item.id)
+    ? { ...moved[index++], railId, implicitRail: false, cabinetRow: undefined } : item)
+}
+
 const moveCabinetSlots = (
   rows: readonly CabinetRow[], width: 18 | 24, id: string, rowIndex: number, column: number
 ): CabinetItem[] | undefined => {

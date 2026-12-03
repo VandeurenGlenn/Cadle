@@ -449,12 +449,13 @@ test('counts versioned differential copies once in the overview and planner and 
   await expect(planner.locator(`.cabinet-device[data-item-id="${assignedId}"]`)).toHaveAttribute('style', /grid-column:4 \/ span 4/)
 })
 
-test('edits the residual and PV breaker descriptions without changing the schematic', async ({ page }) => {
+test('moves a selected PV breaker and differential together and saves their rail without moving the schematic', async ({ page }) => {
   await page.setViewportSize({ width: 1700, height: 1100 })
   const project = fixture()
   project.name = 'Remautomaat in kastoverzicht'
   project.oneWireTopology = { version: 1, consumers: true, solar: true, residualBreaker: true,
-    residualBreakerRatedCurrentA: 63, residualBreakerPoles: 4 }
+    residualBreakerRatedCurrentA: 63, residualBreakerPoles: 4,
+    additionalDifferentials: [{ count: 1, purpose: 'consumers', sensitivityMa: 30, ratedCurrentA: 40 }] }
   let sequence = 0
   project.pages[schematic].schema = schema(buildOneWireTopology(project.oneWireTopology,
     { start: { x: 200, y: 1200 }, end: { x: 1800, y: 1200 } }, () => `rem-${++sequence}`))
@@ -505,15 +506,26 @@ test('edits the residual and PV breaker descriptions without changing the schema
   await dragCabinetDevice(page, module, firstRail, 3)
   await expect(module).toHaveAttribute('style', /grid-column:3 \/ span 4/)
   const railTwo = planner.locator('.cabinet-board[data-board-id="main"] .cabinet-row[data-cabinet-row="2"]')
-  await dragCabinetDevice(page, planner.locator('.cabinet-device[data-item-id^="PV:"]'), railTwo, 1)
+  const pvModule = planner.locator('.cabinet-device[data-item-id^="PV:"]')
+  const differential = planner.locator('.cabinet-device[data-item-id$=":additional-differential-consumers-1"]')
+  await planner.getByRole('button', { name: 'Meervoudig selecteren' }).click()
+  await pvModule.click()
+  await differential.click()
+  await expect(pvModule).toHaveAttribute('aria-pressed', 'true')
+  await expect(differential).toHaveAttribute('aria-pressed', 'true')
+  await dragCabinetDevice(page, differential, railTwo, 7)
   await expect(railTwo.locator('.cabinet-device[data-item-id^="PV:"]')).toBeVisible()
+  await expect(railTwo.locator('.cabinet-device[data-item-id$=":additional-differential-consumers-1"]')).toBeVisible()
   await planner.getByRole('button', { name: 'Indeling opslaan', exact: true }).click()
   await expect(planner).not.toBeVisible()
   await expect(overview.getByRole('combobox', { name: 'Rail voor PV-automaat' })).toHaveValue('rail-2')
+  await expect(overview.getByRole('combobox', { name: 'Rail voor differentieel', exact: true })).toHaveValue('rail-2')
   const expected = structuredClone(before)
   const storedSchema = expected[schematic].schema.objects[0] as { payload: { shapes: Shape[] } }
   const pvSymbol = storedSchema.payload.shapes.find((shape): shape is SymbolShape => shape.kind === 'symbol' && shape.sourceLink?.role === 'solar-breaker')!
   pvSymbol.electrical = { ...pvSymbol.electrical, role: 'protection', oneWireEligible: true, boardId: 'main', railId: 'rail-2' }
+  const diffSymbol = storedSchema.payload.shapes.find((shape): shape is SymbolShape => shape.kind === 'symbol' && shape.sourceLink?.role === 'additional-differential-consumers-1')!
+  diffSymbol.electrical = { ...diffSymbol.electrical, role: 'protection', oneWireEligible: true, boardId: 'main', railId: 'rail-2' }
   expect(await shell.evaluate((element) => (element as AppShell).project.pages)).toEqual(expected)
   await page.reload()
   await page.locator('custom-button[label="Open"]').click()
@@ -525,6 +537,7 @@ test('edits the residual and PV breaker descriptions without changing the schema
   await overview.getByRole('button', { name: 'Kastlayoutplanner', exact: true }).click()
   await expect(module).toHaveAttribute('style', /grid-column:3 \/ span 4/)
   await expect(railTwo.locator('.cabinet-device[data-item-id^="PV:"]')).toBeVisible()
+  await expect(railTwo.locator('.cabinet-device[data-item-id$=":additional-differential-consumers-1"]')).toBeVisible()
 })
 
 test('numbers physical cabinet rows from bottom to top for each board and preserves saved positions', async ({ page }) => {

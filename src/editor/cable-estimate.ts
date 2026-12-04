@@ -1,4 +1,5 @@
 import type { Project } from '../types.js'
+import { oneWireInstallationRootKey } from '../data/page-operations.js'
 import type { Point } from './model/types.js'
 import type { CircuitScheduleEditorItem } from './circuit-schedule-page.js'
 import { bindingParts, inferCircuitRole } from './circuit-analysis.js'
@@ -26,18 +27,24 @@ export type CircuitCableEstimate = {
   notes: string[]
 }
 
+const METRES_PER_FLOOR = 3
+
 const floorPlans = (project: Project) => Object.entries(project.pages)
   .filter(([, page]) => page.pageType === 'groundplan' && !page.heatingPlanOf && !page.heatingScheduleOf)
   .map(([key, page]) => ({ key, page, state: nativeStateForProjectPage(project, key) }))
 
-export const floorPlanBoardLocations = (project: Project): FloorPlanBoardLocation[] =>
-  floorPlans(project).flatMap(({ key, page, state }) => (state?.shapes ?? []).flatMap((shape, index) =>
+type FloorPlan = ReturnType<typeof floorPlans>[number]
+
+const boardLocations = (plans: readonly FloorPlan[]): FloorPlanBoardLocation[] =>
+  plans.flatMap(({ key, page, state }) => (state?.shapes ?? []).flatMap((shape, index) =>
     !shape.hidden && (shape.kind === 'symbol' || shape.kind === 'image') && isDistributionBoardDevice(shape.name, shape.path)
       ? [{
           key: `${key}/${shape.id}`, pageKey: key, shapeId: shape.id, position: shape.position,
           label: `${page.name} - ${shape.bindingId || shape.name} (${index + 1})`,
           boardId: shape.kind === 'symbol' ? shape.electrical?.boardId : undefined
         }] : []))
+
+export const floorPlanBoardLocations = (project: Project): FloorPlanBoardLocation[] => boardLocations(floorPlans(project))
 
 export const cableEstimateBoardLocation = (
   project: Project, boardId: string, locations = floorPlanBoardLocations(project)
@@ -51,7 +58,9 @@ export const cableEstimateBoardLocation = (
     ? locations[0] : undefined
 }
 
-// A rectilinear minimum spanning tree is a route estimate, not a wall-routing or installation model.
+const horizontalDistance = (a: Point, b: Point): number => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
+
+// A rectilinear minimum spanning tree estimates the shared network on a floor.
 const estimatedNetworkLength = (points: readonly Point[]): number => {
   const distances = points.map((_, index) => index ? Infinity : 0)
   const visited = new Set<number>()
@@ -65,11 +74,52 @@ const estimatedNetworkLength = (points: readonly Point[]): number => {
     length += distances[nearest]
     for (let index = 0; index < points.length; index++) {
       if (visited.has(index)) continue
-      distances[index] = Math.min(distances[index],
-        Math.abs(points[index].x - points[nearest].x) + Math.abs(points[index].y - points[nearest].y))
+      distances[index] = Math.min(distances[index], horizontalDistance(points[index], points[nearest]))
     }
   }
   return length
+}
+
+const floorLevel = (name: string): number | 'attic' | undefined => {
+  const title = name.trim().toLowerCase().replace(/−/g, '-')
+  const numberedFloor = /\b(?:verdiep(?:ing)?|etage|niveau|level|floor)\s*[:.]?\s*([+-]?\d+)\b/u.exec(title)
+    ?? /(?:^|\s|\()([+-]?\d+)\s*(?:ste|de|e|°|st|nd|rd|th)?\s*(?:verdiep(?:ing)?|etage|niveau|level|floor)\b/u.exec(title)
+    ?? /^([+-]\d+)$/u.exec(title)
+  if (numberedFloor) return Number(numberedFloor[1])
+  if (/\b(?:gelijkvloers|begane grond|benedenverdieping|beneden|ground floor)\b/u.test(title)) return 0
+  if (/\b(?:kelder|souterrain|basement)\b/u.test(title)) return -1
+  if (/\b(?:eerste verdieping|eerste verdiep|bovenverdieping|boven|first floor)\b/u.test(title) ||
+      /^(?:verdiep(?:ing)?|etage)$/u.test(title)) return 1
+  if (/\b(?:tweede verdieping|tweede verdiep|second floor)\b/u.test(title)) return 2
+  if (/\b(?:derde verdieping|derde verdiep|third floor)\b/u.test(title)) return 3
+  if (/\b(?:zolder|attic)\b/u.test(title)) return 'attic'
+}
+
+const pointInMetres = ({ x, y }: Point, scale: number): Point =>
+  ({ x: drawingLengthMetres(x, scale), y: drawingLengthMetres(y, scale) })
+
+const wallOrigin = (plan: FloorPlan): Point | undefined => {
+  const walls = (plan.state?.shapes ?? []).filter((shape) => shape.kind === 'wall' && !shape.hidden)
+  if (!walls.length) return undefined
+  return {
+    x: Math.min(...walls.map(({ start, end }) => Math.min(start.x, end.x))),
+    y: Math.min(...walls.map(({ start, end }) => Math.min(start.y, end.y)))
+  }
+}
+
+type MeasuredFloor = { level: number; points: Point[]; wallOrigin?: Point }
+
+const floorConnection = (from: MeasuredFloor, to: MeasuredFloor): number => {
+  // Use corresponding wall bounds as a reference when drawings were placed separately on their sheets.
+  const offset = from.wallOrigin && to.wallOrigin
+    ? { x: to.wallOrigin.x - from.wallOrigin.x, y: to.wallOrigin.y - from.wallOrigin.y }
+    : { x: 0, y: 0 }
+  let shortest = Infinity
+  for (const point of from.points) {
+    const projected = { x: point.x + offset.x, y: point.y + offset.y }
+    for (const target of to.points) shortest = Math.min(shortest, horizontalDistance(projected, target))
+  }
+  return shortest
 }
 
 export const estimateCircuitCables = (
@@ -77,31 +127,85 @@ export const estimateCircuitCables = (
   items: readonly CircuitScheduleEditorItem[]
 ): CircuitCableEstimate[] => {
   const plans = floorPlans(project)
-  const locations = floorPlanBoardLocations(project)
+  const locations = boardLocations(plans)
+  const levels = new Map(plans.map(({ key, page }) => [key, floorLevel(page.name)]))
+  const highestFloor = Math.max(0, ...[...levels.values()].filter((level): level is number => typeof level === 'number'))
+  for (const [key, level] of levels) {
+    if (level === 'attic') levels.set(key, highestFloor + 1)
+  }
+  const plansByKey = new Map(plans.map((plan) => [plan.key, plan]))
+  const origins = new Map(plans.map((plan) => [plan.key, wallOrigin(plan)]))
+  const installations = new Map(plans.map(({ key }) => [key, oneWireInstallationRootKey(project, key)]))
   return items.filter((item) => item.kind === 'circuit').map((item) => {
     const notes: string[] = []
-    const devices = plans.flatMap(({ key, state }) => (state?.shapes ?? []).flatMap((shape) => {
+    const devices = new Map(plans.map(({ key, state }) => [key, (state?.shapes ?? []).flatMap((shape) => {
       if (shape.hidden || bindingParts(shape.bindingId ?? '')?.family !== item.id ||
         (shape.kind === 'symbol' && shape.electrical?.oneWireEligible === false)) return []
       const role = inferCircuitRole(shape)
       if (role !== 'load' && role !== 'switch') return []
       const bounds = shapeBounds(shape)
-      return [{ pageKey: key, position: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } }]
-    }))
+      return [{ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }]
+    })]))
     const location = cableEstimateBoardLocation(project, item.boardId, locations)
-    const local = location ? devices.filter((device) => device.pageKey === location.pageKey) : []
-    const scale = plans.find((plan) => plan.key === location?.pageKey)?.state?.drawingScale
-    if (!devices.length) notes.push('Geen gelabelde verbruikers of schakelaars op het situatieplan.')
+    const boardPlan = location && plansByKey.get(location.pageKey)
+    const scale = boardPlan?.state?.drawingScale
+    const deviceCount = [...devices.values()].reduce((count, points) => count + points.length, 0)
+    if (!deviceCount) notes.push('Geen gelabelde verbruikers of schakelaars op het situatieplan.')
     if (!location) notes.push('Koppel een unieke kastpositie op het situatieplan.')
     if (location && !isDrawingScale(scale)) notes.push('Tekenschaal ontbreekt op het situatieplan van de kast.')
-    if (location && devices.length > local.length)
-      notes.push(`${devices.length - local.length} punten op andere pagina's niet geraamd; verbindingsroute tussen pagina's onbekend.`)
-    const metres = location && local.length && isDrawingScale(scale)
-      ? drawingLengthMetres(estimatedNetworkLength([location.position, ...local.map((device) => device.position)]), scale)
-      : null
+    const result = { id: item.id, boardId: item.boardId, cable: item.cable ?? 'Kabel niet opgegeven', notes }
+    if (!location || !boardPlan || !isDrawingScale(scale) || !deviceCount) return { ...result, metres: null, complete: false }
+
+    const local = devices.get(boardPlan.key) ?? []
+    const level = levels.get(boardPlan.key)
+    const genericGroundPlan = /^(?:situatieplan|grondplan|floor plan)$/iu.test(boardPlan.page.name.trim())
+      && ![...levels.values()].includes(0)
+    const boardLevel = typeof level === 'number' ? level : genericGroundPlan ? 0 : undefined
+    const boardOrigin = origins.get(boardPlan.key)
+    const root: MeasuredFloor = {
+      level: boardLevel ?? 0,
+      points: [location.position, ...local].map((point) => pointInMetres(point, scale)),
+      wallOrigin: boardOrigin && pointInMetres(boardOrigin, scale)
+    }
+    const candidates = new Map<number, FloorPlan[]>()
+    const boardInstallation = installations.get(boardPlan.key)
+    for (const plan of plans) {
+      const targetLevel = levels.get(plan.key)
+      const installation = installations.get(plan.key)
+      if (plan.key === boardPlan.key || !devices.get(plan.key)?.length || boardLevel === undefined ||
+          typeof targetLevel !== 'number' || targetLevel === boardLevel ||
+          (boardInstallation && installation && installation !== boardInstallation)) continue
+      candidates.set(targetLevel, [...(candidates.get(targetLevel) ?? []), plan])
+    }
+
+    const floors: MeasuredFloor[] = [root]
+    let measuredDevices = local.length
+    for (const [level, [plan, duplicate]] of candidates) {
+      const targetScale = plan.state?.drawingScale
+      if (duplicate || !isDrawingScale(targetScale)) continue
+      const targetPoints = devices.get(plan.key)!
+      const origin = origins.get(plan.key)
+      floors.push({
+        level, points: targetPoints.map((point) => pointInMetres(point, targetScale)),
+        wallOrigin: origin && pointInMetres(origin, targetScale)
+      })
+      measuredDevices += targetPoints.length
+    }
+    floors.sort((a, b) => a.level - b.level)
+    let horizontal = 0
+    for (const [index, floor] of floors.entries()) {
+      horizontal += estimatedNetworkLength(floor.points)
+      if (index > 0) horizontal += floorConnection(floors[index - 1], floor)
+    }
+    const floorChanges = floors.at(-1)!.level - floors[0].level
+    const vertical = floorChanges * METRES_PER_FLOOR
+    if (vertical) notes.push(`Incl. ca. ${formatCableMetres(vertical)} stijg-/daaltraject (${METRES_PER_FLOOR} m per verdieping).`)
+    const remaining = deviceCount - measuredDevices
+    if (remaining) {
+      notes.push(`Niet geraamd op andere bladen: ${remaining} ${remaining === 1 ? 'punt' : 'punten'}. Verdieping, koppeling of tekenschaal ontbreekt of is onduidelijk.`)
+    }
     return {
-      id: item.id, boardId: item.boardId, cable: item.cable ?? 'Kabel niet opgegeven',
-      metres, complete: metres !== null && notes.length === 0, notes
+      ...result, metres: measuredDevices ? horizontal + vertical : null, complete: remaining === 0
     }
   })
 }

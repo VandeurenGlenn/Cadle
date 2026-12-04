@@ -48,8 +48,8 @@ test('estimates a shared orthogonal network at the physical page scale, includin
 
 test('uses explicit board locations and recalculates on circuit reassignment without guessing between boards', () => {
   const drawing = project()
-  drawing.pages.garage = plan([{ ...board, id: 'garage-cabinet', position: { x: 800, y: 0 } },
-    device('garage-a', 880, 0)], 100)
+  drawing.pages.garage = { ...plan([{ ...board, id: 'garage-cabinet', position: { x: 800, y: 0 } },
+    device('garage-a', 880, 0)], 100), name: 'Garage' }
   drawing.electricalProfile = normalizeElectricalProfile(undefined)
   drawing.electricalProfile.boards!.push({ id: 'garage', name: 'Garage', rails: [] })
   assert.equal(floorPlanBoardLocations(drawing).length, 2)
@@ -59,12 +59,44 @@ test('uses explicit board locations and recalculates on circuit reassignment wit
   const main = estimateCircuitCables(drawing, items)[0]
   assert.equal(main.metres, 3)
   assert.equal(main.complete, false)
-  assert.match(main.notes.join(), /1 punten op andere pagina's/)
+  assert.match(main.notes.join(), /Niet geraamd op andere bladen: 1 punt/)
   const garage = estimateCircuitCables(drawing, [{ ...items[1], boardId: 'garage' }])[0]
   assert.equal(garage.metres, 1)
-  assert.match(garage.notes.join(), /3 punten op andere pagina's/)
+  assert.match(garage.notes.join(), /Niet geraamd op andere bladen: 3 punten/)
   drawing.electricalProfile.boards![0].floorPlanLocation.shapeId = 'deleted'
   assert.equal(estimateCircuitCables(drawing, items)[0].metres, null)
+})
+
+test('links the nearest circuit points between floors, with a shared vertical allowance and each floor scale', () => {
+  const drawing = project()
+  drawing.pages.upstairs = { ...plan([device('upstairs-a', 480, 160), device('upstairs-b', 640, 160)], 50), name: '1ste verdiep' }
+  const upstairs = estimateCircuitCables(drawing, items)[0]
+  assert.equal(upstairs.metres, 8)
+  assert.equal(upstairs.complete, true)
+  assert.match(upstairs.notes.join(), /3,0 m stijg-\/daaltraject/)
+
+  drawing.pages.attic = { ...plan([device('attic-a', 240, 80)], 100), name: 'Zolder' }
+  assert.equal(estimateCircuitCables(drawing, items)[0].metres, 11)
+  delete drawing.pages.upstairs
+  drawing.pages.attic.name = 'Tweede verdieping'
+  assert.equal(estimateCircuitCables(drawing, items)[0].metres, 10)
+  assert.match(estimateCircuitCables(drawing, items)[0].notes.join(), /6,0 m stijg-\/daaltraject/)
+})
+
+test('starts at the cabinet for a circuit entirely on another floor and aligns separate drawings by their walls', () => {
+  const wall = (x: number, y: number): Shape => ({ id: 'wall', kind: 'wall', start: { x, y }, end: { x: x + 80, y } })
+  const drawing = project()
+  drawing.pages.ground = { ...plan([{ ...board, position: { x: 400, y: 400 } }, wall(400, 400)], 100), name: 'Situatieplan' }
+  drawing.pages.cellar = { ...plan([wall(800, 800), device('cellar-a', 960, 800)], 50), name: 'Kelder' }
+  const estimate = estimateCircuitCables(drawing, items)[0]
+  assert.equal(estimate.metres, 4)
+  assert.equal(estimate.complete, true)
+
+  drawing.pages.unknown = { ...plan([device('unknown-scale', 0, 0)]), name: 'Verdieping 1' }
+  const partial = estimateCircuitCables(drawing, items)[0]
+  assert.equal(partial.metres, 4)
+  assert.equal(partial.complete, false)
+  assert.match(partial.notes.join(), /Niet geraamd op andere bladen: 1 punt/)
 })
 
 test('reports absent devices, missing scale and missing cabinet positions rather than inventing zero-length totals', () => {

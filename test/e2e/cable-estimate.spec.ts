@@ -265,6 +265,24 @@ test('shows cable totals per board and cable type, updates assignments and remem
   await expect(main.locator('.cable-total')).toContainText('Geschat totaal: 2,5 m')
 })
 
+test('includes upper-floor points in the per-circuit and per-board cable totals', async ({ page }) => {
+  const project = fixture()
+  project.pages[ground].name = 'Gelijkvloers'
+  project.pages[randomUUID()] = {
+    creationTime: 3, name: 'Verdieping 1', pageType: 'groundplan', order: 2,
+    schema: schema([device('a3', 480, 560, 'A3'), device('a4', 560, 560, 'A4')])
+  }
+  project.electricalProfile!.boards![0].floorPlanLocation = { pageKey: ground, shapeId: 'main-board' }
+  await seed(page, project)
+  await page.locator('app-shell').evaluate((element) => (element as AppShell).openCircuitScheduleDialog())
+  const overview = page.locator('circuit-schedule-field')
+  const cabinet = overview.locator('.board-section[data-board-id="main"]')
+  const estimate = cabinet.locator('[data-circuit-id="A"] .cable-estimate')
+  await expect(estimate.locator('strong')).toHaveText('ca. 7,0 m')
+  await expect(estimate).toContainText('3,0 m stijg-/daaltraject')
+  await expect(cabinet.locator('.cable-total')).toContainText('Geschat totaal: 7,0 m')
+})
+
 test('shows differential coverage per row and opens a persistent cabinet module planner', async ({ page }) => {
   await page.setViewportSize({ width: 1700, height: 1100 })
   const project = fixture()

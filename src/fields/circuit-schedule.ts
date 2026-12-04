@@ -157,9 +157,9 @@ export class CircuitScheduleField extends LiteElement {
         </div>
       </header>
       <main>
-        <p class="estimate-help">Kabelraming op basis van de tekenschaal en een kort haaks netwerk vanaf de kast
-          langs de gelabelde punten. Geen wandroute, stijg- en daallengtes, reserve of voedingskabels tussen kasten.
-          VOB toont trajectmeters, niet de som van de afzonderlijke aders. Controleer de schaal en route voor bestelling.</p>
+        <p class="estimate-help">De raming volgt een kort haaks traject via de kast en gelabelde punten van dezelfde kring.
+          Tussen herkenbare verdiepingen rekent ze met ongeveer 3 m stijgen of dalen per verdieping.
+          VOB staat in trajectmeters. Controleer de werkelijke route en nodige reserve voor bestelling.</p>
         ${boards.map((board) => {
           const boardRows = this.rows.filter((row) => row.boardId === board.id)
           const rails = electricalRailOptions(board, boardRows.map(({ railId }) => railId))

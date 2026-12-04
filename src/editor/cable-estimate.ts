@@ -1,6 +1,6 @@
 import type { Project } from '../types.js'
 import { oneWireInstallationRootKey } from '../data/page-operations.js'
-import type { Point } from './model/types.js'
+import type { LineShape, Point } from './model/types.js'
 import type { CircuitScheduleEditorItem } from './circuit-schedule-page.js'
 import { bindingParts, inferCircuitRole } from './circuit-analysis.js'
 import { normalizeElectricalProfile } from './electrical-profile.js'
@@ -99,7 +99,7 @@ const pointInMetres = ({ x, y }: Point, scale: number): Point =>
   ({ x: drawingLengthMetres(x, scale), y: drawingLengthMetres(y, scale) })
 
 const wallOrigin = (plan: FloorPlan): Point | undefined => {
-  const walls = (plan.state?.shapes ?? []).filter((shape) => shape.kind === 'wall' && !shape.hidden)
+  const walls = (plan.state?.shapes ?? []).filter((shape): shape is LineShape => shape.kind === 'wall' && !shape.hidden)
   if (!walls.length) return undefined
   return {
     x: Math.min(...walls.map(({ start, end }) => Math.min(start.x, end.x))),

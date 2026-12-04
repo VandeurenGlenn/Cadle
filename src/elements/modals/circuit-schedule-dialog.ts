@@ -268,40 +268,26 @@ export class CircuitScheduleDialog extends LiteElement {
     heading.textContent = document.title
     const style = document.createElement('style')
     style.textContent = `
-      @page { size: A4; margin: 14mm; }
-      body { color: #141414; background: white; font: 11pt system-ui, sans-serif; }
+      @page { size: A4 portrait; margin: 8mm 5mm; }
+      body { margin: 0; color: #141414; background: white; font: 11pt system-ui, sans-serif; }
       h1 { font-size: 19pt; }
       h4 { margin: 0; font-size: 13pt; break-after: avoid; }
       .cabinet-board { margin: 0 0 7mm; }
       .cabinet-rail { break-inside: avoid; }
       .cabinet-row-heading { display: flex; justify-content: space-between; margin: 3mm 0 1mm; font-size: 9pt; }
-      .cabinet-row { display: grid; grid-template-columns: repeat(var(--modules), minmax(0, 1fr)); position: relative; aspect-ratio: var(--modules) / 5; border: 1px solid #676767; }
-      .cabinet-slot { grid-row: 1; border-right: 1px solid #b8b8b8; }
-      .cabinet-device { grid-row: 1; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; margin: 1mm 0.3mm; min-width: 0; overflow: hidden; border: 1px solid #333; border-radius: 1mm; background: white; font-size: 9pt; print-color-adjust: exact; }
-      .cabinet-device[data-kind='differential'] { border: 2px solid #333; }
+      .cabinet-row { display: grid; grid-template-columns: repeat(var(--modules), minmax(0, 1fr)); grid-template-rows: auto auto auto 1fr; row-gap: 0.5mm; position: relative; min-height: 27mm; border: 1px solid #676767; }
+      .cabinet-slot { grid-row: 1 / -1; border-right: 1px solid #b8b8b8; }
+      .cabinet-device { grid-row: 1 / -1; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; align-items: start; justify-items: center; margin: 1mm 0.3mm; padding: 1mm 0.5mm; min-width: 0; overflow: hidden; border: 1px solid #333; border-radius: 1mm; background: white; font-size: 9pt; print-color-adjust: exact; }
+      .cabinet-device[data-kind='differential'] { box-shadow: inset 0 0 0 1px #333; }
       .cabinet-device small, .overflow-warning { font-size: 8pt; }
-      .device-rating { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
-      .device-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 0.6mm; max-width: 100%; }
+      .device-rating { grid-row: 3; max-width: 100%; text-align: center; overflow-wrap: anywhere; }
+      .device-label { grid-row: 2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .device-symbols { grid-row: 1; display: flex; flex-wrap: wrap; justify-content: center; min-height: 3mm; column-gap: 0.6mm; }
       .device-symbol { width: 3mm; height: 3mm; }
-      .device-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; max-width: 100%; text-align: center; font-size: 8pt; line-height: 1.15; white-space: pre-line; }
-      .cabinet-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1mm 5mm; margin: 2mm 0 0; padding: 0; list-style: none; font-size: 9pt; overflow-wrap: anywhere; }
-      .cabinet-notes li { white-space: pre-line; }
-      .cabinet-notes strong { margin-inline-end: 1mm; }
-      @media screen { body { max-width: 182mm; margin: 14mm auto; padding: 0 4mm; } }
+      .device-note { grid-row: 4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; max-width: 100%; margin-top: 2mm; text-align: center; font-size: 8pt; line-height: 1.15; white-space: pre-line; }
+      @media screen { body { box-sizing: border-box; max-width: 210mm; margin: 8mm auto; padding: 0 5mm; } }
     `
     preview.querySelectorAll('label, .cabinet-new-row, .drop-target, .edit-description').forEach((element) => element.remove())
-    for (const rail of preview.querySelectorAll('.cabinet-rail')) {
-      const notes = document.createElement('ul')
-      notes.className = 'cabinet-notes'
-      for (const label of rail.querySelectorAll('.device-note')) {
-        const note = document.createElement('li')
-        const id = document.createElement('strong')
-        id.textContent = label.closest('.cabinet-device')?.querySelector('strong')?.textContent ?? ''
-        note.append(id, ` ${label.textContent ?? ''}`)
-        notes.append(note)
-      }
-      if (notes.childElementCount) rail.append(notes)
-    }
     for (const device of preview.querySelectorAll<HTMLButtonElement>('.cabinet-device')) {
       const block = document.createElement('div')
       block.className = device.className
@@ -342,21 +328,21 @@ export class CircuitScheduleDialog extends LiteElement {
             const note = circuitScheduleDescription(item)
             const symbols = cabinetSymbols(item)
             const symbolLabels = symbols.map((symbol) => cabinetCircuitSymbols[symbol].label).filter((label) => label !== item.title)
-            const description = [item.note || item.title, ...symbolLabels, item.subtitle].join(' · ')
+            const description = [note || item.title, ...symbolLabels, item.subtitle].join(' · ')
             const gridColumn = `grid-column:${start} / span ${span}`
             return html`
-              <button type="button" class="cabinet-device" data-kind=${item.kind} data-item-id=${item.id} ?data-description-editor=${Boolean(label)}
+              <button type="button" class="cabinet-device" data-kind=${item.kind} data-item-id=${item.id}
                 style=${gridColumn}
                 title=${description} aria-label=${`${description} · ${cabinetRowTitle(row, index)}, module ${start}`}
                 aria-pressed=${String(this.selectedIds.includes(item.id))}
                 @pointerdown=${(event: PointerEvent) => this.#pointerDown(event, item, span)}
                 @click=${(event: MouseEvent) => { if (!event.detail) this.#pick(item, this.multiSelect || event.ctrlKey || event.metaKey) }}
                 @keydown=${(event: KeyboardEvent) => this.#moveByKey(event, item, index, start - 1)}>
-                <span class="device-heading">
-                  ${symbols.map((symbol) => html`<svg class="device-symbol" data-symbol=${symbol} aria-hidden="true" viewBox="0 0 24 24"
+                <span class="device-symbols" aria-hidden="true">
+                  ${symbols.map((symbol) => html`<svg class="device-symbol" data-symbol=${symbol} viewBox="0 0 24 24"
                     fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d=${cabinetCircuitSymbols[symbol].path}></path></svg>`)}
-                  <strong>${labels[cellIndex]}</strong>
                 </span>
+                <strong class="device-label">${labels[cellIndex]}</strong>
                 <small class="device-rating">${cabinetDeviceRating(item)}</small>
                 ${note ? html`<span class="device-note">${note}</span>` : ''}
               </button>

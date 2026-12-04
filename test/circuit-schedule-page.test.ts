@@ -126,13 +126,10 @@ test('exports editable differential descriptions alongside their circuit coverag
   assert.match(pages[0].render(), />Badkamer &amp; wasplaats<\/text>\s*<text[^>]+>Voedt: A<\/text>/)
   const [cabinet] = buildCabinetLayoutPages(renamed, reopened)
   const svg = cabinet.render()
-  assert.equal(svg.match(/>DIFF 1<\/text>/g)?.length, 2)
-  assert.equal(svg.match(/>DIFF 2<\/text>/g)?.length, 2)
-  assert.match(svg, />DIFF 1<\/text>\s*<text[^>]+>Algemene beveiliging<\/text>/)
-  assert.match(svg, />DIFF 2<\/text>\s*<text[^>]+>Badkamer &amp; wasplaats<\/text>/)
-  assert.equal(svg.match(/>2P 40A<\/text>/g)?.length, 2)
-  assert.match(svg, />300mA<\/text>/)
-  assert.match(svg, />30mA<\/text>/)
+  assert.equal(svg.match(/>DIFF 1<\/text>/g)?.length, 1)
+  assert.equal(svg.match(/>DIFF 2<\/text>/g)?.length, 1)
+  assert.match(svg, />DIFF 1<\/text>\s*<text[^>]+>2P 40A<\/text><text[^>]+>300mA<\/text>\s*<svg[^>]*>\s*<text[^>]+>Algemene<\/text>\s*<text[^>]+>beveiliging<\/text>/)
+  assert.match(svg, />DIFF 2<\/text>\s*<text[^>]+>2P 40A<\/text><text[^>]+>30mA<\/text>\s*<svg[^>]*>\s*<text[^>]+>Badkamer &amp;<\/text>\s*<text[^>]+>wasplaats<\/text>/)
 })
 
 test('exports socket and lighting pictograms from circuit types and keeps the breaker curve', () => {
@@ -154,9 +151,8 @@ test('exports socket and lighting pictograms from circuit types and keeps the br
   assert.equal(svg.match(/data-symbol="lighting"/g)?.length, 2)
   assert.match(svg, />B16A<\/text>/)
   assert.match(svg, />2P C20A<\/text>/)
-  const twoPoleDevice = /<rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)" rx="0\.7"\s+fill="#f1ebe7"/.exec(svg)
-  assert.ok(twoPoleDevice)
-  assert.ok(Number(twoPoleDevice[2]) > Number(twoPoleDevice[1]))
+  assert.match(svg, /viewBox="0 0 210 297" width="2480" height="3508"/)
+  assert.match(svg, /<rect x="5" y="37" width="200" height="32"/)
   const customized = applyCircuitScheduleEdits(project, items, undefined, [
     { id: 'A', symbolChoice: 'ev-charger' }, { id: 'B', symbolChoice: 'heat-pump' }, { id: 'C', symbolChoice: 'none' }
   ])
@@ -560,7 +556,7 @@ test('persists exact cabinet drops, leaving free slots and shifting occupied mod
     [[], [['B', 1], ['C', 5]], [['A', 5]]])
 })
 
-test('dossier cabinet sheets keep board widths, saved rail positions and full circuit descriptions', () => {
+test('dossier cabinet sheets keep board widths, saved rail positions and escaped device descriptions', () => {
   const project = projectFixture()
   project.electricalProfile!.boards = [
     { id: 'main', name: 'Hoofdkast', rails: [] }, { id: 'garage', name: 'Garage', rails: [] }
@@ -570,35 +566,49 @@ test('dossier cabinet sheets keep board widths, saved rail positions and full ci
     items: [{ id: 'B', gapBefore: 3 }, { id: 'A', cabinetRow: 2, gapBefore: 2 }]
   }
   const a = group('A1', 'A')
-  a.specification.notes = 'Verlichting keuken & berging\nSchakeling <via relais>'
+  a.specification.notes = 'Verlichting & berging\nVia <relais>'
   const { items, pages } = buildCircuitSchedulePages(project, analysis([a, group('B1', 'B'), group('C1', 'C', 'garage')]))
   assert.deepEqual(pages.map(({ name }) => name), ['Kringenoverzicht · Hoofdkast', 'Kringenoverzicht · Garage'])
   const cabinets = buildCabinetLayoutPages(project, items)
   assert.deepEqual(cabinets.map(({ name }) => name), ['Kastlayout · Hoofdkast', 'Kastlayout · Garage'])
   const [main, garage] = cabinets.map((page) => page.render())
   assert.ok(main.indexOf('>Rij 2</text>') < main.indexOf('>Rij 1</text>'))
-  assert.ok(main.includes(`<rect x="${8 + 3 * (194 / 18) + 0.3}"`))
-  assert.match(main, />Verlichting keuken &amp; berging<\/text>/)
-  assert.match(main, />Schakeling &lt;via relais&gt;<\/text>/)
+  assert.ok(main.includes(`<rect x="${5 + 3 * (200 / 18) + 0.3}"`))
+  assert.match(main, />Verlichting &amp;<\/text>\s*<text[^>]+>berging<\/text>/)
+  assert.match(main, />Via &lt;relais&gt;<\/text>/)
   assert.match(main, />18 modules per rij<\/text>/)
   assert.match(garage, />24 modules per rij<\/text>/)
-  assert.doesNotMatch(garage, /Schakeling/)
+  assert.doesNotMatch(garage, /Via &lt;relais&gt;/)
   assert.deepEqual(buildCabinetLayoutPages(project, []), [])
 })
 
-test('shows circuit descriptions inside dossier devices and keeps the full text below the rail', () => {
+test('aligns symbols, labels and descriptions across a rail with different content', () => {
   const circuit = group('A1', 'A')
   circuit.specification.notes = 'Verlichting keuken en eetkamer'
-  const items = circuitScheduleEditorItems(null, analysis([circuit, group('B1', 'B')]))
+  const heat = group('C1', 'Warmtepomp')
+  heat.specification.circuitType = 'other'
+  const narrow = group('D1', 'D')
+  narrow.specification = { ...narrow.specification, poles: 1, notes: 'Hal' }
+  const items = circuitScheduleEditorItems(null, analysis([circuit, group('B1', 'B'), heat, narrow]))
+    .map((item) => item.id === 'C' ? { ...item, symbolChoice: 'none' as const } : item)
   const svg = buildCabinetLayoutPages(null, items)[0].render()
-  const rail = svg.slice(svg.indexOf('>Rij 1</text>'), svg.indexOf('  </g><g>'))
-  assert.match(rail, />Verlichtin<\/text>/)
-  assert.match(rail, />g keuken…<\/text>/)
-  assert.match(rail, />Stopcontac<\/text>/)
-  const icon = /data-symbol="sockets"[^>]+y="([^"]+)"/.exec(rail)
-  assert.ok(icon)
-  assert.ok(Number(icon[1]) >= 37 && Number(icon[1]) < 71)
-  assert.match(svg, />Verlichting keuken en eetkamer<\/text>/)
+  const rail = svg.slice(svg.indexOf('>Rij 1</text>'), svg.lastIndexOf('</g>'))
+  assert.match(rail, />A<\/text>\s*<text[^>]+>2P C20A<\/text>\s*<svg[^>]*>\s*<text[^>]+>Verlichting<\/text>\s*<text[^>]+>keuken en<\/text>\s*<text[^>]+>eetkamer<\/text>/)
+  assert.match(rail, />Stopcontacten<\/text>/)
+  assert.match(rail, />Warmtepomp<\/text>/)
+  const icon = /data-symbol="sockets"[^>]+y="([^"]+)" width="([^"]+)"/.exec(rail)
+  const label = /<text x="[^"]+" y="([^"]+)"[^>]+>A<\/text>/.exec(rail)
+  assert.ok(icon && label)
+  assert.ok(Number(icon[1]) + Number(icon[2]) < Number(label[1]) - 3.5)
+  const iconTops = [...rail.matchAll(/data-symbol="[^"]+"[^>]+y="([^"]+)"/g)].map(([, y]) => y)
+  const labelBaselines = [...rail.matchAll(/<text x="[^"]+" y="([^"]+)"[^>]+>[A-D]<\/text>/g)].map(([, y]) => y)
+  const descriptionBaselines = [...rail.matchAll(/<text x="[^"]+" y="([^"]+)"[^>]+>(?:Verlichting|Stopcontacten|Warmtepomp|Hal)<\/text>/g)].map(([, y]) => y)
+  assert.equal(iconTops.length, 3)
+  assert.deepEqual([...new Set(iconTops)], [icon[1]])
+  assert.deepEqual(labelBaselines, Array(4).fill(label[1]))
+  assert.equal(descriptionBaselines.length, 4)
+  assert.equal(new Set(descriptionBaselines).size, 1)
+  assert.doesNotMatch(svg, />Verlichting keuken en eetkamer<\/text>/)
 })
 
 test('puts selected PV and differential rails on physical row 3 in the planner and dossier', () => {
@@ -677,16 +687,19 @@ test('refuses the whole cabinet selection when the destination lacks module spac
   assert.deepEqual(rows.map(({ cells }) => cells.map(({ item }) => item.id)), [['A', 'B'], ['C']])
 })
 
-test('continues a cabinet rail on the next PDF sheet when its description exceeds one page', () => {
+test('truncates the device description and paginates only by rail count', () => {
   const circuit = group('A1', 'A')
   circuit.specification.notes = Array.from({ length: 70 }, (_, index) => `Testregel ${index + 1}`).join('\n')
-  const pages = buildCabinetLayoutPages(null, circuitScheduleEditorItems(null, analysis([circuit])))
-  assert.equal(pages.length, 2)
-  const [first, second] = pages.map((page) => page.render())
+  const items = circuitScheduleEditorItems(null, analysis([circuit]))
+  const [first] = buildCabinetLayoutPages(null, items).map((page) => page.render())
   assert.match(first, />Rij 1<\/text>/)
-  assert.match(second, />Rij 1 · vervolg<\/text>/)
-  assert.match(second, />Testregel 70<\/text>/)
-  assert.equal((first + second).match(/>Testregel \d+<\/text>/g)?.length, 70)
+  assert.match(first, />Testregel 1<\/text>\s*<text[^>]+>Testregel 2<\/text>\s*<text[^>]+>Testregel 3…<\/text>/)
+  assert.equal(first.match(/>Testregel /g)?.length, 3)
+  const pages = buildCabinetLayoutPages(null, items.map((item) => ({ ...item, railId: 'rail-7', implicitRail: false })))
+  assert.equal(pages.length, 2)
+  assert.match(pages[0].render(), />Rail 7<\/text>/)
+  assert.match(pages[1].render(), />Rij 1<\/text>/)
+  assert.doesNotMatch(pages[1].render(), /Testregel/)
 })
 
 test('adds configured differentials to a cabinet and rejects a duplicate main protection', () => {

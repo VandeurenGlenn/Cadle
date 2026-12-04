@@ -88,7 +88,7 @@ const dragCabinetDevice = async (page: Page, device: Locator, rail: Locator, col
   await page.mouse.up()
 }
 
-test('shows two-pole devices taller than wide in the planner and print layout', async ({ page }) => {
+test('shows wider devices in the planner and uses the width of a portrait A4 sheet', async ({ page }) => {
   await page.setViewportSize({ width: 1700, height: 1100 })
   const project = fixture()
   await seed(page, project)
@@ -98,10 +98,11 @@ test('shows two-pole devices taller than wide in the planner and print layout', 
   await overview.getByRole('button', { name: 'Kastlayoutplanner' }).click()
   const planner = page.getByRole('dialog', { name: 'Kastlayoutplanner', exact: true })
   const module = planner.locator('.cabinet-device[data-item-id="A"]')
-  const assertProportions = async (device: Locator) => {
+  const assertWideDevice = async (device: Locator) => {
     const size = await device.boundingBox()
     expect(size).not.toBeNull()
-    expect(size!.height / size!.width).toBeGreaterThan(2)
+    expect(size!.width).toBeGreaterThan(95)
+    expect(size!.height / size!.width).toBeLessThan(2)
   }
 
   await page.evaluate(() => {
@@ -114,13 +115,15 @@ test('shows two-pole devices taller than wide in the planner and print layout', 
   })
   for (const width of ['18', '24']) {
     await planner.getByRole('combobox', { name: 'Modules per rij voor Hoofdkast' }).selectOption(width)
-    await assertProportions(module)
+    await assertWideDevice(module)
     const [print] = await Promise.all([
       page.context().waitForEvent('page'), planner.getByRole('button', { name: 'Kastlayout afdrukken' }).click()
     ])
     await expect(print.locator('html')).toHaveAttribute('data-print-requested', 'true')
-    await print.emulateMedia({ media: 'print' })
-    await assertProportions(print.locator('[data-item-id="A"]'))
+    await print.setViewportSize({ width: 1280, height: 900 })
+    await expect(print.locator('style')).toContainText('@page { size: A4 portrait; margin: 8mm 5mm; }')
+    const printedRail = (await print.locator('.cabinet-row').first().boundingBox())!
+    expect(printedRail.width).toBeCloseTo(200 * 96 / 25.4, 0)
     await print.close()
   }
 })
@@ -183,6 +186,8 @@ test('shares circuit descriptions and symbols between the overview and cabinet l
   expect(download.suggestedFilename()).toBe('dossier-met-kastlayout.pdf')
   const pdf = await readFile(await download.path())
   expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(7)
+  const pageBoxes = [...pdf.toString('latin1').matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
+  expect(pageBoxes.slice(1, 5).map(([, width, height]) => Number(width) < Number(height))).toEqual([true, true, true, true])
 
   await edit(overviewEdit, 'Stopcontacten keukeneiland', '')
   await expect(overviewEdit).not.toContainText('Stopcontacten keukeneiland')
@@ -309,6 +314,16 @@ test('shows differential coverage per row and opens a persistent cabinet module 
   await expect(secondRail.locator('.cabinet-device').first()).toHaveAttribute('data-item-id', rowDiffId)
   await dragCabinetDevice(page, planner.locator('[data-item-id="B"]'), secondRail, 9)
   await expect(planner.locator('.cabinet-device[data-item-id="B"]')).toHaveAttribute('style', /grid-column:9 \/ span 2/)
+  const assertAligned = async (container: Locator) => {
+    const circuit = container.locator('[data-item-id="B"]')
+    const differential = container.locator(`[data-item-id="${rowDiffId}"]`)
+    for (const selector of ['.device-label', '.device-rating', '.device-note']) {
+      const first = (await circuit.locator(selector).boundingBox())!
+      const second = (await differential.locator(selector).boundingBox())!
+      expect(first.y).toBeCloseTo(second.y)
+    }
+  }
+  await assertAligned(planner)
   await page.evaluate(() => {
     const open = window.open.bind(window)
     window.open = (...args) => {
@@ -328,11 +343,16 @@ test('shows differential coverage per row and opens a persistent cabinet module 
   await expect(print.locator(`[data-item-id="${rowDiffId}"] .device-rating`)).toHaveText('2P 40A 30mA')
   await expect(print.locator('[data-item-id="B"] [data-symbol="sockets"]')).toBeVisible()
   await expect(print.locator('[data-item-id="B"] .device-note')).toHaveText('Stopcontacten badkamer')
+  await expect(print.locator('[data-item-id="B"] .device-note')).toBeVisible()
+  const iconBox = (await print.locator('[data-item-id="B"] .device-symbol').boundingBox())!
+  const labelBox = (await print.locator('[data-item-id="B"] .device-label').boundingBox())!
+  expect(iconBox.y + iconBox.height).toBeLessThan(labelBox.y)
+  await assertAligned(print.locator('.cabinet-preview'))
   await expect(print.locator('[data-item-id="A"] .device-note')).toHaveText('Stopcontacten')
   await expect(print.locator(`[data-item-id="${rowDiffId}"] .device-note`)).toHaveText('Badkamerbeveiliging')
-  await expect(print.locator('.cabinet-notes li').filter({ hasText: 'Stopcontacten badkamer' })).toBeVisible()
-  await expect(print.locator('.cabinet-notes li').filter({ hasText: 'DIFF Badkamerbeveiliging' })).toBeVisible()
-  await expect(print.locator('.cabinet-notes li').filter({ hasText: 'DIFF Algemene beveiliging' })).toBeVisible()
+  await expect(print.locator('.cabinet-rail').getByText('Stopcontacten badkamer', { exact: true })).toHaveCount(1)
+  await expect(print.locator('.cabinet-rail').getByText('Badkamerbeveiliging', { exact: true })).toHaveCount(1)
+  await expect(print.locator('.cabinet-rail').getByText('Algemene beveiliging', { exact: true })).toHaveCount(1)
   await expect(print.getByRole('button')).toHaveCount(0)
   await expect(print.locator('.cabinet-new-row')).toHaveCount(0)
   await print.close()

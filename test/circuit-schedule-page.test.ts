@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyzeCircuitSchedule, buildCircuitSchedulePages, buildCircuitScheduleSvgs, cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleEditorItems, circuitScheduleRows, configuredCabinetItems, moveCabinetGroup, moveCabinetItem, packCircuitCabinetRows, refreshCircuitScheduleItems } from '../src/editor/circuit-schedule-page.ts'
+import { analyzeCircuitSchedule, buildCircuitSchedulePages, buildCircuitScheduleSvgs, cabinetLayoutItems, cabinetModulesPerRow, cabinetSymbols, circuitScheduleDescription, circuitScheduleEditorItems, circuitScheduleRows, configuredCabinetItems, moveCabinetGroup, moveCabinetItem, packCircuitCabinetRows, refreshCircuitScheduleItems } from '../src/editor/circuit-schedule-page.ts'
 import { addScheduleDifferential, applyCircuitScheduleEdits, assignCircuitScheduleRail, assignScheduleDifferential, assignSchedulePvRail } from '../src/editor/circuit-schedule-editing.ts'
+import { cabinetSymbolOptions } from '../src/editor/cabinet-circuit-symbols.ts'
 import { electricalRailOptions } from '../src/editor/electrical-profile.ts'
 import { buildCabinetLayoutPages } from '../src/editor/export/cabinet-layout-page.ts'
 import type { CircuitAnalysis, CircuitGroup } from '../src/editor/circuit-analysis.ts'
@@ -164,6 +165,55 @@ test('exports socket and lighting pictograms from circuit types and keeps the br
   assert.doesNotMatch(customizedSvg, /data-symbol="(?:sockets|lighting)"/)
   const automatic = applyCircuitScheduleEdits(afterPlacementSave, items, undefined, [{ id: 'A', symbolChoice: 'auto' }])
   assert.equal(automatic.circuitScheduleLayout?.circuitSymbols?.A, undefined)
+})
+
+test('offers appliance pictograms and exports automatic and saved choices', () => {
+  const project = projectFixture()
+  const oven = group('A1', 'Aansluitdoos')
+  oven.components[0].path = 'symbols/Consumption appliances/Electric oven.svg'
+  const microwave = group('B1', 'Stopcontact')
+  microwave.specification.notes = '  MICROGOLFOVEN  '
+  const input = analysis([oven, microwave, group('C1', 'Stopcontact')])
+  const { items } = buildCircuitSchedulePages(project, input)
+  assert.deepEqual(items.map(cabinetSymbols), [['oven'], ['microwave'], ['sockets']])
+
+  const appliances = ['oven', 'microwave', 'cooktop', 'dishwasher', 'refrigerator', 'freezer', 'washing-machine', 'dryer'] as const
+  for (const symbol of appliances) assert.ok(cabinetSymbolOptions.some(({ value }) => value === symbol))
+  const saved = applyCircuitScheduleEdits(project, items, undefined, [
+    { id: 'B', symbolChoice: 'none' }, { id: 'C', symbolChoice: 'dishwasher' }
+  ])
+  const reopened = buildCircuitSchedulePages(saved, input)
+  assert.deepEqual(reopened.items.map(cabinetSymbols), [['oven'], [], ['dishwasher']])
+  const svg = buildCabinetLayoutPages(saved, reopened.items)[0].render()
+  assert.match(svg, /data-symbol="oven"/)
+  assert.match(svg, /data-symbol="dishwasher"/)
+  assert.doesNotMatch(svg, /data-symbol="microwave"/)
+  assert.match(buildCabinetLayoutPages(project, items)[0].render(), /data-symbol="microwave"/)
+})
+
+test('recognizes appliances in circuit descriptions without assigning symbols by circuit letter', () => {
+  const project = projectFixture()
+  const circuits = [
+    { bindingId: 'I1', note: 'I – stopcontact oven keuken', symbols: ['oven'] },
+    { bindingId: 'K1', note: 'K: voedingspunt microgolf-oven', symbols: ['microwave'] },
+    { bindingId: 'L1', note: 'Koelkast / diepvries', symbols: ['refrigerator', 'freezer'] },
+    { bindingId: 'M1', note: 'Voeding warmtepomp buitenunit', symbols: ['heat-pump'] },
+    { bindingId: 'N1', note: 'Wallbox oprit', symbols: ['ev-charger'] },
+    { bindingId: 'P1', note: 'Stopcontacten boven (zonder oven)', symbols: ['sockets'] },
+  ]
+  const groups = circuits.map(({ bindingId, note }) => {
+    const circuit = group(bindingId, 'Stopcontact')
+    circuit.specification.notes = note
+    return circuit
+  })
+  const input = analysis(groups)
+  const { items } = buildCircuitSchedulePages(project, input)
+  assert.deepEqual(items.map(cabinetSymbols), circuits.map(({ symbols }) => symbols))
+  assert.deepEqual(cabinetSymbols({ ...items[0], note: 'Bureau' }), ['sockets'])
+  assert.deepEqual(cabinetSymbols({ ...items[1], note: 'Laadstation', symbolChoice: 'auto' }), ['ev-charger'])
+  const svg = buildCabinetLayoutPages(project, items)[0].render()
+  const symbols = [...svg.matchAll(/data-symbol="([^"]+)"/g)].map(([, symbol]) => symbol)
+  assert.deepEqual(symbols, circuits.flatMap(({ symbols }) => symbols))
 })
 
 test('combines socket and lighting pictograms across numbered circuits in one family', () => {

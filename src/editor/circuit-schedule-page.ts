@@ -9,7 +9,7 @@ import { connectedOneWireRails, isOneWireDistributionProtection } from './intera
 import { oneWireSymbolConnectionAnchors } from './layout/onewire-connections.js'
 import { orderedOneWireDifferentials } from './layout/onewire-topology.js'
 import { dossierText as text, type DossierCircuitPage } from './export/dossier-page-svg.js'
-import { isCabinetSymbolChoice } from './cabinet-circuit-symbols.js'
+import { cabinetApplianceSymbols, isCabinetSymbolChoice } from './cabinet-circuit-symbols.js'
 import { electricalRailOptions } from './electrical-profile.js'
 
 const railDestination = (shape: Shape | undefined): { boardId: string; railId: string } | undefined => {
@@ -179,8 +179,12 @@ export type CircuitScheduleRailEdit = { id: string; boardId: string; railId: str
 export const canAssignCabinetRail = (item: CircuitScheduleEditorItem): boolean =>
   item.kind === 'circuit' || item.kind === 'differential' || item.id.startsWith('PV:')
 
-export const cabinetSymbols = ({ symbolChoice, symbols }: CircuitScheduleEditorItem): readonly CabinetCircuitSymbol[] =>
-  symbolChoice === 'none' ? [] : symbolChoice && symbolChoice !== 'auto' ? [symbolChoice] : symbols ?? []
+export const cabinetSymbols = ({ kind, note, symbolChoice, symbols }: CircuitScheduleEditorItem): readonly CabinetCircuitSymbol[] => {
+  if (symbolChoice === 'none') return []
+  if (symbolChoice && symbolChoice !== 'auto') return [symbolChoice]
+  const appliances = kind === 'circuit' ? cabinetApplianceSymbols(note) : []
+  return appliances.length > 0 && appliances.length <= 2 ? appliances : symbols ?? []
+}
 
 export const cabinetDeviceRating = (item: CircuitScheduleEditorItem): string =>
   [item.poles, item.ratedCurrent, item.sensitivity].filter(Boolean).join(' ')
@@ -255,7 +259,14 @@ export const circuitScheduleRows = (analysis: CircuitAnalysis): ScheduleCircuit[
     const circuitTypes = groups.flatMap(({ components, specification: groupSpecification }) => groupSpecification.circuitType === 'mixed'
       ? components.filter(({ role }) => role === 'load').map(({ circuitType }) => circuitType)
       : [groupSpecification.circuitType])
-    const symbols = (['sockets', 'lighting'] as const).filter((type) => circuitTypes.includes(type))
+    const appliances = new Set(groups.flatMap(({ components }) => components.flatMap(({ role, name, path }) => {
+      if (role !== 'load') return []
+      const filename = path?.split('/').at(-1)?.replace(/\.svg$/i, '').replaceAll('%20', ' ')
+      const pathSymbols = cabinetApplianceSymbols(filename)
+      return pathSymbols.length ? pathSymbols : cabinetApplianceSymbols(name)
+    })))
+    const symbols = appliances.size > 0 && appliances.size <= 2 ? [...appliances]
+      : (['sockets', 'lighting'] as const).filter((type) => circuitTypes.includes(type))
     return {
       id,
       boardId: specification.boardId ?? 'main',

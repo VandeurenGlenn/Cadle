@@ -116,6 +116,7 @@ export type ProjectCircuitSpecification = {
 }
 
 export type CabinetCircuitSymbol = 'lighting' | 'sockets' | 'ev-charger' | 'heat-pump'
+  | 'oven' | 'microwave' | 'cooktop' | 'dishwasher' | 'refrigerator' | 'freezer' | 'washing-machine' | 'dryer'
 export type CabinetSymbolChoice = CabinetCircuitSymbol | 'auto' | 'none'
 
 export type CircuitScheduleLayout = {

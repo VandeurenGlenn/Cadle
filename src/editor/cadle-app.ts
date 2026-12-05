@@ -105,6 +105,7 @@ import {
   type CircuitScheduleEditorItem
 } from './circuit-schedule-page.js'
 import { buildCabinetLayoutPages } from './export/cabinet-layout-page.js'
+import { buildCableEstimatePages } from './export/cable-estimate-page.js'
 import {
   bindingLabelsTemplate,
   drivewayOutlinesMarkup,
@@ -122,7 +123,7 @@ import {
 } from './svg-templates.js'
 import { translateShape } from './interaction/shape-transforms.js'
 import { connectedOneWireBranchOwners, followConnectedConductors, isOneWireDistributionProtection, removeRedundantRailAttachments } from './interaction/connected-conductors.js'
-import { createOneWireSourceResolver, oneWireSourceSignature } from './layout/onewire-source-sync.js'
+import { createOneWireSourceResolver, oneWireBoardIdForShape, oneWireSourceSignature } from './layout/onewire-source-sync.js'
 import { findConnectionIssues, type ConnectionIssue } from './layout/connection-issues.js'
 import { paginateOneWireCircuits } from './layout/onewire-overflow.js'
 import {
@@ -208,7 +209,10 @@ import {
 } from '../catalog/custom-symbols.js'
 import { getCatalogSymbolStyleDefaults, setStoredCatalogSymbolStyleDefaults } from '../catalog/symbol-overrides.js'
 import {
+  boardCircuitKey,
   circuitBomRows,
+  circuitFamilyFromKey,
+  circuitGroupsByBoard,
   inferCircuitRole,
   type CircuitAnalysis,
   type CircuitComponent,
@@ -227,7 +231,7 @@ import { symbolContentBounds } from './layout/symbol-layout.js'
 import { migrateOneWireCircuitGeometry } from './layout/onewire-circuit-migration.js'
 import { updateSelectionProperties, type SelectionPropertyUpdate } from './interaction/selection-properties.js'
 import { planAutomaticBindings } from './auto-bindings.js'
-import { cableEstimateBoardLocation, floorPlanBoardLocations } from './cable-estimate.js'
+import { cableEstimateBoardLocation, estimateCircuitCables, floorPlanBoardLocations } from './cable-estimate.js'
 import { electricalSupplyLabel, normalizeElectricalProfile } from './electrical-profile.js'
 import { applyCircuitOperation, type CircuitOperationKind } from './circuit-operations.js'
 import {
@@ -789,7 +793,7 @@ export class CadleApp extends LiteElement {
         /automaat|breaker|protection devices/i.test(`${shape.name} ${shape.path}`) &&
         !/^board:main:topology:v\d+:/.test(shape.generationKey ?? '') && circuitKeyForShape(shape))) {
         this.#circuitUpdatePromise = this.#updateCircuitProperties(
-          [...new Set(selected.map((shape) => circuitKeyForShape(shape)!))], payload.electrical
+          [...new Set(selected.map((shape) => this.#circuitGroupForShape(shape)?.circuitKey ?? circuitKeyForShape(shape)!))], payload.electrical
         ).catch((error) => { console.error('Failed to update selected circuit properties', error) })
         return
       }
@@ -963,10 +967,10 @@ export class CadleApp extends LiteElement {
     ) {
       const { role, oneWireEligible, ratedCurrentA, ...circuitProperties } = payload.electrical
       if (Object.keys(circuitProperties).length > 0) {
-        const circuitTarget =
+        const circuitTarget = circuitGroup?.circuitKey ?? (
           selectedShape?.sourceLink?.kind === 'board'
             ? selectedShape.sourceLink.id
-            : (circuitGroup?.bindingId ?? standaloneCircuitKey)
+            : (circuitGroup?.bindingId ?? standaloneCircuitKey))
         if (!circuitTarget) return
         this.#circuitUpdatePromise = this.#updateCircuitProperties(circuitTarget, circuitProperties).catch((error) => {
           console.error('Failed to update circuit properties', error)
@@ -1022,7 +1026,8 @@ export class CadleApp extends LiteElement {
         if ('fireClass' in payload.connection) update.cableFireClass = connection.fireClass?.trim() || null
         if ('cableType' in payload.connection) update.cableType = connection.cableType
         if ('hasProtectiveConductor' in payload.connection) update.hasProtectiveConductor = connection.hasProtectiveConductor
-        const circuitKey = selectedShape.sourceLink.kind === 'board' ? selectedShape.sourceLink.id : circuitKeyForShape(selectedShape)
+        const circuitKey = circuitGroup?.circuitKey ??
+          (selectedShape.sourceLink.kind === 'board' ? selectedShape.sourceLink.id : circuitKeyForShape(selectedShape))
         if (circuitKey) {
           this.#circuitUpdatePromise = this.#updateCircuitProperties(circuitKey, update).catch((error) => console.error('Failed to update cable properties', error))
           return
@@ -1408,10 +1413,6 @@ export class CadleApp extends LiteElement {
     const analysis = this.#oneWireController.analyze(
       this.#groundplanShapePool(false), this.#project.electricalProfile, this.#project.circuitSpecifications
     )
-    const families = new Map(analysis.groups.map((group) => [
-      group.family, this.#groundplanComponentsForFamily(group.family, analysis)
-    ]))
-
     try {
       changed = migrateOneWireProjectPages(this.#project, this.#oneWireController.layoutVersion, (state, pageKey) => {
         if (!linkedGroundplanPageKeys(this.#project!, pageKey).length) return null
@@ -1427,11 +1428,6 @@ export class CadleApp extends LiteElement {
               buildingPage?.circuitSpecifications ?? this.#project.circuitSpecifications
             )
           : analysis
-        const pageFamilies = buildingPageKey
-          ? new Map(pageAnalysis.groups.map((group) => [
-              group.family, this.#groundplanComponentsForFamily(group.family, pageAnalysis)
-            ]))
-          : families
         let synced = placeOneWireCountLabels(placeOneWireFamilyLabels(removeRedundantRailAttachments(repairGeneratedOneWireContacts(migrateOneWireCircuitGeometry(this.#document.shapes, {
           nextShapeId,
           oneWireComponentSymbol: (kind) => this.#oneWireComponentSymbol(kind),
@@ -1439,7 +1435,7 @@ export class CadleApp extends LiteElement {
           symbolContentBounds,
           branchStroke: '#000000',
           minimumRowY: this.#safeAreaRect().y,
-          resolveSource: this.#oneWireSourceResolver(pageAnalysis, pageFamilies)
+          resolveSource: this.#oneWireSourceResolver(pageAnalysis)
         })))))
         const emptyFamilies = new Set(synced.flatMap((shape) =>
           shape.sourceLink?.role === 'breaker' && shape.generationKey ? [shape.sourceLink.id] : []))
@@ -1457,11 +1453,14 @@ export class CadleApp extends LiteElement {
             shape.sourceLink?.role === 'breaker' && previousById.get(shape.id) !== shape ? [shape.sourceLink.id] : [])])
           this.#document.shapes = synced
           for (const family of changedFamilies) {
+            const group = this.#oneWireGroupOnPage(family, pageAnalysis)
+            if (!group && circuitGroupsByBoard(pageAnalysis.groups.filter((entry) => entry.family === family)).length > 1) continue
+            const specifications = buildingPage?.circuitSpecifications ?? this.#project.circuitSpecifications
             this.#document.shapes = applyOneWireCircuitPresentation({
               shapes: this.#document.shapes,
               circuitKey: family,
-              stored: buildingPage?.circuitSpecifications?.[family] ?? this.#project.circuitSpecifications?.[family],
-              groupSpecification: pageAnalysis.groups.find((group) => group.family === family)?.specification,
+              stored: group?.circuitKey ? specifications?.[group.circuitKey] : specifications?.[family],
+              groupSpecification: group?.specification,
               profile: buildingPage?.electricalProfile ?? this.#project.electricalProfile
             }).shapes
           }
@@ -1488,12 +1487,25 @@ export class CadleApp extends LiteElement {
     this.#startInitialize()
   }
 
-  #oneWireSourceResolver(
-    analysis = this.analyzeBindings(),
-    families = new Map(analysis.families.map((family) => [
-      family, this.#groundplanComponentsForFamily(family, analysis)
+  #oneWireGroupOnPage(family: string, analysis: CircuitAnalysis): CircuitGroup | undefined {
+    const groups = circuitGroupsByBoard(analysis.groups.filter((group) => group.family === family))
+    if (groups.length <= 1) return groups[0]?.[0]
+    const shapes = this.#document.shapes
+    const boards = new Set(shapes.filter((shape) => shape.sourceLink?.role === 'breaker' && shape.sourceLink.id === family)
+      .map((shape) => oneWireBoardIdForShape(shape, shapes)).filter(Boolean))
+    return boards.size === 1 ? groups.find(([group]) => boards.has(group.specification.boardId ?? 'main'))?.[0] : undefined
+  }
+
+  #oneWireSourceResolver(analysis = this.analyzeBindings()) {
+    const familyGroups = circuitGroupsByBoard(analysis.groups)
+    const families = new Map(familyGroups.map((groups) => [
+      boardCircuitKey(groups[0].specification.boardId ?? 'main', groups[0].family),
+      this.#groundplanComponentsForFamily(groups[0].family, { groups })
     ]))
-  ) {
+    for (const family of analysis.families) {
+      const groups = familyGroups.filter(([group]) => group.family === family)
+      if (groups.length === 1) families.set(family, this.#groundplanComponentsForFamily(family, { groups: groups[0] }))
+    }
     const rootKey = oneWireInstallationRootKey(this.#project, this.#pageKey)
     const pages = Object.entries(this.#project.pages).flatMap(([key, page]) => {
       if (page.pageType !== 'onewire' || oneWireInstallationRootKey(this.#project, key) !== rootKey) return []
@@ -1562,7 +1574,7 @@ export class CadleApp extends LiteElement {
       const analysis = this.analyzeBindings()
       for (const family of families) {
         const stored = this.#activeCircuitSpecifications()?.[family]
-        const groupSpecification = analysis.groups.find((group) => group.family === family)?.specification
+        const groupSpecification = this.#oneWireGroupOnPage(family, analysis)?.specification
         if (!stored && !groupSpecification) continue
         this.#document.shapes = applyOneWireCircuitPresentation({
           shapes: this.#document.shapes,
@@ -1891,6 +1903,11 @@ export class CadleApp extends LiteElement {
       const sourceBindingId = shape.sourceLink?.id?.trim().toUpperCase()
       return shapeBindingId === normalizedBindingId || sourceBindingId === normalizedBindingId
     })
+    return match ? this.focusElectricalShape(match.id) : false
+  }
+
+  focusElectricalShape(shapeId: string): boolean {
+    const match = this.#document.shapes.find((shape) => shape.id === shapeId && !shape.hidden)
     if (!match) return false
     this.#document.selectedId = match.id
     this.#document.selectedIds = new Set([match.id])
@@ -4100,9 +4117,19 @@ export class CadleApp extends LiteElement {
     return this.#dossierCircuitPages().map(({ name, type }) => ({ name, type }))
   }
 
+  getDossierCircuitIssues() {
+    return this.#circuitScheduleAnalysis().issues
+  }
+
   #dossierCircuitPages() {
-    const { pages, items } = buildCircuitSchedulePages(this.#project, this.#circuitScheduleAnalysis())
-    return [...pages, ...buildCabinetLayoutPages(this.#project, items)]
+    const project = this.#project
+    const { pages, items } = buildCircuitSchedulePages(project, this.#circuitScheduleAnalysis())
+    const cabinetPages = buildCabinetLayoutPages(project, items)
+    if (!project) return [...pages, ...cabinetPages]
+    const key = this.#pageKey
+    const activeFloor = key && project.pages[key]?.pageType === 'groundplan' ? { key, state: this.#nativeDocumentState() } : undefined
+    const estimates = estimateCircuitCables(project, items, activeFloor)
+    return [...pages, ...cabinetPages, ...buildCableEstimatePages(project, estimates, items)]
   }
 
   #circuitScheduleAnalysis(): CircuitAnalysis {
@@ -4115,7 +4142,7 @@ export class CadleApp extends LiteElement {
         if (state) shapes.push(...sanitizeShapes(state.shapes, 'onewire'))
       }
     }
-    return analyzeCircuitSchedule(this.#groundplanShapePool(), shapes,
+    return analyzeCircuitSchedule(this.#groundplanShapePool(true, null), shapes,
       this.#project?.electricalProfile, this.#project?.circuitSpecifications)
   }
 
@@ -4157,15 +4184,16 @@ export class CadleApp extends LiteElement {
       const railEndX = railStartX + railWidth
       const usableWidth = Math.max(1, railEndX - railStartX)
       const usableHeight = Math.max(ONE_WIRE_FIRST_ROW_OFFSET_Y, safeArea.height)
+      const groupsByBoard = new Map(circuitGroupsByBoard(analysis.groups).map((groups) => [
+        boardCircuitKey(groups[0].specification.boardId ?? 'main', groups[0].family), groups
+      ]))
       const layoutPlan = this.#oneWireController.plan(
-        analysis.families.map((family) => {
-          const groups = analysis.groups.filter((group) => group.family === family)
-          const boardIds = new Set(groups.map((group) => group.specification.boardId).filter(Boolean))
+        [...groupsByBoard].map(([key, groups]) => {
           const railIds = new Set(groups.map((group) => group.specification.railId).filter(Boolean))
-          const boardId = boardIds.size === 1 ? [...boardIds][0] : undefined
+          const boardId = groups[0].specification.boardId
           const railId = railIds.size === 1 ? [...railIds][0] : undefined
           return {
-            family,
+            family: key,
             circuitCount: groups.length,
             ...(boardId ? { boardId } : {}),
             ...(railId ? { railId } : {})
@@ -4173,18 +4201,16 @@ export class CadleApp extends LiteElement {
         }),
         usableWidth,
         usableHeight,
-        (family, circuitStart, circuitCount) => {
-          const familyGroups = analysis.groups.filter((group) => group.family === family)
-            .sort((a, b) => a.bindingId.localeCompare(b.bindingId, undefined, { numeric: true }))
-            .slice(circuitStart, circuitStart + circuitCount)
-          const bindings = new Set(familyGroups.map((group) => group.bindingId))
+        (key, circuitStart, circuitCount) => {
+          const familyGroups = groupsByBoard.get(key)!.slice(circuitStart, circuitStart + circuitCount)
+          const family = familyGroups[0].family
           let sequence = 0
           const preview = buildKamrailCircuitBundle({
             rail: { id: 'measure-rail', kind: 'line', start: { x: -usableWidth, y: oneWireRailYForRows(1, safeArea) },
               end: { x: usableWidth, y: oneWireRailYForRows(1, safeArea) } },
             anchorX: 0,
             options: this.#oneWireFamilyOptions(family, familyGroups),
-            familyComponents: this.#groundplanComponentsForFamily(family, analysis).filter((component) => bindings.has(component.bindingId)),
+            familyComponents: this.#groundplanComponentsForFamily(family, { groups: familyGroups }),
             minimumRowY: safeArea.y,
             nextShapeId: () => `measure-${++sequence}`,
             oneWireComponentSymbol: (kind) => this.#oneWireComponentSymbol(kind),
@@ -4195,7 +4221,7 @@ export class CadleApp extends LiteElement {
           if (!preview) throw new Error(`Unable to measure one-wire family ${family}.`)
           const ink = preview.shapes.filter((shape) => !shape.hidden && shape.sourceLink?.role !== 'description')
             .map(oneWireLayoutBounds)
-          return { family, anchorX: 0, minX: Math.min(...ink.map((box) => box.x)),
+          return { family: key, anchorX: 0, minX: Math.min(...ink.map((box) => box.x)),
             maxX: Math.max(...ink.map((box) => box.x + box.width)), ink }
         }
       )
@@ -4306,15 +4332,13 @@ export class CadleApp extends LiteElement {
 
       let generatedFamilies = 0
       for (const placement of visiblePlacements) {
-        const family = placement.family
+        const familyGroups = groupsByBoard.get(placement.family)!
+          .slice(placement.circuitStart, placement.circuitStart + placement.circuitCount)
+        const family = familyGroups[0].family
         const rail = rails.get(placement.railIndex)
         if (!rail) throw new Error(`Missing one-wire rail ${placement.railIndex}.`)
         const x = rail.start.x + (placement.anchorOffset ?? placement.centerOffset - placement.requiredWidth / 2 + 30)
-        const familyGroups = analysis.groups
-          .filter((group) => group.family === family)
-          .sort((a, b) => a.bindingId.localeCompare(b.bindingId, undefined, { numeric: true }))
-          .slice(placement.circuitStart, placement.circuitStart + placement.circuitCount)
-        const generated = this.#addKamrailCircuitBundle(rail, x, this.#oneWireFamilyOptions(family, familyGroups))
+        const generated = this.#addKamrailCircuitBundle(rail, x, this.#oneWireFamilyOptions(family, familyGroups), { groups: familyGroups })
         if (!generated) throw new Error(`Unable to generate one-wire family ${family}.`)
         generatedFamilies += 1
       }
@@ -4354,7 +4378,7 @@ export class CadleApp extends LiteElement {
     }
   }
 
-  #groundplanComponentsForFamily(family: string, analysis = this.analyzeBindings()): Array<{
+  #groundplanComponentsForFamily(family: string, analysis: Pick<CircuitAnalysis, 'groups'> = this.analyzeBindings()): Array<{
     bindingId: string
     kind: 'switch' | 'load' | 'empty'
     sourceShapeId?: string
@@ -4447,12 +4471,13 @@ export class CadleApp extends LiteElement {
       hideFamilyLabel?: boolean
       allowEmptyFamily?: boolean
       bindingIds?: string[]
-    }
+    },
+    analysis?: Pick<CircuitAnalysis, 'groups'>
   ): boolean {
     const requestedX = Math.round(anchorX / GRID_SIZE) * GRID_SIZE
     const includedBindings = options.bindingIds?.length ? new Set(options.bindingIds) : null
     const familyComponents = options.autoIncludeFamily
-      ? this.#groundplanComponentsForFamily(options.family).filter(
+      ? this.#groundplanComponentsForFamily(options.family, analysis).filter(
           (component) => !includedBindings || includedBindings.has(component.bindingId)
         )
       : []
@@ -4909,26 +4934,23 @@ export class CadleApp extends LiteElement {
   #circuitGroupForShape(shape: Shape): CircuitGroup | null {
     if (!shape.generationKey && isOneWireDistributionProtection(shape)) return null
     const analysis = this.analyzeBindings()
-    if (shape.sourceLink?.kind === 'device') {
-      return (
-        analysis.groups.find((group) => group.components.some((item) => item.shapeId === shape.sourceLink?.id)) ?? null
-      )
+    const shapeId = shape.sourceLink?.kind === 'device' ? shape.sourceLink.id : shape.id
+    const exact = analysis.groups.find((group) => group.components.some((item) => item.shapeId === shapeId))
+    if (exact) return exact
+    const board = oneWireBoardIdForShape(shape, this.#document.shapes)
+    const binding = (shape.sourceLink?.kind === 'board' || shape.sourceLink?.kind === 'circuit'
+      ? shape.sourceLink.id : shape.bindingId)?.trim().toUpperCase()
+    if (!binding) return null
+    const matchesBinding = (group: CircuitGroup) => group.bindingId === binding || group.family === binding
+    let groups = analysis.groups.filter(matchesBinding)
+    if (this.#project?.pages[this.#pageKey]?.pageType === 'onewire' &&
+        (!groups.length || (board && !groups.some((group) => (group.specification.boardId ?? 'main') === board)))) {
+      groups = this.#circuitScheduleAnalysis().groups.filter(matchesBinding)
     }
-    if (shape.sourceLink?.kind === 'circuit') {
-      return analysis.groups.find((group) => group.bindingId === shape.sourceLink?.id) ?? null
+    if (circuitGroupsByBoard(groups).length > 1) {
+      return groups.find((group) => (group.specification.boardId ?? 'main') === board) ?? null
     }
-    const binding = shape.bindingId?.trim().toUpperCase()
-    if (binding) {
-      const exact = analysis.groups.find((group) => group.bindingId === binding)
-      if (exact) return exact
-      const familyMatches = analysis.groups.filter((group) => group.family === binding)
-      if (familyMatches.length === 1) return familyMatches[0]
-    }
-    if (shape.sourceLink?.kind === 'board') {
-      const familyMatches = analysis.groups.filter((group) => group.family === shape.sourceLink?.id)
-      if (familyMatches.length) return familyMatches[0]
-    }
-    return null
+    return groups[0] ?? null
   }
 
   async #updateCircuitProperties(
@@ -4959,7 +4981,7 @@ export class CadleApp extends LiteElement {
       const resolveSource = this.#oneWireSourceResolver()
       this.#document.shapes = this.#document.shapes.map((shape) => {
         if (shape.kind !== 'symbol' || shape.sourceLink?.role !== 'breaker' ||
-          !circuitKeys.includes(shape.sourceLink.id)) return shape
+          !circuitKeys.some((key) => circuitFamilyFromKey(key) === shape.sourceLink.id)) return shape
         const source = resolveSource(shape)
         return source ? { ...shape, oneWireSourceSignature: source.signature } : shape
       })
@@ -4976,16 +4998,33 @@ export class CadleApp extends LiteElement {
   }
 
   #updateOneWireCircuitPresentation(circuitKey: string, persist = true, recordHistory = true): boolean {
-    const groups = this.analyzeBindings().groups.filter((group) => group.family === circuitKey)
+    const family = circuitFamilyFromKey(circuitKey)
+    const analysis = this.analyzeBindings()
+    const group = family === circuitKey ? this.#oneWireGroupOnPage(family, analysis)
+      : analysis.groups.find((entry) => entry.circuitKey === circuitKey) ??
+        this.#circuitScheduleAnalysis().groups.find((entry) => entry.circuitKey === circuitKey)
+    if (family !== circuitKey && !group) return false
+    const shapes = this.#document.shapes
+    const board = group?.specification.boardId ?? 'main'
+    const scoped = family !== circuitKey && group
+    const inputs = scoped ? shapes.filter((shape) => oneWireBoardIdForShape(shape, shapes) === board) : shapes
+    if (scoped && !inputs.length) return false
     const result = applyOneWireCircuitPresentation({
-      shapes: this.#document.shapes,
-      circuitKey,
+      shapes: inputs,
+      circuitKey: family,
       stored: this.#activeCircuitSpecifications()?.[circuitKey],
-      groupSpecification: groups[0]?.specification,
+      groupSpecification: group?.specification,
       profile: this.#activeElectricalProfile()
     })
     if (!result.changed) return false
-    this.#document.shapes = result.shapes
+    if (scoped) {
+      const byId = new Map(result.shapes.map((shape) => [shape.id, shape]))
+      const updatedIds = new Set(inputs.map((shape) => shape.id))
+      this.#document.shapes = [
+        ...shapes.flatMap((shape) => updatedIds.has(shape.id) ? byId.get(shape.id) ?? [] : shape),
+        ...result.shapes.filter((shape) => !updatedIds.has(shape.id))
+      ]
+    } else this.#document.shapes = result.shapes
     if (!recordHistory) return true
     this.#document.shapes = presentConnectionLabels(this.#document.shapes)
     this.#pushHistory(persist)

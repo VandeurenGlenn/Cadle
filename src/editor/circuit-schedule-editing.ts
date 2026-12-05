@@ -4,6 +4,7 @@ import { circuitScheduleDescriptionLabel, refreshCircuitScheduleItems, type Circ
 import { updateCircuitSpecifications } from './layout/onewire-circuit-presentation.js'
 import { orderedOneWireDifferentials } from './layout/onewire-topology.js'
 import type { SymbolShape } from './model/types.js'
+import { circuitFamilyFromKey } from './circuit-analysis.js'
 
 export const assignCircuitScheduleRail = (
   project: Project, items: CircuitScheduleEditorItem[], id: string, boardId: string, railId?: string, addMissingRail = false
@@ -21,6 +22,11 @@ export const assignCircuitScheduleRail = (
 
   let next: Project = { ...project, electricalProfile: profile }
   if (item.kind === 'circuit') {
+    const family = circuitFamilyFromKey(item.id)
+    if (item.boardId !== boardId && items.some((other) =>
+      other.kind === 'circuit' && other.boardId === boardId && circuitFamilyFromKey(other.id) === family)) {
+      throw new Error(`Kring ${family} bestaat al in ${board.name}. Kies een andere kast of wijzig eerst het kringlabel.`)
+    }
     next.circuitSpecifications = { ...next.circuitSpecifications,
       [id]: { ...next.circuitSpecifications?.[id], boardId, railId: selected } }
     if (item.boardId !== boardId && next.circuitScheduleLayout?.items) {
@@ -92,7 +98,9 @@ export const applyCircuitScheduleEdits = (
     if (note === undefined) continue
     const value = note.trim()
     if (item.kind === 'circuit') {
-      circuitSpecifications = updateCircuitSpecifications(circuitSpecifications, id, { notes: value || null })?.circuitSpecifications ?? circuitSpecifications
+      circuitSpecifications = updateCircuitSpecifications(circuitSpecifications, id, {
+        notes: value || (id === circuitFamilyFromKey(id) ? null : '')
+      })?.circuitSpecifications ?? circuitSpecifications
     } else {
       if (value && value !== item.title) descriptions[id] = value
       else delete descriptions[id]

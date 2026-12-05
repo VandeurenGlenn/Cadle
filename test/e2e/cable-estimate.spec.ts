@@ -178,21 +178,105 @@ test('shares circuit descriptions and symbols between the overview and cabinet l
   const dossierPages = dossier.locator('.page-name')
   await expect(dossierPages).toHaveText([
     'Dossier cover', 'Kringenoverzicht · Hoofdkast', 'Kringenoverzicht · Garage',
-    'Kastlayout · Hoofdkast', 'Kastlayout · Garage', 'Situatieplan', 'Eendraads'
+    'Kastlayout · Hoofdkast', 'Kastlayout · Garage', 'Kabelraming · Hoofdkast', 'Kabelraming · Garage', 'Situatieplan', 'Eendraads'
   ])
   const [download] = await Promise.all([
     page.waitForEvent('download'), dossier.getByRole('button', { name: 'Export PDF' }).click()
   ])
   expect(download.suggestedFilename()).toBe('dossier-met-kastlayout.pdf')
   const pdf = await readFile(await download.path())
-  expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(7)
+  expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(9)
   const pageBoxes = [...pdf.toString('latin1').matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
-  expect(pageBoxes.slice(1, 5).map(([, width, height]) => Number(width) < Number(height))).toEqual([true, true, true, true])
+  expect(pageBoxes.slice(1, 7).map(([, width, height]) => Number(width) < Number(height))).toEqual(Array(6).fill(true))
 
   await edit(overviewEdit, 'Stopcontacten keukeneiland', '')
   await expect(overviewEdit).not.toContainText('Stopcontacten keukeneiland')
   const saved = await shell.evaluate((element) => (element as AppShell).project.circuitSpecifications?.A)
   expect(saved).toEqual({ cableType: 'VOB', cableSectionMm2: 2.5, cableConductors: 3, boardId: 'main' })
+})
+
+test('downloads the complete dossier with independent same-letter circuits @dossier-pdf', async ({ page }, testInfo) => {
+  const project = fixture()
+  project.name = 'Dossier met twee kasten'
+  project.pages[ground].name = 'Gelijkvloers'
+  project.pages[ground].schema = schema([
+    device('main-board', 400, 400, undefined, 'Distribution board'),
+    device('garage-board', 1200, 400, undefined, 'Distribution board'),
+    device('living', 480, 400, 'A1'), device('garage', 1360, 400, 'A2'),
+    device('unlabelled', 500, 500)
+  ])
+  project.pages[randomUUID()] = {
+    creationTime: 3, name: 'Verdieping 1', pageType: 'groundplan', order: 2,
+    schema: schema([device('living-upstairs', 560, 400, 'A3')])
+  }
+  project.pages[schematic].schema = schema([
+    { id: 'notice', kind: 'text', position: { x: 400, y: 120 }, text: 'Schema verdeelborden' },
+    { id: 'garagerail', kind: 'line', start: { x: 400, y: 520 }, end: { x: 600, y: 520 },
+      sourceLink: { kind: 'board', id: 'garage', role: 'rail:garage:rail-1' } },
+    { ...device('garage-breaker', 460, 450, 'A'), name: 'Automaat', path: 'symbols/Protection devices/Automaat.svg',
+      oneWireRailId: 'garagerail', electrical: { role: 'protection', oneWireEligible: true, breakerCurrentA: 16, poles: 2 } }
+  ])
+  project.circuitSpecifications = {
+    A: { boardId: 'main', notes: 'Living en boven', cableType: 'VOB', cableSectionMm2: 2.5, cableConductors: 3, breakerCurrentA: 20 },
+    A2: { boardId: 'garage', notes: 'Stopcontact werkbank', cableType: 'XVB', cableSectionMm2: 6, cableConductors: 5, breakerCurrentA: 16 }
+  }
+  project.electricalProfile!.boards![0].floorPlanLocation = { pageKey: ground, shapeId: 'main-board' }
+  project.electricalProfile!.boards![1].floorPlanLocation = { pageKey: ground, shapeId: 'garage-board' }
+  await seed(page, project)
+  const shell = page.locator('app-shell')
+  await shell.evaluate((element) => (element as AppShell).openCircuitScheduleDialog())
+  const overview = page.locator('circuit-schedule-field')
+  const main = overview.locator('[data-board-id="main"] [data-circuit-id="A"]')
+  const garage = overview.locator('[data-board-id="garage"] [data-circuit-id="A"]')
+  await expect(main).toContainText('Living en boven')
+  await expect(main).toContainText('ca. 5,0 m')
+  await expect(garage).toContainText('Stopcontact werkbank')
+  await expect(garage).toContainText('ca. 2,0 m')
+
+  await page.evaluate(() => {
+    const sources: string[] = []
+    Object.assign(window, { dossierSvgSources: sources })
+    const property = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!
+    const setSrc = property.set!
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      ...property,
+      set(value: string) {
+        const prefix = 'data:image/svg+xml;charset=utf-8,'
+        if (value.startsWith(prefix)) sources.push(decodeURIComponent(value.slice(prefix.length)))
+        setSrc.call(this, value)
+      }
+    })
+  })
+  await shell.evaluate((element) => { void (element as AppShell).exportProjectPdf('dossier-twee-kasten.pdf') })
+  const dossier = page.getByRole('dialog', { name: 'Review dossier' })
+  await expect(dossier.getByText('Stopcontact zonder kringlabel.')).toBeVisible()
+  const names = [
+    'Dossier cover', 'Kringenoverzicht · Hoofdkast', 'Kringenoverzicht · Garage',
+    'Kastlayout · Hoofdkast', 'Kastlayout · Garage', 'Kabelraming · Hoofdkast',
+    'Kabelraming · Garage', 'Gelijkvloers', 'Eendraads', 'Verdieping 1'
+  ]
+  await expect(dossier.locator('.page-name')).toHaveText(names)
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), dossier.getByRole('button', { name: 'Export PDF' }).click()
+  ])
+  const path = testInfo.outputPath('dossier-twee-kasten.pdf')
+  await download.saveAs(path)
+  await testInfo.attach('Dossier PDF', { path, contentType: 'application/pdf' })
+  const pdf = (await readFile(path)).toString('latin1')
+  expect(pdf).toMatch(/^%PDF-/)
+  expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(names.length)
+  const pageBoxes = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
+  expect(pageBoxes.map(([, width, height]) => Number(width) < Number(height)))
+    .toEqual([false, true, true, true, true, true, true, false, false, false])
+  const sources = await page.evaluate(() => (window as Window & { dossierSvgSources: string[] }).dossierSvgSources)
+  const estimates = sources.filter((svg) => svg.includes('Raming per kring'))
+  expect(estimates).toHaveLength(2)
+  expect(estimates[0]).toContain('Living en boven')
+  expect(estimates[0]).toContain('>3,0 m</text>')
+  expect(estimates[0]).toContain('>5,0 m</text>')
+  expect(estimates[1]).toContain('Stopcontact werkbank')
+  expect(estimates[1]).toContain('>2,0 m</text>')
+  expect(sources.some((svg) => svg.includes('Schema verdeelborden'))).toBe(true)
 })
 
 test('shows schematic breaker and cable values for a circuit also present on the floor plan', async ({ page }) => {

@@ -1,4 +1,5 @@
 import type { Shape } from '../../editor/model/types.js'
+import { oneWireBoardIdForShape } from './onewire-source-sync.js'
 
 const preserveGeneratedIdentity = (fresh: Shape, previous: Shape): Shape => {
   if (fresh.kind !== previous.kind) return fresh
@@ -50,14 +51,22 @@ export const reconcileGeneratedOneWire = (
   previous: readonly Shape[],
   fresh: readonly Shape[]
 ): OneWireRegenerationResult => {
-  const previousByKey = new Map(
-    previous.filter((shape) => shape.generationKey).map((shape) => [shape.generationKey as string, shape])
-  )
+  const previousByKey = new Map<string, Shape[]>()
+  for (const shape of previous) {
+    if (!shape.generationKey) continue
+    const matches = previousByKey.get(shape.generationKey)
+    if (matches) matches.push(shape)
+    else previousByKey.set(shape.generationKey, [shape])
+  }
   let preserved = 0
   const reconciledIds = new Map<string, string>()
   const reconciledShapes = fresh.map((shape) => {
     if (!shape.generationKey) return shape
-    const matching = previousByKey.get(shape.generationKey)
+    const candidates = previousByKey.get(shape.generationKey) ?? []
+    if (!candidates.length) return shape
+    const board = oneWireBoardIdForShape(shape, fresh)
+    const matching = [...candidates].reverse().find((old) => oneWireBoardIdForShape(old, previous) === board) ??
+      (candidates.length === 1 && (!board || !oneWireBoardIdForShape(candidates[0], previous)) ? candidates[0] : undefined)
     if (!matching) return shape
     preserved += 1
     const reconciled = preserveGeneratedIdentity(shape, matching)

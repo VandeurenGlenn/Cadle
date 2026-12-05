@@ -1,6 +1,7 @@
 import { cableLabelText } from './model/cable-designation.js'
 import type { CabinetCircuitSymbol, CabinetSymbolChoice, CircuitScheduleLayout, ElectricalBoard, ElectricalProjectProfile, Project, ProjectCircuitSpecification, UUID } from '../types.js'
-import { analyzeCircuits, bindingParts, inferCircuitRole, type CircuitAnalysis, type CircuitGroup } from './circuit-analysis.js'
+import { analyzeCircuits, bindingParts, boardCircuitKey, circuitBindingSpecification, circuitFamilyFromKey, circuitKeyForBoardGroups,
+  circuitGroupsByBoard, inferCircuitRole, type CircuitAnalysis, type CircuitGroup } from './circuit-analysis.js'
 import type { Shape } from './model/types.js'
 import { sanitizeConnection } from './model/electrical-connection.js'
 import { nativeStateForProjectPage } from './model/document-state.js'
@@ -14,6 +15,7 @@ import { electricalRailOptions } from './electrical-profile.js'
 
 const railDestination = (shape: Shape | undefined): { boardId: string; railId: string } | undefined => {
   const link = shape?.sourceLink
+  if (link?.kind === 'board' && link.role.startsWith('board:')) return { boardId: link.id, railId: '' }
   if (link?.kind !== 'board' || !link.role.startsWith('rail:')) {
     const stored = /^board:(.+):rail:(rail-\d+)$/.exec(shape?.generationKey ?? '')
     return stored ? { boardId: stored[1], railId: stored[2] } : undefined
@@ -31,7 +33,12 @@ export const analyzeCircuitSchedule = (
   circuitSpecifications: Record<string, ProjectCircuitSpecification> = {}
 ): CircuitAnalysis => {
   const floorPlan = analyzeCircuits(floorPlanShapes, profile, circuitSpecifications)
-  const knownFamilies = new Set(floorPlan.families)
+  const knownBoards = new Map<string, Set<string>>()
+  for (const group of floorPlan.groups) {
+    const boards = knownBoards.get(group.family) ?? new Set<string>()
+    boards.add(group.specification.boardId ?? 'main')
+    knownBoards.set(group.family, boards)
+  }
   const inferred: Record<string, ProjectCircuitSpecification> = {}
   const additional: Shape[] = []
   const seen = new Set<string>()
@@ -43,11 +50,24 @@ export const analyzeCircuitSchedule = (
     if (!bindingId) continue
     const binding = bindingParts(bindingId)
     if (!binding) continue
-    const key = `${binding.bindingId}:${shape.generationKey ??
+    const destination = railDestination(physicalRails.get(shape.oneWireRailId ?? ''))
+    const symbolBoard = shape.kind === 'symbol' && !isOneWireDistributionProtection(shape) ? shape.electrical?.boardId : undefined
+    const known = knownBoards.get(binding.family)
+    const resolved = circuitBindingSpecification(binding, circuitSpecifications, symbolBoard ?? destination?.boardId)
+    if (!symbolBoard && !destination?.boardId && known && known.size > 1 && !circuitSpecifications[binding.bindingId]?.boardId) continue
+    const knownBoard = !symbolBoard && !destination?.boardId && known?.size === 1 ? [...known][0] : undefined
+    const boardId = knownBoard ?? resolved.boardId
+    const scoped = Boolean(((symbolBoard || destination?.boardId) && !known?.has(boardId)) || (known && known.size > 1) ||
+      floorPlan.groups.some((group) => group.family === binding.family && group.circuitKey))
+    const circuitKey = scoped
+      ? floorPlan.groups.find((group) => group.family === binding.family &&
+          (group.specification.boardId ?? 'main') === boardId)?.circuitKey ?? boardCircuitKey(boardId, binding.family)
+      : binding.family
+    const key = `${circuitKey}:${binding.bindingId}:${shape.generationKey ??
       (shape.sourceLink?.kind === 'device' ? shape.sourceLink.id : shape.id)}`
     if (seen.has(key)) continue
     seen.add(key)
-    const previous = inferred[binding.family] ?? {}
+    const previous = inferred[circuitKey] ?? {}
     if (shape.kind === 'text' && shape.sourceLink?.role === 'cable-section') {
       // Older empty circuits have a cable caption but no cable conductor object.
       const match = /^(\d+)([GX])(\d+(?:[.,]\d+)?)\s*mm(?:²|2)(?:\s+(VOB|XVB|XGB|EXVB|other)(?:[\s-]+(.+))?)?$/i
@@ -56,7 +76,7 @@ export const analyzeCircuitSchedule = (
         const cable = sanitizeConnection({ kind: 'cable', conductors: Number(match[1]),
           sectionMm2: Number(match[3].replace(',', '.')), hasProtectiveConductor: match[2].toUpperCase() === 'G',
           cableType: match[4] ?? 'none', fireClass: match[5] })
-        if (cable?.conductors && cable.sectionMm2) inferred[binding.family] = {
+        if (cable?.conductors && cable.sectionMm2) inferred[circuitKey] = {
           cableConductors: cable.conductors, cableSectionMm2: cable.sectionMm2,
           hasProtectiveConductor: cable.hasProtectiveConductor, cableType: cable.cableType,
           cableFireClass: cable.fireClass, ...previous
@@ -65,7 +85,7 @@ export const analyzeCircuitSchedule = (
     }
     if (shape.kind === 'line' && shape.connection?.kind === 'cable') {
       const cable = shape.connection
-      inferred[binding.family] = {
+      inferred[circuitKey] = {
         ...previous,
         cableConductors: cable.conductors ?? previous.cableConductors,
         cableSectionMm2: cable.sectionMm2 ?? previous.cableSectionMm2,
@@ -81,22 +101,28 @@ export const analyzeCircuitSchedule = (
     if (shape.kind === 'symbol' && role === 'protection' && shape.electrical &&
       !isOneWireDistributionProtection(shape)) {
       const { role: _role, oneWireEligible: _eligible, ratedCurrentA, circuitType, ...electrical } = shape.electrical
-      inferred[binding.family] = {
+      inferred[circuitKey] = {
         ...previous,
-        ...railDestination(physicalRails.get(shape.oneWireRailId ?? '')),
+        ...(destination?.railId ? { railId: destination.railId } : {}),
         ...Object.fromEntries(Object.entries(electrical).filter(([, value]) => value !== undefined)),
         breakerCurrentA: electrical.breakerCurrentA ?? ratedCurrentA ?? previous.breakerCurrentA,
         ...(circuitType && circuitType !== 'other' ? { circuitType } : {})
       }
     }
     // Generated group IDs describe rows, not logical devices on a floor plan.
-    if (!knownFamilies.has(binding.family)) {
-      additional.push({ ...shape, bindingId, groupId: shape.groupId?.startsWith('onewire-') ? undefined : shape.groupId })
+    if (!known?.has(boardId)) {
+      additional.push({
+        ...shape, bindingId, groupId: shape.groupId?.startsWith('onewire-') ? undefined : shape.groupId,
+        ...(scoped && shape.kind === 'symbol' ? { electrical: { role, ...shape.electrical, boardId } } : {})
+      })
     }
   }
   if (!additional.length && !Object.keys(inferred).length) return floorPlan
-  for (const family of Object.keys(inferred)) {
-    inferred[family] = { ...inferred[family], ...circuitSpecifications[family] }
+  for (const key of Object.keys(inferred)) {
+    const family = circuitFamilyFromKey(key)
+    const defaults = circuitSpecifications[family]
+    const familyDefaults = !defaults?.boardId || key === family || key === boardCircuitKey(defaults.boardId, family) ? defaults : undefined
+    inferred[key] = { ...inferred[key], ...familyDefaults, ...circuitSpecifications[key] }
   }
   return analyzeCircuits([...floorPlanShapes, ...additional], profile, { ...circuitSpecifications, ...inferred })
 }
@@ -193,7 +219,7 @@ const protectionDescriptionLabel = (id: string): string | undefined =>
   id.startsWith('REM:') ? 'remautomaat' : id.startsWith('PV:') ? 'PV-automaat' : id.startsWith('DIFF:') ? 'differentieel' : undefined
 
 export const circuitScheduleDescriptionLabel = (item: CircuitScheduleEditorItem): string | undefined => {
-  if (item.kind === 'circuit') return `kring ${item.id}`
+  if (item.kind === 'circuit') return `kring ${circuitFamilyFromKey(item.id)}`
   if (item.mainDifferential) return 'hoofddifferentieel'
   return protectionDescriptionLabel(item.id)
 }
@@ -206,7 +232,7 @@ export const circuitScheduleItemLabel = (id: string): string =>
     : id.startsWith('REM:') ? 'REM'
       : id.startsWith('AUT:') ? 'AUT'
         : id.startsWith('SW:') ? 'INT'
-          : id.startsWith('PV:') ? 'PV' : id
+          : id.startsWith('PV:') ? 'PV' : circuitFamilyFromKey(id)
 
 const circuitCategory = (type: CircuitGroup['specification']['circuitType']): string => {
   switch (type) {
@@ -247,14 +273,13 @@ const amperageFromRating = (rating: string): number =>
   Number.parseFloat(rating.trim().slice(curveFromRating(rating).length).replace(',', '.'))
 
 export const circuitScheduleRows = (analysis: CircuitAnalysis): ScheduleCircuit[] => {
-  const families = new Map<string, CircuitGroup[]>()
-  for (const group of analysis.groups) {
-    const entries = families.get(group.family)
-    if (entries) entries.push(group)
-    else families.set(group.family, [group])
-  }
-  return [...families.entries()].map(([id, groups]) => {
+  const circuits = circuitGroupsByBoard(analysis.groups)
+  const familyCounts = new Map<string, number>()
+  for (const [group] of circuits) familyCounts.set(group.family, (familyCounts.get(group.family) ?? 0) + 1)
+  return circuits.map((groups) => {
     const specification = groups[0].specification
+    const family = groups[0].family
+    const id = circuitKeyForBoardGroups(groups, familyCounts.get(family)! > 1)
     const curve = breakerCurveLabel(specification.breakerCurve)
     const circuitTypes = groups.flatMap(({ components, specification: groupSpecification }) => groupSpecification.circuitType === 'mixed'
       ? components.filter(({ role }) => role === 'load').map(({ circuitType }) => circuitType)
@@ -475,7 +500,9 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
         inferCircuitRole(item) === 'protection' && !isOneWireDistributionProtection(item))
         .flatMap((item) => {
           const family = bindingParts(item.bindingId ?? item.sourceLink?.id ?? '')?.family
-          return family ? circuits.filter((circuit) => circuit.id === family) : []
+          const boardId = (item.kind === 'symbol' ? item.electrical?.boardId : undefined) ?? railDestination(rail)?.boardId
+          const matches = family ? circuits.filter((circuit) => circuitFamilyFromKey(circuit.id) === family) : []
+          return boardId ? matches.filter((circuit) => circuit.boardId === boardId) : matches.length === 1 ? matches : []
         }))
       const destinations = rails.flatMap<Pick<ScheduleCircuit, 'boardId' | 'railId'>>((rail) => {
         const destination = railDestination(rail)
@@ -621,7 +648,7 @@ const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[], layout?: C
       topologyMain: row.topologyMain,
       sourceShapes: row.sourceShapes,
       title: row.category || row.id,
-      subtitle: `${kind === 'circuit' ? `${row.id} · ` : row.id.startsWith('AUT:') ? 'Geen kring · ' : ''}${row.poles} · ${row.protection}${kind === 'differential' && row.cable ? ` · ${row.cable}` : ''}`,
+      subtitle: `${kind === 'circuit' ? `${circuitFamilyFromKey(row.id)} · ` : row.id.startsWith('AUT:') ? 'Geen kring · ' : ''}${row.poles} · ${row.protection}${kind === 'differential' && row.cable ? ` · ${row.cable}` : ''}`,
       poles: row.poles,
       ratedCurrent,
       ...(kind === 'differential' && sensitivity ? { sensitivity } : {}),
@@ -667,7 +694,7 @@ export const linkCircuitScheduleProtections = <T extends CircuitScheduleEditorIt
     else if (!circuit.differentialIds.length) circuit.assignmentWarning = 'Differentieel niet gekoppeld.'
   }
   for (const item of protections) {
-    item.circuits = linked.filter((circuit) => circuit.differentialIds?.includes(item.id)).map((circuit) => circuit.id)
+    item.circuits = linked.filter((circuit) => circuit.differentialIds?.includes(item.id)).map((circuit) => circuitScheduleItemLabel(circuit.id))
     if (!item.circuits.length) item.assignmentWarning = 'Geen eenduidig gekoppelde kringen.'
   }
   return linked

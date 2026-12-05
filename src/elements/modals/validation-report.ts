@@ -5,6 +5,7 @@ type ValidationIssue = {
   bindingId: string
   severity: 'error' | 'warn' | string
   message: string
+  shapeId?: string
 }
 
 type ValidationGroup = {
@@ -62,8 +63,8 @@ export class ValidationReportModal extends LiteElement {
     this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
-  #focusBinding(bindingId: string) {
-    this.dispatchEvent(new CustomEvent('focus-binding', { bubbles: true, composed: true, detail: { bindingId } }))
+  #focusBinding({ bindingId, shapeId }: ValidationIssue) {
+    this.dispatchEvent(new CustomEvent('focus-binding', { bubbles: true, composed: true, detail: { bindingId, shapeId } }))
   }
 
   #generate = () => {
@@ -113,10 +114,10 @@ export class ValidationReportModal extends LiteElement {
                       class="issue"
                       data-severity=${issue.severity}>
                       <div class="row">
-                        <strong>${issue.bindingId}</strong>
+                        <strong>${issue.bindingId || 'Zonder kringlabel'}</strong>
                         <div class="issue-actions">
                           <span class="pill ${issue.severity === 'error' ? 'error' : 'warn'}">${issue.severity}</span>
-                          <button @click=${() => this.#focusBinding(issue.bindingId)}>Review circuit</button>
+                          <button @click=${() => this.#focusBinding(issue)}>${issue.shapeId ? 'Toon op plan' : 'Review circuit'}</button>
                         </div>
                       </div>
                       <div>${issue.message}</div>

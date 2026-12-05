@@ -99,6 +99,7 @@ type NativeAppElement = HTMLElement & {
   getBOMRows?: () => BomRow[]
   getCircuitScheduleEditorItems?: () => CircuitScheduleEditorItem[]
   getDossierCircuitPageList?: () => DossierPreviewPage[]
+  getDossierCircuitIssues?: () => CircuitAnalysis['issues']
   autoNameElectrical?: (lightingCircuitCount: number) => { labeled: number; circuitCount: number; message: string }
   generateAutoOneWire?: (
     pageIndex?: number,
@@ -115,6 +116,7 @@ type NativeAppElement = HTMLElement & {
   createRecoveryPoint?: (label?: string) => Promise<void>
   restoreRecoveryPoint?: (id: string) => Promise<UUID>
   focusBinding?: (bindingId: string) => boolean
+  focusElectricalShape?: (shapeId: string) => boolean
   loadReadOnlyPage?: (projectKey: string, pageKey: string) => Promise<void>
   refreshProjectContext?: (project: Project) => void
 }
@@ -1251,6 +1253,27 @@ export class AppShell extends LiteElement {
     location.hash = this.#nativeDrawHash()
   }
 
+  async #focusCircuitIssue(detail: { bindingId: string; shapeId?: string }) {
+    if (!detail.shapeId) {
+      this.#focusBindingGroup(detail.bindingId)
+      return
+    }
+    const project = this.project
+    if (!project) return
+    const active = this.shadowRoot?.querySelector<NativeAppElement>('cadle-app:not([read-only])')
+    if (active?.focusElectricalShape?.(detail.shapeId)) {
+      this.validationReportOpen = false
+      return
+    }
+    const match = Object.keys(project.pages).find((key) => project.pages[key].pageType === 'groundplan' &&
+      nativeStateForProjectPage(project, key)?.shapes.some((shape) => shape.id === detail.shapeId && !shape.hidden))
+    if (!match) return
+    this.validationReportOpen = false
+    await this.loadPage(match)
+    const editor = await this.#nativeAppForPage(match)
+    editor?.focusElectricalShape?.(detail.shapeId)
+  }
+
   toggleHistoryPanel = () => {
     this.historyPanelOpen = !this.historyPanelOpen
   }
@@ -1893,7 +1916,8 @@ export class AppShell extends LiteElement {
       ...(nativeApp.getDossierCircuitPageList?.() ?? []),
       ...orderedPages
     ]
-    this.dossierPreviewWarnings = report?.issues.map((issue) => `${issue.bindingId}: ${issue.message}`) ?? []
+    this.dossierPreviewWarnings = (nativeApp.getDossierCircuitIssues?.() ?? report?.issues ?? []).map((issue) =>
+      issue.bindingId ? `${issue.bindingId}: ${issue.message}` : issue.message)
     this.dossierPreviewMaterials = [...materialTotals]
       .map(([name, quantity]) => ({ name, quantity }))
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -2305,8 +2329,8 @@ export class AppShell extends LiteElement {
           this.validationReportOpen = false
           void this.generateAutoOneWireSchema()
         }}
-        @focus-binding=${(event: CustomEvent<{ bindingId: string }>) =>
-          this.#focusBindingGroup(event.detail.bindingId)}>
+        @focus-binding=${(event: CustomEvent<{ bindingId: string; shapeId?: string }>) =>
+          void this.#focusCircuitIssue(event.detail)}>
       </validation-report>
       <dossier-preview
         .open=${this.dossierPreviewOpen}

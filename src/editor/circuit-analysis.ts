@@ -74,6 +74,7 @@ export type CircuitComponent = {
 export type CircuitGroup = {
   bindingId: string
   family: string
+  circuitKey?: string
   number: number | null
   components: CircuitComponent[]
   switches: number
@@ -89,6 +90,7 @@ export type CircuitIssue = {
   bindingId: string
   severity: 'error' | 'warn'
   message: string
+  shapeId?: string
 }
 
 export type CircuitAnalysis = {
@@ -110,6 +112,55 @@ export const bindingParts = (value: string): { bindingId: string; family: string
   const match = /^([A-Z]{1,4})(\d+)?$/.exec(bindingId)
   if (!match) return null
   return { bindingId, family: match[1], number: match[2] ? Number(match[2]) : null }
+}
+
+export const boardCircuitKey = (boardId: string, family: string): string => `CIRCUIT:${encodeURIComponent(boardId)}:${family}`
+
+export const circuitFamilyFromKey = (key: string): string => /^CIRCUIT:[^:]+:(.+)$/.exec(key)?.[1] ?? key
+
+export const circuitKeyForBoardGroups = (
+  groups: readonly CircuitGroup[], multipleBoards: boolean
+): string => groups.find((group) => group.circuitKey)?.circuitKey ??
+  (multipleBoards ? boardCircuitKey(groups[0].specification.boardId ?? 'main', groups[0].family) : groups[0].family)
+
+export const circuitGroupsByBoard = (groups: readonly CircuitGroup[]): CircuitGroup[][] => {
+  const grouped = new Map<string, CircuitGroup[]>()
+  for (const group of groups) {
+    const key = boardCircuitKey(group.specification.boardId ?? 'main', group.family)
+    const entries = grouped.get(key)
+    if (entries) entries.push(group)
+    else grouped.set(key, [group])
+  }
+  return [...grouped.values()]
+}
+
+export const circuitBindingSpecification = (
+  binding: NonNullable<ReturnType<typeof bindingParts>>,
+  specifications: Record<string, ProjectCircuitSpecification>,
+  symbolBoardId?: string
+) => {
+  const family = specifications[binding.family]
+  const savedPoint = binding.bindingId === binding.family ? undefined : specifications[binding.bindingId]
+  const localBoard = symbolBoardId ?? savedPoint?.boardId
+  const point = savedPoint?.boardId && localBoard !== savedPoint.boardId ? undefined : savedPoint
+  const originalBoard = localBoard ?? family?.boardId ?? 'main'
+  const scopedKey = boardCircuitKey(originalBoard, binding.family)
+  const scoped = specifications[scopedKey]
+  const familyDefaults = !family?.boardId || family.boardId === originalBoard ? family : undefined
+  const legacyBoardDefaults = localBoard && !familyDefaults && !scoped && !point
+    ? Object.entries(specifications).find(([key, entry]) =>
+        entry.boardId === originalBoard && bindingParts(key)?.family === binding.family)?.[1]
+    : undefined
+  const specification = { ...legacyBoardDefaults, ...point, ...familyDefaults, ...scoped }
+  const boardId = scoped?.boardId ?? originalBoard
+  return {
+    boardId,
+    circuitKey: localBoard || scoped ? scopedKey : binding.family,
+    specification: {
+      ...specification,
+      ...(localBoard || specification.boardId ? { boardId } : {})
+    }
+  }
 }
 
 export const inferCircuitRole = (shape: Shape): CircuitComponentRole => {
@@ -196,41 +247,54 @@ export const analyzeCircuits = (
   profile?: ElectricalProjectProfile,
   circuitSpecifications: Record<string, ProjectCircuitSpecification> = {}
 ): CircuitAnalysis => {
-  const grouped = new Map<string, CircuitComponent[]>()
+  const grouped = new Map<string, { components: CircuitComponent[]; circuitKey: string; specification: ProjectCircuitSpecification }>()
   const issues: CircuitIssue[] = []
   const roomRegions = namedRoomRegions(shapes)
   const seenLogicalDevices = new Set<string>()
+  const missingSocketLabels = new Map<string, CircuitIssue>()
 
   for (const shape of shapes) {
-    if (shape.groupId?.startsWith('onewire-')) continue
-    if (!shape.bindingId) continue
+    if (shape.hidden || shape.groupId?.startsWith('onewire-')) continue
     if (shape.kind !== 'symbol' && shape.kind !== 'image' && shape.kind !== 'door' && shape.kind !== 'gate') continue
     if (shape.kind === 'symbol' && shape.electrical?.oneWireEligible === false) continue
     if (shape.kind === 'symbol' && isEarthingDevice(shape.name, shape.path)) continue
-    const binding = bindingParts(shape.bindingId)
+    const logicalDeviceKey = shape.groupId ? `group:${shape.groupId}` : `shape:${shape.id}`
+    if (seenLogicalDevices.has(logicalDeviceKey)) continue
+    const label = shape.bindingId?.trim() ?? ''
+    const role = inferCircuitRole(shape)
+    const name = componentName(shape)
+    const path = shape.kind === 'symbol' || shape.kind === 'image' ? shape.path : undefined
+    const type = shape.kind === 'symbol' ? shape.electrical?.circuitType ?? inferCircuitType(name, shape.path)
+      : path ? inferCircuitType(name, path) : undefined
+    if (!label) {
+      if (role === 'load' && isSocketComponent({ name, path, circuitType: type })) {
+        const anchor = shapeAnchorPoint(shape)
+        const room = shape.roomName?.trim() || (anchor ? roomNameAtPoint(roomRegions, anchor) : undefined)
+        if (!missingSocketLabels.has(logicalDeviceKey)) missingSocketLabels.set(logicalDeviceKey, {
+          bindingId: '', severity: 'warn', shapeId: shape.id, message: `Stopcontact zonder kringlabel${room ? ` in ${room}` : ''}.`
+        })
+      }
+      continue
+    }
+    const binding = bindingParts(label)
     if (!binding) {
       issues.push({
-        bindingId: shape.bindingId.trim().toUpperCase(),
+        bindingId: label.toUpperCase(),
         severity: 'error',
         message:
           'Binding ID must be a short circuit code, optionally followed by a point number, for example A, ALSB or A1.'
       })
       continue
     }
-    const logicalDeviceKey = shape.groupId ? `group:${shape.groupId}` : `shape:${shape.id}`
-    if (seenLogicalDevices.has(logicalDeviceKey)) continue
     seenLogicalDevices.add(logicalDeviceKey)
+    missingSocketLabels.delete(logicalDeviceKey)
+    const resolved = circuitBindingSpecification(binding, circuitSpecifications, shape.kind === 'symbol' ? shape.electrical?.boardId : undefined)
     const component: CircuitComponent = {
       shapeId: shape.id,
       ...binding,
-      role: inferCircuitRole(shape),
-      name: componentName(shape),
-      circuitType:
-        shape.kind === 'symbol'
-          ? (shape.electrical?.circuitType ?? inferCircuitType(shape.name, shape.path))
-          : shape.kind === 'image'
-            ? inferCircuitType(shape.name, shape.path)
-            : undefined
+      role,
+      name,
+      circuitType: type
     }
     if (shape.kind === 'symbol') {
       const metadata = shape.electrical ?? electricalMetadataFromCatalog(undefined, shape.name, shape.path)
@@ -249,14 +313,15 @@ export const analyzeCircuits = (
     const anchor = shapeAnchorPoint(shape)
     const roomName = shape.roomName?.trim() || (anchor ? roomNameAtPoint(roomRegions, anchor) : undefined)
     if (roomName) component.roomName = roomName
-    if (shape.kind === 'symbol' || shape.kind === 'image') component.path = shape.path
-    const entries = grouped.get(binding.bindingId)
-    if (entries) entries.push(component)
-    else grouped.set(binding.bindingId, [component])
+    if (path !== undefined) component.path = path
+    const key = boardCircuitKey(resolved.boardId, binding.bindingId)
+    const group = grouped.get(key)
+    if (group) group.components.push(component)
+    else grouped.set(key, { ...resolved, components: [component] })
   }
 
-  const groups = [...grouped.entries()]
-    .map(([bindingId, components]): CircuitGroup => {
+  const groups = [...grouped.values()]
+    .map(({ components, circuitKey, specification }): CircuitGroup => {
       const first = components[0]
       const switches = components.filter((entry) => entry.role === 'switch').length
       const loads = components.filter((entry) => entry.role === 'load').length
@@ -267,10 +332,10 @@ export const analyzeCircuits = (
         (component) => component.path && (isDistributionBoardDevice(component.name, component.path) ||
           isJunctionBoxDevice(component.name, component.path))
       )
-      const explicitSpecification = circuitSpecifications[first.family] ?? circuitSpecifications[bindingId] ?? {}
       return {
-        bindingId,
+        bindingId: first.bindingId,
         family: first.family,
+        ...(circuitKey !== first.family ? { circuitKey } : {}),
         number: first.number,
         components,
         switches,
@@ -279,12 +344,17 @@ export const analyzeCircuits = (
         junctions,
         neutral,
         ready: loads > 0 || protection > 0 || hasJunctionDevice,
-        specification: suggestedSpecification(components, profile, explicitSpecification)
+        specification: suggestedSpecification(components, profile, specification)
       }
     })
     .sort((left, right) => compareCircuitFamilies(left.family, right.family) || (left.number ?? 0) - (right.number ?? 0))
 
+  const boardsByFamily = new Map<string, number>()
+  for (const [group] of circuitGroupsByBoard(groups)) boardsByFamily.set(group.family, (boardsByFamily.get(group.family) ?? 0) + 1)
   for (const group of groups) {
+    if (!group.circuitKey && boardsByFamily.get(group.family)! > 1) {
+      group.circuitKey = boardCircuitKey(group.specification.boardId ?? 'main', group.family)
+    }
     if (!group.ready) {
       issues.push({
         bindingId: group.bindingId,
@@ -301,6 +371,7 @@ export const analyzeCircuits = (
     }
   }
 
+  issues.push(...missingSocketLabels.values())
   const errorCount = issues.filter((issue) => issue.severity === 'error').length
   const warningCount = issues.length - errorCount
   return {
@@ -342,7 +413,7 @@ export type BomProductSelection = {
   missing: string[]
 }
 
-const isSocketComponent = (component: CircuitComponent): boolean =>
+const isSocketComponent = (component: Pick<CircuitComponent, 'name' | 'path' | 'circuitType'>): boolean =>
   component.circuitType === 'sockets' ||
   /\b(?:socket|outlet|stopcontact)\b/iu.test(`${component.name} ${component.path ?? ''}`)
 

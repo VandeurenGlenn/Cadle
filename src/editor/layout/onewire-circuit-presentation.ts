@@ -36,7 +36,8 @@ export const updateCircuitSpecifications = (
   bindingId: string,
   update: CircuitPropertyUpdate
 ): CircuitSpecificationUpdateResult | null => {
-  const circuitKey = bindingId.trim().toUpperCase()
+  const key = bindingId.trim()
+  const circuitKey = key.startsWith('CIRCUIT:') ? key : key.toUpperCase()
   if (!circuitKey) return null
   const circuitSpecifications = { ...(current ?? {}) }
   const specification = { ...(circuitSpecifications[circuitKey] ?? {}) } as Record<string, unknown>

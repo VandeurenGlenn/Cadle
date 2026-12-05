@@ -2,9 +2,9 @@ import type { Project } from '../types.js'
 import { oneWireInstallationRootKey } from '../data/page-operations.js'
 import type { LineShape, Point } from './model/types.js'
 import type { CircuitScheduleEditorItem } from './circuit-schedule-page.js'
-import { bindingParts, inferCircuitRole } from './circuit-analysis.js'
+import { bindingParts, circuitBindingSpecification, circuitFamilyFromKey, inferCircuitRole } from './circuit-analysis.js'
 import { normalizeElectricalProfile } from './electrical-profile.js'
-import { nativeStateForProjectPage } from './model/document-state.js'
+import { nativeStateForProjectPage, type NativeDocumentState } from './model/document-state.js'
 import { isDistributionBoardDevice } from './model/electrical.js'
 import { shapeBounds } from './model/model.js'
 import { drawingLengthMetres, isDrawingScale } from './layout/drawing-scale.js'
@@ -23,15 +23,18 @@ export type CircuitCableEstimate = {
   boardId: string
   cable: string
   metres: number | null
+  verticalMetres: number | null
   complete: boolean
   notes: string[]
 }
 
-const METRES_PER_FLOOR = 3
+export const METRES_PER_FLOOR = 3
 
-const floorPlans = (project: Project) => Object.entries(project.pages)
+type ActiveFloorPlan = { key: string; state: NativeDocumentState }
+
+const floorPlans = (project: Project, active?: ActiveFloorPlan) => Object.entries(project.pages)
   .filter(([, page]) => page.pageType === 'groundplan' && !page.heatingPlanOf && !page.heatingScheduleOf)
-  .map(([key, page]) => ({ key, page, state: nativeStateForProjectPage(project, key) }))
+  .map(([key, page]) => ({ key, page, state: active?.key === key ? active.state : nativeStateForProjectPage(project, key) }))
 
 type FloorPlan = ReturnType<typeof floorPlans>[number]
 
@@ -124,9 +127,10 @@ const floorConnection = (from: MeasuredFloor, to: MeasuredFloor): number => {
 
 export const estimateCircuitCables = (
   project: Project,
-  items: readonly CircuitScheduleEditorItem[]
+  items: readonly CircuitScheduleEditorItem[],
+  active?: ActiveFloorPlan
 ): CircuitCableEstimate[] => {
-  const plans = floorPlans(project)
+  const plans = floorPlans(project, active)
   const locations = boardLocations(plans)
   const levels = new Map(plans.map(({ key, page }) => [key, floorLevel(page.name)]))
   const highestFloor = Math.max(0, ...[...levels.values()].filter((level): level is number => typeof level === 'number'))
@@ -139,8 +143,11 @@ export const estimateCircuitCables = (
   return items.filter((item) => item.kind === 'circuit').map((item) => {
     const notes: string[] = []
     const devices = new Map(plans.map(({ key, state }) => [key, (state?.shapes ?? []).flatMap((shape) => {
-      if (shape.hidden || bindingParts(shape.bindingId ?? '')?.family !== item.id ||
+      const binding = bindingParts(shape.bindingId ?? '')
+      if (shape.hidden || binding?.family !== circuitFamilyFromKey(item.id) ||
         (shape.kind === 'symbol' && shape.electrical?.oneWireEligible === false)) return []
+      const board = circuitBindingSpecification(binding, project.circuitSpecifications ?? {}, shape.kind === 'symbol' ? shape.electrical?.boardId : undefined)
+      if (item.id !== binding.family && board.boardId !== item.boardId) return []
       const role = inferCircuitRole(shape)
       if (role !== 'load' && role !== 'switch') return []
       const bounds = shapeBounds(shape)
@@ -154,7 +161,9 @@ export const estimateCircuitCables = (
     if (!location) notes.push('Koppel een unieke kastpositie op het situatieplan.')
     if (location && !isDrawingScale(scale)) notes.push('Tekenschaal ontbreekt op het situatieplan van de kast.')
     const result = { id: item.id, boardId: item.boardId, cable: item.cable ?? 'Kabel niet opgegeven', notes }
-    if (!location || !boardPlan || !isDrawingScale(scale) || !deviceCount) return { ...result, metres: null, complete: false }
+    if (!location || !boardPlan || !isDrawingScale(scale) || !deviceCount) {
+      return { ...result, metres: null, verticalMetres: null, complete: false }
+    }
 
     const local = devices.get(boardPlan.key) ?? []
     const level = levels.get(boardPlan.key)
@@ -205,9 +214,31 @@ export const estimateCircuitCables = (
       notes.push(`Niet geraamd op andere bladen: ${remaining} ${remaining === 1 ? 'punt' : 'punten'}. Verdieping, koppeling of tekenschaal ontbreekt of is onduidelijk.`)
     }
     return {
-      ...result, metres: measuredDevices ? horizontal + vertical : null, complete: remaining === 0
+      ...result, metres: measuredDevices ? horizontal + vertical : null,
+      verticalMetres: measuredDevices ? vertical : null, complete: remaining === 0
     }
   })
+}
+
+const cableTotals = (estimates: readonly CircuitCableEstimate[]) => estimates.reduce((total, estimate) => ({
+  count: total.count + 1,
+  measured: total.measured + Number(estimate.metres !== null),
+  complete: total.complete + Number(estimate.complete),
+  metres: total.metres + (estimate.metres ?? 0),
+  verticalMetres: total.verticalMetres + (estimate.verticalMetres ?? 0)
+}), { count: 0, measured: 0, complete: 0, metres: 0, verticalMetres: 0 })
+
+export const summarizeCircuitCables = (estimates: readonly CircuitCableEstimate[]) => {
+  const byCable = new Map<string, CircuitCableEstimate[]>()
+  for (const estimate of estimates) {
+    const entries = byCable.get(estimate.cable)
+    if (entries) entries.push(estimate)
+    else byCable.set(estimate.cable, [estimate])
+  }
+  return {
+    ...cableTotals(estimates),
+    byCable: [...byCable].map(([cable, entries]) => ({ cable, ...cableTotals(entries) }))
+  }
 }
 
 export const formatCableMetres = (metres: number): string =>

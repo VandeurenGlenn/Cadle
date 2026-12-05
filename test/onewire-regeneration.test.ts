@@ -378,6 +378,33 @@ test('source synchronization assigns new numbered points to one continuation chu
   assert.deepEqual(second?.familyComponents.map((component) => component.bindingId), ['A2'])
 })
 
+test('regeneration and source sync keep matching generated keys separate by cabinet', () => {
+  const page = (board: string) => {
+    const breaker = {
+      ...generatedSymbol(`${board}-breaker`, 'board:A:breaker', 100),
+      bindingId: 'A', oneWireRailId: `${board}-rail`,
+      sourceLink: { kind: 'board' as const, id: 'A', role: 'breaker' }, oneWireSourceSignature: 'old'
+    }
+    return { key: board, breaker, shapes: [breaker, {
+      id: `${board}-rail`, kind: 'line' as const, start: { x: 10, y: 10 }, end: { x: 300, y: 10 },
+      sourceLink: { kind: 'board' as const, id: board, role: `rail:${board}:rail-1` }
+    }] }
+  }
+  const main = page('main')
+  const garage = page('garage')
+  const families = new Map([
+    ['CIRCUIT:main:A', [{ bindingId: 'A1', kind: 'load' as const, sourceShapeId: 'living' }]],
+    ['CIRCUIT:garage:A', [{ bindingId: 'A1', kind: 'load' as const, sourceShapeId: 'werkbank' }]]
+  ])
+  const pages = [main, garage]
+  assert.equal(createOneWireSourceResolver(families, pages, 'main')(main.breaker)?.familyComponents[0].sourceShapeId, 'living')
+  assert.equal(createOneWireSourceResolver(families, pages, 'garage')(garage.breaker)?.familyComponents[0].sourceShapeId, 'werkbank')
+  const result = reconcileGeneratedOneWire([...main.shapes, ...garage.shapes], [
+    { ...main.breaker, id: 'new-breaker' }, main.shapes[1]
+  ])
+  assert.equal(result.shapes[0].id, main.breaker.id)
+})
+
 test('a matching circuit letter alone does not link a hand-drawn circuit or claim linked source points', () => {
   const breaker = {
     ...generatedSymbol('breaker', 'board:A:breaker', 100),

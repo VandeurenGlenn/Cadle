@@ -922,6 +922,75 @@ test('includes schematic-only A through D without doubling floor-plan families o
   for (const family of ['A', 'B', 'C', 'D', 'E']) assert.match(svg, new RegExp(`>${family}</text>`))
 })
 
+test('reports unlabelled visible sockets while ignoring hidden and already labelled assemblies', () => {
+  const socket = {
+    kind: 'symbol', position: { x: 100, y: 100 }, name: 'Stopcontact', scale: 1,
+    path: 'symbols/Socket outlets/Wall outlet with grounding.svg'
+  } as const
+  const report = analyzeCircuitSchedule([
+    { ...socket, id: 'open', bindingId: '  ', roomName: 'Keuken' },
+    { ...socket, id: 'hidden', hidden: true },
+    { ...socket, id: 'paired-unlabelled', groupId: 'paired' },
+    { ...socket, id: 'paired-labelled', groupId: 'paired', bindingId: 'A1' }
+  ], [])
+  assert.deepEqual(report.issues, [{
+    bindingId: '', severity: 'warn', shapeId: 'open', message: 'Stopcontact zonder kringlabel in Keuken.'
+  }])
+})
+
+test('separates same-letter circuits and preserves independent edits and cabinet positions', () => {
+  const project = projectFixture()
+  project.electricalProfile!.boards!.push({ id: 'garage-kast', name: 'Garage', rails: [] })
+  project.circuitSpecifications = {
+    A: { boardId: 'main', breakerCurrentA: 20, notes: 'Living' },
+    A2: { boardId: 'garage-kast', breakerCurrentA: 16, notes: 'Werkbank' }
+  }
+  const socket = {
+    kind: 'symbol', position: { x: 100, y: 100 }, name: 'Stopcontact', scale: 1,
+    path: 'symbols/Socket outlets/Wall outlet with grounding.svg'
+  } as const
+  const floor: Shape[] = [
+    { ...socket, id: 'main-a1', bindingId: 'A1' },
+    { ...socket, id: 'garage-a2', bindingId: 'A2' },
+    { ...socket, id: 'garage-a1', bindingId: 'A1', electrical: { role: 'load', oneWireEligible: true, boardId: 'garage-kast' } }
+  ]
+  const analyze = (drawing: Project) => analyzeCircuitSchedule(floor, [], drawing.electricalProfile, drawing.circuitSpecifications)
+  const items = circuitScheduleEditorItems(project, analyze(project))
+  const circuits = items.filter(({ kind }) => kind === 'circuit')
+  assert.deepEqual(circuits.map(({ id, boardId, ratedCurrent }) => [id, boardId, ratedCurrent]), [
+    ['CIRCUIT:main:A', 'main', 'C20A'], ['CIRCUIT:garage-kast:A', 'garage-kast', 'C16A']
+  ])
+  const edited = applyCircuitScheduleEdits(project, items, { items: [
+    { id: circuits[0].id, gapBefore: 1 }, { id: circuits[1].id, gapBefore: 3 }
+  ] }, [{ id: circuits[1].id, note: 'Werkbank garage', symbolChoice: 'oven' }])
+  const reopened = buildCircuitSchedulePages(edited, analyze(edited))
+  assert.match(reopened.pages[0].render(), />Living<\/text>/)
+  assert.match(reopened.pages[1].render(), />Werkbank garage<\/text>/)
+  const cabinets = buildCabinetLayoutPages(edited, reopened.items)
+  assert.doesNotMatch(cabinets[0].render(), /data-symbol="oven"/)
+  assert.match(cabinets[1].render(), /data-symbol="oven"/)
+  const placed = configuredCabinetItems(reopened.items, edited.circuitScheduleLayout!).filter(({ kind }) => kind === 'circuit')
+  assert.deepEqual(placed.map(({ gapBefore }) => gapBefore), [1, 3])
+  assert.throws(() => assignCircuitScheduleRail(edited, reopened.items, circuits[0].id, 'garage-kast'), /Kring A bestaat al in Garage/)
+})
+
+test('keeps equally labelled schematic-only circuits on different rails of different cabinets', () => {
+  const project = projectFixture()
+  const schematic = (boardId: string, current: number): Shape[] => [
+    { id: `${boardId}-rail`, kind: 'line', start: { x: 100, y: 1200 }, end: { x: 600, y: 1200 },
+      sourceLink: { kind: 'board', id: boardId, role: `rail:${boardId}:rail-1` } },
+    ...schematicCircuit('A').map((shape): Shape => ({
+      ...shape, id: `${boardId}:${shape.id}`, oneWireRailId: `${boardId}-rail`,
+      ...(shape.kind === 'symbol' && shape.sourceLink?.role === 'breaker'
+        ? { electrical: { ...shape.electrical!, breakerCurrentA: current } } : {})
+    }))
+  ]
+  const items = circuitScheduleEditorItems(project, analyzeCircuitSchedule([], [...schematic('main', 20), ...schematic('garage', 16)]))
+  assert.deepEqual(items.map(({ id, boardId, ratedCurrent }) => [id, boardId, ratedCurrent]), [
+    ['CIRCUIT:main:A', 'main', 'C20A'], ['CIRCUIT:garage:A', 'garage', 'C16A']
+  ])
+})
+
 test('preserves explicit circuit settings over schematic values for floor-plan families', () => {
   const floorPlan: Shape[] = [{
     id: 'socket', kind: 'symbol', position: { x: 100, y: 100 }, name: 'Socket',

@@ -1,7 +1,7 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard, Project } from '../types.js'
 import { cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescriptionLabel, circuitScheduleItemLabel, configuredScheduleItems, isCabinetDevice, linkCircuitScheduleProtections, type CabinetItem, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
-import { cableEstimateBoardLocation, estimateCircuitCables, floorPlanBoardLocations, formatCableMetres } from '../editor/cable-estimate.js'
+import { cableEstimateBoardLocation, estimateCircuitCables, floorPlanBoardLocations, formatCableMetres, summarizeCircuitCables } from '../editor/cable-estimate.js'
 import styles from './circuit-schedule.css' with { type: 'css' }
 import { electricalRailOptions } from '../editor/electrical-profile.js'
 
@@ -164,11 +164,8 @@ export class CircuitScheduleField extends LiteElement {
           const boardRows = this.rows.filter((row) => row.boardId === board.id)
           const rails = electricalRailOptions(board, boardRows.map(({ railId }) => railId))
           const boardEstimates = estimates.filter((estimate) => estimate.boardId === board.id)
-          const measured = boardEstimates.filter((estimate) => estimate.metres !== null)
-          const partial = boardEstimates.some((estimate) => !estimate.complete)
-          const total = measured.reduce((sum, estimate) => sum + estimate.metres!, 0)
-          const byCable = new Map<string, number>()
-          for (const estimate of measured) byCable.set(estimate.cable, (byCable.get(estimate.cable) ?? 0) + estimate.metres!)
+          const totals = summarizeCircuitCables(boardEstimates)
+          const partial = totals.complete < totals.count
           const location = this.project ? cableEstimateBoardLocation(this.project, board.id, locations) : undefined
           return html`
             <section class="board-section" data-board-id=${board.id}>
@@ -213,9 +210,9 @@ export class CircuitScheduleField extends LiteElement {
                   </select>
                 </label>
                 <div class="cable-total" role="status">
-                  <strong>${measured.length ? `Geschat totaal: ${formatCableMetres(total)}${partial ? ' (gedeeltelijk)' : ''}` : 'Nog geen kabelraming'}</strong>
-                  <span>${measured.length} van ${boardEstimates.length} kringen ${partial ? '(deels) ' : ''}geraamd</span>
-                  ${[...byCable].map(([cable, metres]) => html`<span>${cable}: ${formatCableMetres(metres)}</span>`)}
+                  <strong>${totals.measured ? `Geschat totaal: ${formatCableMetres(totals.metres)}${partial ? ' (gedeeltelijk)' : ''}` : 'Nog geen kabelraming'}</strong>
+                  <span>${totals.measured} van ${totals.count} kringen ${partial ? '(deels) ' : ''}geraamd</span>
+                  ${totals.byCable.filter(({ measured }) => measured > 0).map(({ cable, metres }) => html`<span>${cable}: ${formatCableMetres(metres)}</span>`)}
                 </div>
                 ${!locations.length ? html`<p>Plaats een verdeelbordsymbool op het situatieplan om vanaf de kast te ramen.</p>` : ''}
               </div>
@@ -232,7 +229,7 @@ export class CircuitScheduleField extends LiteElement {
                         <article
                           class="device"
                           data-kind=${item.kind}
-                          data-circuit-id=${item.id}
+                          data-circuit-id=${circuitScheduleItemLabel(item.id)}
                           draggable=${String(isCabinetDevice(item))}
                           @dragstart=${() => (this.draggedId = item.id)}
                           @dragover=${(event: DragEvent) => { if (isCabinetDevice(item)) event.preventDefault() }}
@@ -253,7 +250,7 @@ export class CircuitScheduleField extends LiteElement {
                               </span>
                               <custom-icon icon="edit" aria-hidden="true"></custom-icon>
                             </button>` : html`<span class="description">${item.title}</span>`}
-                          <span class="protection">${item.subtitle.replace(`${item.id} · `, '')}</span>
+                          <span class="protection">${item.subtitle.replace(`${circuitScheduleItemLabel(item.id)} · `, '')}</span>
                           <span class="protection-assignment">
                             ${canChooseRail ? html`<select aria-label=${`Rail voor ${descriptionLabel ?? item.id}`}
                               @change=${(event: Event) => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import { generateAutomaticHeatingPlan, planHeatingCircuits } from '../src/editor/automatic-heating-plan.ts'
 import { buildHeatingGrid, routeHeating } from '../src/editor/heating-routing.ts'
 import { heatingBounds, heatingFlowLmin, heatingLayout, heatingSchedule, presentHeatingTables } from '../src/editor/heating-plan.ts'
@@ -258,6 +259,19 @@ test('the reported two-room plan has no geometry conflicts at 200 mm and a 90 m 
   })
   assert.ok(fixed.wallCrossings > 0, 'retaining every circuit must retain its wall passage annotations')
   assert.equal(fixed.shapes.find((s) => s.heating?.kind === 'manifold')!.heating!.audit!.errors, 0)
+})
+
+test('the supplied Cadle JSON always receives an automatic manifold, zones and table fallback', () => {
+  const project = JSON.parse(readFileSync(new URL('./fixtures/heating-cadle-project.json', import.meta.url), 'utf8'))
+  let id = 0
+  const result = generateAutomaticHeatingPlan(project.shapes, { x: 744, y: 592 },
+    { diameterMm: 16, spacingMm: 150, capacity: 12, shareSmallRooms: true }, project.drawingScale,
+    () => `fallback-${id++}`, { x: 80, y: 80, width: 2216, height: 1384 }, 0, 0,
+    { routes: 600, deadline: Date.now() + 60000 })
+  assert.ok(result.shapes.some((shape) => shape.heating?.kind === 'manifold'))
+  assert.ok(result.shapes.filter((shape) => shape.heating?.kind === 'zone').length >= 6)
+  assert.ok(result.shapes.filter((shape) => shape.heating?.kind === 'table').length >= 1)
+  assert.ok(result.rows.length >= 6)
 })
 
 test('stops an expired calculation before searching', () => {

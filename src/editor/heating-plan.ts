@@ -360,11 +360,13 @@ export const presentHeatingTables = (shapes: Shape[], sourceFor?: (key: string) 
     const data = shape.heating, result = calculate(data.kind === 'table' ? data.sourcePageKey ?? '' : '')
     if (!result) return shape
     if (data.kind === 'table') {
-      const rows = result.rows.slice(data.rowOffset ?? 0, data.rowLimit ? (data.rowOffset ?? 0) + data.rowLimit : undefined)
+      const sourceRows = result.rows.length ? result.rows : data.rows ?? []
+      const rows = sourceRows.slice(data.rowOffset ?? 0, data.rowLimit ? (data.rowOffset ?? 0) + data.rowLimit : undefined)
       const height = heatingTableSize(rows.length).height * (Math.abs(shape.end.x - shape.start.x) / 1320)
       return { ...shape, end: { ...shape.end, y: shape.start.y + height }, heating: { ...data, rows, audit: result.audit, design: (data.sourcePageKey ? sourceFor?.(data.sourcePageKey) : shapes)?.find((s) => s.heating?.kind === 'manifold')?.heating?.design ?? data.design } }
     }
-    return { ...shape, heating: { ...data, ...(data.kind === 'manifold' ? { audit: result.audit, rows: result.rows,
+    const preservedRows = result.rows.length ? result.rows : data.rows ?? []
+    return { ...shape, heating: { ...data, ...(data.kind === 'manifold' ? { audit: result.audit, rows: preservedRows,
       coverage: data.coverage ? { ...data.coverage, stale: data.coverage.signature !== heatingCoverageSignature(shapes) } : undefined }
       : data.kind === 'pipe' ? { checks: result.audit.issues.filter((issue) => issue.circuits.includes(data.circuitId ?? '')) } : {}) } }
   })

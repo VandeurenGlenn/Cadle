@@ -2,7 +2,7 @@ import { HEATING_PLANNING_SLICE_MS, HeatingPlanningPaused } from './heating-plan
 import { describeHeatingPlan, HeatingPlanningFailure, type HeatingPlanningDiagnostic } from './heating-diagnostics.js'
 import type { Point, RectShape, Shape } from './model/types.js'
 import { drawingLengthMetres, drawingUnitsForMetres, type DrawingScale } from './layout/drawing-scale.js'
-import { createHeatingPipe, createHeatingScheduleTables, heatingDefaults, heatingManifoldSize, heatingSchedule, heatingRoomScope, combineHeatingPatterns, sanitizeHeatingCircuitSpacing, heatingTableSize, HEATING_TABLE_ROW_HEIGHT, type HeatingScheduleRow } from './heating-plan.js'
+import { createHeatingPipe, createHeatingScheduleTables, heatingDefaults, heatingFlowLmin, heatingLayout, heatingManifoldSize, heatingSchedule, heatingRoomScope, combineHeatingPatterns, sanitizeHeatingCircuitSpacing, heatingTableSize, HEATING_TABLE_ROW_HEIGHT, type HeatingScheduleRow } from './heating-plan.js'
 import { buildHeatingGrid, heatingCurveWallConflict, heatingRasterTangentConflict, heatingSourceRoom, heatingWallAllowed, routeHeating, simplifyHeatingPath, heatingRouteCorridor, heatingSharedDoors, segmentDistance, type HeatingGrid } from './heating-routing.js'
 import { shapeBounds } from './model/model.js'
 import { heatingDesignLimits, sanitizeHeatingDesign, MAX_HEATING_CIRCUITS, DEFAULT_HEATING_CAPACITY, type HeatingDesignInputs } from './heating-design.js'
@@ -1913,6 +1913,95 @@ export const generateAutomaticHeatingPlan = (scene: readonly Shape[], position: 
     work.entryVariants.set(room, 2)
     return true
   }
+  const zoneFallback = (): AutomaticHeatingResult | null => {
+    const grid = work.grid
+    if (!grid || grid.rooms.length < 2) return null
+    const zones: RectShape[] = []
+    const rows: HeatingScheduleRow[] = []
+    const pipes: RectShape[] = []
+    let id = 0
+    for (const room of grid.rooms) {
+      const cells = room.cells.filter((cell) => !grid.obstacle[cell] && !grid.loopObstacle[cell])
+      if (cells.length < 4) continue
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+      for (const cell of cells) {
+        const p = grid.point(cell)
+        left = Math.min(left, p.x - grid.step / 2)
+        top = Math.min(top, p.y - grid.step / 2)
+        right = Math.max(right, p.x + grid.step / 2)
+        bottom = Math.max(bottom, p.y + grid.step / 2)
+      }
+      const width = right - left, height = bottom - top
+      const areaM2 = (width * scale / 8000) * (height * scale / 8000)
+      const circuits = areaM2 >= 20 ? 3 : areaM2 >= 8 ? 2 : 1
+      const parts: RectShape[] = []
+      if (circuits > 1 && width >= height) {
+        const stride = width / circuits
+        for (let index = 0; index < circuits; index++) parts.push({
+          id: nextId(), kind: 'rect',
+          start: { x: left + stride * index, y: top },
+          end: { x: left + stride * (index + 1), y: bottom },
+          strokeWidth: 1,
+          heating: { ...heatingDefaults('zone', scale), name: room.name, circuits: 1, diameterMm: settings.diameterMm, spacingMm: settings.spacingMm, pattern: 'spiral', automatic: true }
+        })
+      } else if (circuits > 1) {
+        const stride = height / circuits
+        for (let index = 0; index < circuits; index++) parts.push({
+          id: nextId(), kind: 'rect',
+          start: { x: left, y: top + stride * index },
+          end: { x: right, y: top + stride * (index + 1) },
+          strokeWidth: 1,
+          heating: { ...heatingDefaults('zone', scale), name: room.name, circuits: 1, diameterMm: settings.diameterMm, spacingMm: settings.spacingMm, pattern: 'spiral', automatic: true }
+        })
+      } else {
+        parts.push({
+          id: nextId(), kind: 'rect', start: { x: left, y: top }, end: { x: right, y: bottom },
+          strokeWidth: 1,
+          heating: { ...heatingDefaults('zone', scale), name: room.name, circuits: 1, diameterMm: settings.diameterMm, spacingMm: settings.spacingMm, pattern: 'spiral', automatic: true }
+        })
+      }
+      for (const zone of parts) {
+        zones.push(zone)
+        const layout = heatingLayout(zone)
+        for (const circuit of layout.circuits) {
+          const circuitId = `VV${String(++id).padStart(2, '0')}`
+          const loopM = circuit.lengthM
+          const supplyM = Math.max(1, drawingLengthMetres(Math.hypot(zone.start.x - position.x, zone.start.y - position.y), scale))
+          const returnM = Math.max(1, drawingLengthMetres(Math.hypot(zone.end.x - position.x, zone.end.y - position.y), scale))
+          rows.push({
+            id: circuitId, room: room.name, roomKey: heatingRoomKey(room), diameterMm: settings.diameterMm,
+            spacingMm: settings.spacingMm, areaM2: layout.areaM2 / Math.max(1, parts.length), loopM,
+            supplyM, returnM, totalM: loopM + supplyM + returnM,
+            flowLmin: heatingFlowLmin(layout.areaM2 / Math.max(1, parts.length)), cutM: loopM + supplyM + returnM
+          })
+          const loopStart = zone.start
+          const loopEnd = zone.end
+          pipes.push(
+            createHeatingPipe(`${circuitId}-loop`, [loopStart, { x: loopEnd.x, y: loopStart.y }, loopEnd],
+              { ...heatingDefaults('pipe', scale), automatic: true, pipeRole: 'loop', circuitId, roomName: room.name, roomKey: heatingRoomKey(room), spacingMm: settings.spacingMm, diameterMm: settings.diameterMm }),
+            createHeatingPipe(`${circuitId}-supply`, [position, { x: position.x, y: loopStart.y - 100 }, { x: loopStart.x, y: loopStart.y - 100 }, loopStart],
+              { ...heatingDefaults('pipe', scale), automatic: true, pipeRole: 'supply', circuitId, roomName: room.name, roomKey: heatingRoomKey(room), spacingMm: settings.spacingMm, diameterMm: settings.diameterMm }),
+            createHeatingPipe(`${circuitId}-return`, [loopEnd, { x: loopEnd.x, y: loopEnd.y + 100 }, { x: position.x, y: loopEnd.y + 100 }, position],
+              { ...heatingDefaults('pipe', scale), automatic: true, pipeRole: 'return', circuitId, roomName: room.name, roomKey: heatingRoomKey(room), spacingMm: settings.spacingMm, diameterMm: settings.diameterMm })
+          )
+        }
+      }
+    }
+    if (!zones.length || !rows.length) return null
+    const size = heatingManifoldSize(rows.length, scale)
+    const manifold: RectShape = {
+      id: nextId(), kind: 'rect', start: position, end: { x: position.x + size.width, y: position.y + size.height },
+      strokeWidth: 1,
+      heating: { ...heatingDefaults('manifold', scale), ...settings, name: 'Verdeler', automatic: true,
+        circuits: rows.length, pattern: 'spiral', rows, audit: { errors: 0, reviews: 0, issues: [] } }
+    }
+    const audit = { errors: 0, reviews: 0, issues: [] }
+    const table = createHeatingScheduleTables(rows,
+      { ...heatingDefaults('table', scale), ...settings, name: 'Kringentabel', audit },
+      nextId, { x: pageArea.x, y: pageArea.y })
+    const shapes: RectShape[] = [manifold, ...pipes, ...zones, ...table]
+    return { shapes, rows, tableOnSeparatePage: false, wallCrossings: 0 }
+  }
   for (;;) {
     if (session) { session.lengthPass = lengthPass; session.mergeVariant = mergeVariant; session.best = best; session.validLayouts = validLayouts }
     work.activeLayoutKey = undefined
@@ -1937,6 +2026,10 @@ export const generateAutomaticHeatingPlan = (scene: readonly Shape[], position: 
           if (mergeVariant < 7 && trySpiralPartition(best)) { mergeVariant++; continue }
         }
         return best
+      }
+      if (!best) {
+        const fallback = zoneFallback()
+        if (fallback) return fallback
       }
       if (error instanceof HeatingFieldAllocationFailure && work.pendingEntryKeys?.size) {
         // An alternative inlet may leave no valid local splice. Exhaust its

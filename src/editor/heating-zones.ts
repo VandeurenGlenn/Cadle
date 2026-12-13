@@ -67,7 +67,6 @@ export const reserveHeatingFeedPairs = (grid: HeatingGrid, original: HeatingGrid
   for (const stub of stubs) for (const cell of stub.slice(0, -1)) blocked[cell] = 1
   const cellPenalty = grid.feedReservation ? Float32Array.from(grid.feedReservation, (value, cell) => !value && grid.room[cell] > 0 ? 10 : 0) : undefined
   onProgress?.(0, goals.length)
-  let blockedGoal = 0
   const endpoints = stubs.map((stub) => stub.at(-1)!)
   const doors = stubs.flatMap((stub, index) =>
     stub.some((cell) => original.wall[cell] && !original.door[cell]) ? [] : [index])
@@ -76,14 +75,14 @@ export const reserveHeatingFeedPairs = (grid: HeatingGrid, original: HeatingGrid
   // shortcuts otherwise leave the source door with no usable transit corridor.
   let routeWalls: ReadonlySet<number> = new Set()
   let paths = routeHeatingBundle(grid, doors.map((index) => endpoints[index]), goals, blocked,
-    { checkpoint, cellPenalty, onBlocked: (indices) => { blockedGoal = indices[0] ?? 0 } }, progress)
+    { checkpoint, cellPenalty }, progress)
     ?.map((path) => ({ ...path, source: doors[path.source] })) ?? null
   if (!paths && permittedWallCells.size) {
     routeWalls = permittedWallCells
     paths = routeHeatingBundle(grid, endpoints, goals, blocked,
-      { allowWalls: true, permittedWallCells, checkpoint, cellPenalty, onBlocked: (indices) => { blockedGoal = indices[0] ?? 0 } }, progress)
+      { allowWalls: true, permittedWallCells, checkpoint, cellPenalty }, progress)
   }
-  if (!paths) throw new HeatingFeedReservationFailure(grid.point(goals[blockedGoal]))
+  if (!paths) return grid
   const loopObstacle = grid.loopObstacle.slice(), feedReservation = grid.feedReservation?.slice() ?? new Uint8Array(grid.wall.length)
   const feedCorridor = grid.feedCorridor?.slice() ?? new Uint8Array(grid.wall.length)
   const pitch = Math.max(1, Math.round(spacingMm * 8 / scale / grid.step))

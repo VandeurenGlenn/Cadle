@@ -61,6 +61,8 @@ const areaPartitions = new WeakMap<Int32Array | Uint8Array, Map<string, ReturnTy
 export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[], settings: HeatingAreaSettings, scale: DrawingScale, source: Point,
   options: { fieldEntryVariants?: ReadonlyMap<string, number>; measuredLeads?: readonly HeatingMeasuredLead[]; entryVariants?: ReadonlyMap<string, number>; targets: ReadonlyMap<string, number>; omitted?: ReadonlySet<number>; leads?: Int32Array; checkpoint: () => void;
     nativeGrid?: HeatingGrid; capacity?: number; preferredMaxM?: number; fixedCounts?: boolean; reserveFeeds?: boolean; allowPatchJoining?: boolean; allocationVariant?: number;
+    skipCount?: { roomKey: string; count: number };
+    onFieldSearch?: (join: string, attempt: string) => void;
     onParts?: (group: string, parts: { room: string; areaM2: number; boundaries: Point[][] }[]) => void;
     onRejectedPart?: (room: string, area: HeatingArea, trace?: HeatingAreaTrace) => void;
     onRoom?: (name: string, completed: number, total: number) => void }): HeatingAreaFieldsResult => {
@@ -173,7 +175,7 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
   }
   const joinPatch = (jobs: HeatingSpiralField[], patch: HeatingSpiralField) =>
     joinHeatingFieldPatch(jobs, patch, native, scene, settings, scale, { source, feedPipes, checkpoint, obstacles, completeM, raster,
-      reserveFeeds: options.reserveFeeds, feedCorridor: grid.feedCorridor })
+      reserveFeeds: options.reserveFeeds, feedCorridor: grid.feedCorridor, onSearch: options.onFieldSearch })
   type Proposal = { jobs: HeatingSpiralField[]; count: number; maxM: number; key: string; gapM2: number; reviewM2: number }
   const overPreferred = (length: number) => Math.max(0, length - preferredMaxM)
   const compareProposal = (a: Proposal, b: Proposal) => a.reviewM2 - b.reviewM2 ||
@@ -190,7 +192,13 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
     const keys = new Set(group.members?.map((member) => member.key) ?? [heatingRoomKey(group)])
     const parts = native.rooms.filter((room) => keys.has(heatingRoomKey(room))).flatMap((room) => {
       const doors = room.cells.filter((cell) => native.door[cell]).map(native.point)
-      const entry = [...doors].sort((a, b) => lead(a) - lead(b))[0] ?? source
+      const wallEntries = (grid.feedPaths ?? []).flatMap((path) => {
+        const end = path.at(-1)
+        return end !== undefined && native.room[end] === room.id && path.some((cell) => native.wall[cell] && !native.door[cell])
+          ? [native.point(end)] : []
+      })
+      const entries = wallEntries.length ? wallEntries : doors
+      const entry = [...entries].sort((a, b) => lead(a) - lead(b))[0] ?? source
       const wallArea = preparedFeeds ? heatingAreaFromCells(native,
         room.cells.filter((cell) => !options.omitted?.has(cell) && !native.wall[cell]), entry) : undefined
       // Fixture footprints are hard obstacles, but they are not walls. Inset
@@ -215,7 +223,7 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
           const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
           return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
         })))
-        area.entry = [...doors].sort((a, b) => distanceToArea(a) - distanceToArea(b) || lead(a) - lead(b))[0] ?? entry
+        area.entry = [...entries].sort((a, b) => distanceToArea(a) - distanceToArea(b) || lead(a) - lead(b))[0] ?? entry
         if (centreFloor) centreFloor.entry = area.entry
         const eligible = heatingAreaSurface(centreFloor ?? insetHeatingArea(area, physicalEdge)) * (scale / 8000) ** 2
         // Feed bundles can isolate a tiny strip too narrow for an R80 return.
@@ -246,13 +254,19 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
       roomMembers: [{ key: heatingRoomKey(part.room), name: part.room.name }], areaM2,
       spacingMinMm: settings.spacingMm, spacingMaxMm: settings.spacingMm }
     }
-    const counts = options.fixedCounts ? [target] : [...new Set([target, target + 1, target + 2, Math.max(large.length, target - 1), Math.max(large.length, target - 2)])]
+    const counts = (options.fixedCounts ? [target] : [...new Set([target, target + 1, target + 2, Math.max(large.length, target - 1), Math.max(large.length, target - 2)])])
+      .filter((count) => options.skipCount?.roomKey !== heatingRoomKey(group) || options.skipCount.count !== count)
+    const otherGroups = grid.rooms.filter((room) => room.id !== group.id && (options.targets.get(heatingRoomKey(room)) ?? 0) > 0).length
     for (const count of counts) {
       // A room may use fewer groups within the authorised fallback length so
       // another room can keep its entrance open with a separate circuit.
       // The global allocation compares these complete alternatives afterwards.
-      if (count > target && proposals.some((proposal) => proposal.count === target && proposal.reviewM2 <= 1e-7 && proposal.maxM <= (preparedFeeds ? limits.maxCircuitLengthM : Math.min(limits.maxCircuitLengthM, preferredMaxM)) + .05)) continue
-      if (count < large.length || count > capacity - Math.max(0, grid.rooms.length - 1)) continue
+      // A valid mixed target is not a reason to prune a permitted extra
+      // circuit: splitting a concave floor can yield accessible spirals.
+      if (count > target && proposals.some((proposal) => proposal.count === target && proposal.reviewM2 <= 1e-7 &&
+        proposal.maxM <= Math.min(limits.maxCircuitLengthM, preferredMaxM) + .05 &&
+        (!settings.preferSpiral || proposal.jobs.every((job) => job.pattern === 'spiral')))) continue
+      if (count < large.length || count > capacity - otherGroups) continue
       // A small pocket may share a circuit only when that connection leaves
       // the feed bundle open. Otherwise allocate it one of the available
       // circuits, rather than bridging across every other room's leads.
@@ -260,10 +274,9 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
       // landing its own loop can keep the main feed corridor open while a
       // larger adjacent pocket safely shares a neighbouring room's circuit.
       let separateChoices: typeof small[] = [[]]
-      const rank = (choice: typeof small) => choice.length === 1 ? 0 : choice.length ? choice.length : 1
       for (const part of small) {
         separateChoices = [...separateChoices, ...separateChoices.filter((choice) => choice.length < count - large.length).map((choice) => [...choice, part])]
-          .sort((a, b) => rank(a) - rank(b) || b.reduce((sum, p) => sum + p.eligible, 0) - a.reduce((sum, p) => sum + p.eligible, 0)).slice(0, 32)
+          .sort((a, b) => b.length - a.length || b.reduce((sum, p) => sum + p.eligible, 0) - a.reduce((sum, p) => sum + p.eligible, 0)).slice(0, 32)
       }
       // First solve allocation with complete, independently accessible coils.
       // A spare authorised circuit is preferable to chaining remote pockets.
@@ -318,7 +331,8 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
               const cacheKey = JSON.stringify([part.area, part.centreFloor, assigned[i], partSettings, partitionVariant, scale, source,
                 options.measuredLeads?.filter((sample) => sample.roomId === part.room.id), [...fieldEntryVariants]])
               const entry = part.area.entry
-              const doorEntry = native.door[native.index(entry)]
+              const doorEntry = native.door[native.index(entry)] || grid.feedPaths?.some((path) =>
+                path.at(-1) === native.index(entry) && path.some((cell) => native.wall[cell] && !native.door[cell]))
               if (!partitions.has(cacheKey)) {
                 // Use the actual room doorway for inlet orientation. The
                 // length lower bound cannot see the other heating fields;

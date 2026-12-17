@@ -309,8 +309,8 @@ export const heatingCurveWallConflict = (grid: HeatingGrid, pieces: readonly { a
 // to a long detour, but still costs more than an equally short open doorway.
 export const wallStepCost = (grid: HeatingGrid, from: number, to: number, options: HeatingRoutingOptions): number => {
   const pitch = options.lanePitchCells ?? 1
-  const axis = Math.abs(to - from) === 1 ? Math.floor(to / grid.width) : to % grid.width
-  const extra = (options.cellPenalty?.[to] ?? 0) + (pitch > 1 && axis % pitch !== 0 ? options.lanePenalty?.[to] ?? 0 : 0)
+  const extra = (options.cellPenalty?.[to] ?? 0) + (pitch > 1 &&
+    (Math.abs(to - from) === 1 ? Math.floor(to / grid.width) : to % grid.width) % pitch !== 0 ? options.lanePenalty?.[to] ?? 0 : 0)
   if (grid.door[to] && !grid.door[from] && options.preferredDoors?.size && !options.preferredDoors.has(to)) return extra + drawingUnitsForMetres(.5, grid.drawingScale ?? 100) / grid.step
   if (!grid.wall[to] || grid.door[to]) return extra
   if (grid.wall[from] && !grid.door[from]) return extra + 4
@@ -372,7 +372,8 @@ const continuousHeatingPaths = new WeakMap<number[], Point[]>()
 export const heatingPathPoints = (grid: HeatingGrid, path: number[]) =>
   continuousHeatingPaths.get(path)?.map((p) => ({ ...p })) ?? path.map(grid.point)
 
-type RoutingWorkspace = { cost: Float64Array; previous: Int32Array; visited: Uint32Array; closed: Uint32Array; generation: number; lowerCost?: Float64Array; lowerClosed?: Uint8Array; laneShift?: Int8Array; cornerRadius?: Uint16Array }
+type RoutingWorkspace = { cost: Float64Array; previous: Int32Array; visited: Uint32Array; closed: Uint32Array; generation: number;
+  freeVisited?: Uint32Array; freeValues?: Uint8Array; lowerCost?: Float64Array; lowerClosed?: Uint8Array; laneShift?: Int8Array; cornerRadius?: Uint16Array }
 // A wall mask belongs to one immutable grid. Generation stamps avoid allocating and
 // clearing millions of state slots on every route; a new grid gets a fresh workspace.
 const routingWorkspaces = new WeakMap<Uint8Array, RoutingWorkspace>()
@@ -384,11 +385,35 @@ const interruptedArcSearches = new WeakMap<Uint8Array, { key: string; generation
 const routeWithBends = (grid: HeatingGrid, start: number, end: number, options: HeatingRoutingOptions): number[] | null => {
   const { width, height } = grid, size = width * height, reach = Math.max(2, options.radiusCells ?? 2)
   const directions = [1, width, -1, -width]
-  const validStep = (a: number, b: number) => b >= 0 && b < size && Math.abs(a % width - b % width) + Math.abs(Math.floor(a / width) - Math.floor(b / width)) === 1
-  const free = (i: number) => i >= 0 && i < size && !grid.obstacle[i] && (!options.requiredCorridor || options.requiredCorridor.has(i)) && (options.roomId === undefined || grid.room[i] === options.roomId) && heatingWallAllowed(grid, i, options) &&
-    (i === start || !options.goalRegion && i === end || !options.occupied?.has(i) && (!options.pointFree || options.pointFree(grid.point(i))))
-  if (!free(start) || !options.goalRegion && !free(end)) return null
+  const validStep = (a: number, b: number) => {
+    if (b < 0 || b >= size) return false
+    const difference = b - a
+    return difference === width || difference === -width ||
+      difference === 1 && b % width !== 0 || difference === -1 && a % width !== 0
+  }
   const first: number[] = [start], last: number[] = [end]
+  let workspace = routingWorkspaces.get(grid.wall)
+  if (!workspace) {
+    workspace = { cost: new Float64Array(size * 4), previous: new Int32Array(size * 4), visited: new Uint32Array(size * 4), closed: new Uint32Array(size * 4), generation: 0 }
+    routingWorkspaces.set(grid.wall, workspace)
+  }
+  if (workspace.generation >= 0xffffffff) {
+    workspace.visited.fill(0); workspace.closed.fill(0); workspace.freeVisited?.fill(0); workspace.generation = 0
+  }
+  const generation = ++workspace.generation
+  const freeVisited = workspace.freeVisited ??= new Uint32Array(size)
+  const freeValues = workspace.freeValues ??= new Uint8Array(size)
+  const free = (i: number) => {
+    if (i < 0 || i >= size) return false
+    if (freeVisited[i] === generation) return Boolean(freeValues[i])
+    const result = !grid.obstacle[i] && (!options.requiredCorridor || options.requiredCorridor.has(i)) &&
+      (options.roomId === undefined || grid.room[i] === options.roomId) && heatingWallAllowed(grid, i, options) &&
+      (i === start || !options.goalRegion && i === end || !options.occupied?.has(i) &&
+        (!options.pointFree || options.pointFree(grid.point(i))))
+    freeVisited[i] = generation; freeValues[i] = Number(result)
+    return result
+  }
+  if (!free(start) || !options.goalRegion && !free(end)) return null
   for (let n = 0; n < Math.ceil(reach / 2); n++) {
     if (options.startDirection !== undefined) {
       const a = first.at(-1)!, b = a + options.startDirection
@@ -405,32 +430,38 @@ const routeWithBends = (grid: HeatingGrid, start: number, end: number, options: 
   // Rays leave room for a fillet, but the square rays themselves do not cover
   // its inside arc. Check that envelope while searching, so a rejected rounded
   // corner leads to another route rather than rejecting the whole circuit.
+  const cornerSamples: { x: number; y: number }[][] = []
   const cornerFree = (cell: number, incoming: number, outgoing: number) => {
     if (incoming === outgoing) return true
     const a = directions[incoming], b = directions[outgoing]
     const ux = Math.abs(a) === 1 ? a : 0, uy = Math.abs(a) === width ? a / width : 0
     const vx = Math.abs(b) === 1 ? b : 0, vy = Math.abs(b) === width ? b / width : 0
     const radius = reach / 2, x = cell % width - ux * radius + vx * radius, y = Math.floor(cell / width) - uy * radius + vy * radius
-    const angle = Math.atan2(-vy, -vx), sign = ux * vy - uy * vx
-    for (let n = 0; n <= 12; n++) {
-      const theta = angle + sign * Math.PI / 2 * n / 12
-      const xx = heatingGridRound(x + radius * Math.cos(theta)), yy = heatingGridRound(y + radius * Math.sin(theta))
+    const key = incoming * 4 + outgoing
+    let samples = cornerSamples[key]
+    if (!samples) {
+      const angle = Math.atan2(-vy, -vx), sign = ux * vy - uy * vx
+      samples = Array.from({ length: 13 }, (_, n) => {
+        const theta = angle + sign * Math.PI / 2 * n / 12
+        return { x: radius * Math.cos(theta), y: radius * Math.sin(theta) }
+      })
+      cornerSamples[key] = samples
+    }
+    for (const sample of samples) {
+      const xx = heatingGridRound(x + sample.x), yy = heatingGridRound(y + sample.y)
       if (xx < 0 || yy < 0 || xx >= width || yy >= height || !free(yy * width + xx)) return false
-      if (options.pointFree && !options.pointFree({ x: grid.origin.x + (x + radius * Math.cos(theta)) * grid.step,
-        y: grid.origin.y + (y + radius * Math.sin(theta)) * grid.step })) return false
+      if (options.pointFree && !options.pointFree({ x: grid.origin.x + (x + sample.x) * grid.step,
+        y: grid.origin.y + (y + sample.y) * grid.step })) return false
     }
     return true
   }
 
-  let workspace = routingWorkspaces.get(grid.wall)
-  if (!workspace) {
-    workspace = { cost: new Float64Array(size * 4), previous: new Int32Array(size * 4), visited: new Uint32Array(size * 4), closed: new Uint32Array(size * 4), generation: 0 }
-    routingWorkspaces.set(grid.wall, workspace)
-  }
-  if (workspace.generation >= 0xffffffff) { workspace.visited.fill(0); workspace.closed.fill(0); workspace.generation = 0 }
-  const generation = ++workspace.generation, { cost, previous, visited, closed } = workspace, heap = new MinHeap()
-  let heuristic = (i: number) => Math.max(0, Math.abs(i % width - target % width) + Math.abs(Math.floor(i / width) - Math.floor(target / width)) -
-    (options.goalRegion ? (options.goalRadiusCells ?? 0) * Math.SQRT2 : 0)) * (options.preferredCorridor ? .9 : 1)
+  const { cost, previous, visited, closed } = workspace, heap = new MinHeap()
+  const targetX = target % width, targetY = Math.floor(target / width)
+  const goalOffset = options.goalRegion ? (options.goalRadiusCells ?? 0) * Math.SQRT2 : 0
+  const heuristicWeight = options.preferredCorridor ? .9 : 1
+  let heuristic = (i: number) => Math.max(0, Math.abs(i % width - targetX) + Math.abs(Math.floor(i / width) - targetY) -
+    goalOffset) * heuristicWeight
   if (options.obstacleHeuristic) {
     const lower = workspace.lowerCost ??= new Float64Array(size), settled = workspace.lowerClosed ??= new Uint8Array(size), reverse = new MinHeap()
     lower.fill(Infinity); settled.fill(0)
@@ -532,6 +563,19 @@ const routeWithArcs = (grid: HeatingGrid, start: number, end: number, options: H
     try { return interrupted.run() }
     catch (error) { interruptedArcSearches.set(grid.wall, interrupted); throw error }
   }
+  const nonnegative = (values?: Iterable<number>) => {
+    if (!values) return true
+    let count = 0
+    for (const value of values) {
+      if (++count % 4096 === 0) checkpoint()
+      if (!Number.isFinite(value) || value < 0) return false
+    }
+    return true
+  }
+  // Only use the geometric cost as a lower bound when every possible
+  // additional step charge is nonnegative.
+  const boundedCosts = (options.wallEntryPenalty ?? 24) >= 0 && (options.manifoldAccess?.entryPenalty ?? 0) >= 0 &&
+    (grid.drawingScale ?? 100) > 0 && nonnegative(options.cellPenalty) && nonnegative(options.lanePenalty) && nonnegative(options.congestion?.values())
   if (workspace.generation >= 0xffffffff) { workspace.visited.fill(0); workspace.closed.fill(0); workspace.generation = 0 }
   const generation = ++workspace.generation, { cost, previous, visited, closed } = workspace, heap = new MinHeap()
   let heuristic = (cell: number) => Math.max(0, Math.hypot(cell % width - end % width, Math.floor(cell / width) - Math.floor(end / width)) -
@@ -569,10 +613,24 @@ const routeWithArcs = (grid: HeatingGrid, start: number, end: number, options: H
   const offsets = Array.from({ length: shiftCount }, (_, i) =>
     Math.max(1, Math.round(1 + i * (radius * 2 - 2) / Math.max(1, shiftCount - 1))))
   const shifts = options.continuousTurns ? [...new Set(offsets)].map((offset) => heatingLaneShift(radius, offset)).filter((value) => value !== undefined) : []
+  const sampleCount = Math.max(8, Math.ceil(radius * Math.PI)), cellMm = grid.step * (grid.drawingScale ?? 100) / 8
+  const arcSamples = new Map<string, { x: number; y: number }[]>()
+  const samplesForArc = (heading: number, outgoing: number, bend: number) => {
+    const key = `${heading}:${outgoing}:${bend}`, cached = arcSamples.get(key)
+    if (cached) return cached
+    const [ux, uy] = vectors[heading], [vx, vy] = vectors[outgoing]
+    const angle = Math.atan2(-vy, -vx), sign = ux * vy - uy * vx
+    const count = Math.max(sampleCount, Math.ceil(bend * Math.PI))
+    const samples = Array.from({ length: count }, (_, index) => {
+      const theta = angle + sign * Math.PI / 2 * (index + 1) / count
+      return { x: bend * Math.cos(theta), y: bend * Math.sin(theta) }
+    })
+    arcSamples.set(key, samples)
+    return samples
+  }
   for (let heading = 0; heading < 4; heading++) if (options.startDirection === undefined || directions[heading] === options.startDirection) {
     const state = start * 4 + heading; cost[state] = 0; previous[state] = -1; visited[state] = generation; heap.push(state, 0)
   }
-  const sampleCount = Math.max(8, Math.ceil(radius * Math.PI)), cellMm = grid.step * (grid.drawingScale ?? 100) / 8
   const limit = Math.min(size * 4, 400000, Math.ceil(80000 * (25 / cellMm) ** 2))
   let explored = 0, iterations = 0, initialised = false, inFlight = -1
   const search = (): number[] | null => {
@@ -643,26 +701,29 @@ const routeWithArcs = (grid: HeatingGrid, start: number, end: number, options: H
       const turn = outgoing !== heading, [vx, vy] = vectors[outgoing]
       const xx = x + (turn ? (ux + vx) * bend : ux), yy = y + (turn ? (uy + vy) * bend : uy)
       if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue
-      const destination = yy * width + xx
+      const destination = yy * width + xx, nextState = destination * 4 + outgoing
+      // Closed states cannot be updated, regardless of the incoming geometry.
+      if (closed[nextState] === generation) continue
+      const base = turn ? bend * (Math.PI / 2 + .6) : 1
+      if (boundedCosts && visited[nextState] === generation && cost[state] + base >= cost[nextState]) continue
       if (!free(destination)) continue
-      let extra = turn ? bend * (Math.PI / 2 + .6) : 1, valid = true
+      let extra = base, valid = true
       if (turn) {
         // Keep virtual control legs within static walls and furnishings. Only
         // occupancy and corridor masks describe physical tubes, so those are
         // checked on the actual arc instead of its discarded square corner.
         if (!options.continuousTurns) for (let n = 1; n <= bend; n++) if (!staticFree(cell + directions[heading] * n) || !staticFree(cell + directions[heading] * bend + directions[outgoing] * n)) { valid = false; break }
         if (!valid) continue
-        const cx = x + vx * bend, cy = y + vy * bend, angle = Math.atan2(-vy, -vx), sign = ux * vy - uy * vx
+        const cx = x + vx * bend, cy = y + vy * bend
         let before = cell
-        for (let n = 1; n <= Math.max(sampleCount, Math.ceil(bend * Math.PI)); n++) {
-          const theta = angle + sign * Math.PI / 2 * n / Math.max(sampleCount, Math.ceil(bend * Math.PI))
-          const px = heatingGridRound(cx + bend * Math.cos(theta)), py = heatingGridRound(cy + bend * Math.sin(theta))
+        for (const sample of samplesForArc(heading, outgoing, bend)) {
+          const sampleX = cx + sample.x, sampleY = cy + sample.y
+          const px = heatingGridRound(sampleX), py = heatingGridRound(sampleY)
           if (px < 0 || py < 0 || px >= width || py >= height) { valid = false; break }
           const at = py * width + px
           const exact = options.pointFree
             ? staticFree(at) && !options.occupied?.has(at) && (!options.requiredCorridor || options.requiredCorridor.has(at)) &&
-              options.pointFree({ x: grid.origin.x + (cx + bend * Math.cos(theta)) * grid.step,
-                y: grid.origin.y + (cy + bend * Math.sin(theta)) * grid.step })
+              options.pointFree({ x: grid.origin.x + sampleX * grid.step, y: grid.origin.y + sampleY * grid.step })
             : free(at)
           if (!exact) { valid = false; break }
           if (at !== before) extra += wallStepCost(grid, before, at, options) + (options.congestion?.get(at) ?? 0) * 30
@@ -670,8 +731,8 @@ const routeWithArcs = (grid: HeatingGrid, start: number, end: number, options: H
         }
       } else extra += wallStepCost(grid, cell, destination, options) + (options.congestion?.get(destination) ?? 0) * 30
       if (!valid) continue
-      const nextState = destination * 4 + outgoing, nextCost = cost[state] + extra
-      if (closed[nextState] === generation || visited[nextState] === generation && nextCost >= cost[nextState]) continue
+      const nextCost = cost[state] + extra
+      if (visited[nextState] === generation && nextCost >= cost[nextState]) continue
       const priority = nextCost + heuristic(destination) * searchWeight
       cost[nextState] = nextCost; previous[nextState] = state; visited[nextState] = generation
       if (laneShift) laneShift[nextState] = 0
@@ -686,11 +747,14 @@ const routeWithArcs = (grid: HeatingGrid, start: number, end: number, options: H
       const vx = -uy * side, vy = ux * side
       const xx = x + ux * shift.run + vx * shift.lateral, yy = y + uy * shift.run + vy * shift.lateral
       if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue
-      const destination = yy * width + xx
+      const destination = yy * width + xx, nextState = destination * 4 + heading
+      if (closed[nextState] === generation) continue
+      const base = shift.length + radius * 1.2
+      if (boundedCosts && visited[nextState] === generation && cost[state] + base >= cost[nextState]) continue
       if (!free(destination)) continue
       // This transition has two bends. Charging almost nothing for them made
       // dozens of tiny S turns cheaper than a clean shared supply corridor.
-      let valid = true, before = cell, extra = shift.length + radius * 1.2
+      let valid = true, before = cell, extra = base
       for (const [along, across] of shift.samples) {
         const px = x + ux * along + vx * across, py = y + uy * along + vy * across
         const ax = heatingGridRound(px), ay = heatingGridRound(py), at = ay * width + ax
@@ -701,8 +765,8 @@ const routeWithArcs = (grid: HeatingGrid, start: number, end: number, options: H
         before = at
       }
       if (!valid) continue
-      const nextState = destination * 4 + heading, nextCost = cost[state] + extra
-      if (closed[nextState] === generation || visited[nextState] === generation && nextCost >= cost[nextState]) continue
+      const nextCost = cost[state] + extra
+      if (visited[nextState] === generation && nextCost >= cost[nextState]) continue
       const priority = nextCost + heuristic(destination) * searchWeight
       cost[nextState] = nextCost; previous[nextState] = state; visited[nextState] = generation; laneShift![nextState] = side * shift.lateral
       heap.push(nextState, priority)

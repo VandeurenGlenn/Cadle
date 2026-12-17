@@ -21,7 +21,7 @@ import { heatingMaterials } from '../../editor/heating-materials.js'
 import { heatingPipeProfile, readHeatingPipeProfiles, saveHeatingPipeProfile, deleteHeatingPipeProfile, applyHeatingPipeProfile, type HeatingPipeProfile } from '../../editor/heating-products.js'
 import { heatingScheduleTotals, heatingPatternLabel, type HeatingData, type HeatingLayout } from '../../editor/heating-plan.js'
 import type { CircuitOperationKind } from '../../editor/circuit-operations.js'
-import { neutralPositionForManufacturer, type ElectricalPhaseConfiguration } from '../../editor/model/electrical.js'
+import { breakerCapacityA, neutralPositionForManufacturer, type ElectricalPhaseConfiguration } from '../../editor/model/electrical.js'
 import { CONNECTION_NAMES, connectionDefaults, type ConnectionKind, type ElectricalConnection } from '../../editor/model/electrical-connection.js'
 import type { ElectricalBoard } from '../../types.js'
 import { electricalRailOptions } from '../../editor/electrical-profile.js'
@@ -377,7 +377,7 @@ export class ObjectPane extends LiteElement {
   }
 
   #onTextInput = (event: Event) => {
-    const input = event.target as HTMLInputElement | null
+    const input = event.target as HTMLTextAreaElement | null
     this._nativeText = input?.value ?? ''
     pubsub.publish('editor.object.update', { text: this._nativeText })
   }
@@ -493,6 +493,7 @@ export class ObjectPane extends LiteElement {
   #updateElectrical = (field: keyof SelectionShapeElectrical, value: string) => {
     const numericFields = new Set([
       'breakerCurrentA',
+      'breakingCapacityA',
       'cableSectionMm2',
       'cableConductors',
       'poles',
@@ -505,7 +506,7 @@ export class ObjectPane extends LiteElement {
           : value === 'true'
         : numericFields.has(field)
           ? value.trim()
-            ? Number(value)
+            ? field === 'breakingCapacityA' ? Math.round(Number(value.replace(',', '.')) * 1000) : Number(value)
             : null
           : value || null
     if (typeof parsed === 'number' && (!Number.isFinite(parsed) || parsed <= 0)) return
@@ -1023,6 +1024,8 @@ export class ObjectPane extends LiteElement {
     const isResidualBreaker = /residual-current/i.test(`${this._nativePath} ${this._nativeName}`)
     const isProtectionDevice = this._nativeCircuitPropertiesEditable
     const breakerCurrentA = this.#effectiveElectrical().breakerCurrentA
+    const capacity = this.#effectiveElectrical().breakingCapacityA
+    const breakerCapacity = this._selectionCount > 1 ? capacity : breakerCapacityA(capacity)
     const boardId = this.#effectiveElectrical().boardId ?? ''
     const railId = this.#effectiveElectrical().railId ?? ''
     const rails = electricalRailOptions(this.boards.find((board) => board.id === boardId), [railId])
@@ -1245,6 +1248,19 @@ ${this.#propertySection('protection', 'Protection', html`
                               <option value="other">Other</option>
                             </select></label
                           >
+                          ${/\/automaat\.svg$/i.test(this._nativePath) ? html`
+                            <label><span class="native-label">Kortsluitvermogen (kA)</span>
+                              <input class="native-input" type="number" min="0.001" step="0.001"
+                                data-electrical-field="breakingCapacityA"
+                                placeholder=${multiple ? 'Verschillend' : '3'}
+                                .value=${breakerCapacity ? String(breakerCapacity / 1000) : ''}
+                                @change=${(event: Event) => {
+                                  const input = event.target as HTMLInputElement
+                                  if (!input.reportValidity()) return
+                                  this.#updateElectrical('breakingCapacityA', input.value)
+                                  if (!input.value) input.value = String(breakerCapacityA() / 1000)
+                                }}>
+                            </label>` : ''}
                         </div>`}
                     ${isResidualBreaker
                       ? html`<div class="native-row">
@@ -1704,13 +1720,14 @@ ${isProtectionDevice ? html`                    <div class="native-row">
         ${this._nativeSelectedKind === 'text' && !this._nativeRoomLabel ? this.#propertySection('text', 'Text', html`
         ${this._nativeSelectedKind === 'text'
           ? html`
-              <label class="native-label">Text</label>
-              <input
-                type="text"
+              <label class="native-label" for="drawing-text">Text</label>
+              <textarea
+                id="drawing-text"
+                rows="5"
                 class="native-input"
                 .value=${this._nativeText}
                 @input=${this.#onTextInput}
-                placeholder="Label" />
+                placeholder="Label"></textarea>
               <label class="native-label">Font family</label>
               <div class="native-row">
                 <select

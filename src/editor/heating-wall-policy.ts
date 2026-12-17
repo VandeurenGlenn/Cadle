@@ -38,8 +38,8 @@ export const heatingInternalWallCells = (grid: HeatingGrid, scale: number, check
   return cells
 }
 
-/** A fallback is one local internal passage, only when it saves at least two
- * metres versus the real door network. The source room always uses its door. */
+/** A fallback is one local internal passage, only when it saves enough
+ * distance versus the door network. Source-room walls require explicit permission. */
 export const heatingFallbackPassage = (grid: HeatingGrid, source: Point, target: Point, scale: number,
   options: { allowSource?: boolean; sourceOnly?: boolean; minSavingM?: number; checkpoint?: () => void } = {}) => {
   const region = heatingSourceRoom(grid, source), goal = grid.index(target)
@@ -81,7 +81,8 @@ export const heatingFallbackPassage = (grid: HeatingGrid, source: Point, target:
       const cost = Math.min(from[a] >= 0 && to[b] >= 0 ? from[a] + to[b] : Infinity,
         from[b] >= 0 && to[a] >= 0 ? from[b] + to[a] : Infinity) + 2 * probe / grid.step
       if (!Number.isFinite(cost) || cost + saving > baseline || best && (cost > best.cost || cost === best.cost &&
-        Math.hypot(p.x - source.x, p.y - source.y) >= Math.hypot(grid.point(best.cell).x - source.x, grid.point(best.cell).y - source.y))) continue
+        Math.hypot(p.x - (source.x + target.x) / 2, p.y - (source.y + target.y) / 2) >=
+          Math.hypot(grid.point(best.cell).x - (source.x + target.x) / 2, grid.point(best.cell).y - (source.y + target.y) / 2))) continue
       best = { cell, normal, a: grid.room[a], b: grid.room[b], cost }
     }
   }
@@ -103,9 +104,8 @@ export const heatingFallbackPassage = (grid: HeatingGrid, source: Point, target:
     savedM: Number.isFinite(baseline) ? (baseline - best.cost) * grid.step * scale / 8000 : Infinity } : undefined
 }
 
-/** Doors remain the normal network. At most one source passage and one other
- * local passage may remove a substantial detour. Each is kept as a real,
- * narrow opening, rather than making complete partitions traversable. */
+/** Doors remain the normal network. Local passages may shorten substantial
+ * detours or connect otherwise unreachable rooms through the source wall. */
 export const heatingPlanningPassages = (grid: HeatingGrid, source: Point, scale: number, checkpoint: () => void) => {
   const room = heatingSourceRoom(grid, source)
   if (!room) return []
@@ -128,7 +128,15 @@ export const heatingPlanningPassages = (grid: HeatingGrid, source: Point, scale:
       return candidate ? [candidate] : []
     }).sort((a, b) => b.savedM - a.savedM)
     const best = choices.find((candidate) => result.every((old) => Math.hypot(old.point.x - candidate.point.x, old.point.y - candidate.point.y) > 4000 / scale))
-    if (best) result.push(best)
+    if (best) { result.push(best); break }
+  }
+  for (const candidate of grid.rooms) {
+    if (candidate.id === room.id || candidate.cells.some((cell) => distances[cell] >= 0) ||
+      result.some((passage) => passage.rooms.includes(room.id) && passage.rooms.includes(candidate.id))) continue
+    const target = candidate.cells.find((cell) => !grid.obstacle[cell] && !grid.loopObstacle[cell])
+    if (target === undefined) continue
+    const passage = heatingFallbackPassage(grid, source, grid.point(target), scale, { allowSource: true, sourceOnly: true, checkpoint })
+    if (passage) result.push(passage)
   }
   return result
 }

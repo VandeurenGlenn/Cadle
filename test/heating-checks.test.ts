@@ -89,6 +89,19 @@ test('allows a close supply and return pair inside the manifold connection zone'
   assert.ok(audit.issues.some((issue) => issue.code === 'collision' && issue.severity === 'review' && issue.circuits.includes('VV01')))
 })
 
+test('reports an allowed circuit exceeding the preferred length without hiding the hard limit', () => {
+  const manifold: RectShape = { id: 'm', kind: 'rect', start: { x: 0, y: 0 }, end: { x: 120, y: 64 },
+    heating: { ...heatingDefaults('manifold', 100), preferredCircuitLengthM: 100 } }
+  const loop = pipe('VV01', [{ x: 0, y: 100 }, { x: 80, y: 100 }])
+  const row = heatingSchedule([loop])[0], design = { maxCircuitLengthM: 120 }
+  const audit = (cutM: number) => checkHeatingPlan([manifold, loop], [{ ...row, cutM }], design)
+  assert.ok(!audit(100.05).issues.some((issue) => issue.code === 'length-fallback'))
+  assert.ok(audit(118).issues.some((issue) => issue.code === 'length-fallback' &&
+    issue.severity === 'review' && issue.circuits.includes('VV01') && issue.message.includes('100')))
+  assert.ok(audit(121).issues.some((issue) => issue.code === 'length' && issue.severity === 'error'))
+  assert.ok(!audit(121).issues.some((issue) => issue.code === 'length-fallback'))
+})
+
 test('reports moved manifold, missing circuit parts and cut lengths beyond the configured maximum', () => {
   const shapes: Shape[] = [{ id: 'wall-0', kind: 'wall', start: { x: 400, y: 400 }, end: { x: 800, y: 400 } },
     { id: 'wall-1', kind: 'wall', start: { x: 800, y: 400 }, end: { x: 800, y: 720 } },
@@ -108,6 +121,84 @@ test('reports moved manifold, missing circuit parts and cut lengths beyond the c
   assert.ok(audit.issues.some((i) => i.code === 'length'))
   const incomplete = result.shapes.filter((s) => !(s.heating?.circuitId === 'VV01' && s.heating?.pipeRole === 'return'))
   assert.ok(checkHeatingPlan(incomplete, result.rows).issues.some((i) => i.message.includes('ontbreekt')))
+})
+
+test('audits complete 70m circuits independently of the planner search', () => {
+  const manifold: RectShape = { id: 'm', kind: 'rect', start: { x: 0, y: 0 }, end: { x: 20, y: 120 },
+    heating: { ...heatingDefaults('manifold', 100), automatic: true, circuits: 2,
+      design: { maxCircuitLengthM: 70, allowanceM: 3 }, points: [] } }
+  const pipes = [40, 90].flatMap((y, index) => {
+    const id = `VV0${index + 1}`, endY = y + 24
+    manifold.heating!.points!.push({ x: 0, y: y / 120 }, { x: .1, y: endY / 120 })
+    const loop = pipe(id, [{ x: 160, y }, { x: 2660, y }, { x: 2660, y: endY }, { x: 160, y: endY }])
+    const supply = pipe(`${id}-supply`, [{ x: 0, y }, { x: 160, y }], 'supply')
+    const returning = pipe(`${id}-return`, [{ x: 160, y: endY }, { x: 2, y: endY }], 'return')
+    supply.heating!.circuitId = returning.heating!.circuitId = id
+    return [loop, supply, returning]
+  })
+  const shapes = [manifold, ...pipes], rows = heatingSchedule(shapes)
+  assert.equal(rows.length, 2)
+  assert.ok(rows.every((row) => row.allowanceM === 3 && row.cutM === row.totalM + 3 && row.cutM <= 70.05))
+  assert.equal(checkHeatingPlan(shapes, rows).errors, 0)
+  assert.ok(checkHeatingPlan(shapes, [{ ...rows[0], cutM: 70.06 }]).issues.some((issue) =>
+    issue.code === 'length' && issue.severity === 'error' && issue.circuits.includes('VV01')))
+  manifold.start.x += 50; manifold.end.x += 50
+  const moved = checkHeatingPlan(shapes, rows, { maxCircuitLengthM: 20 })
+  assert.ok(moved.issues.some((issue) => issue.code === 'continuity' && issue.message.includes('verdeler')))
+  assert.ok(moved.issues.some((issue) => issue.code === 'length'))
+  const incomplete = shapes.filter((shape) => !(shape.heating?.circuitId === 'VV01' && shape.heating?.pipeRole === 'return'))
+  assert.ok(checkHeatingPlan(incomplete, rows).issues.some((issue) =>
+    issue.code === 'continuity' && issue.circuits.includes('VV01') && issue.message.includes('ontbreekt')))
+})
+
+test('uses stored design limits and reserve when a schedule row has no cut length', () => {
+  const loop = pipe('VV01', [{ x: 0, y: 100 }, { x: 80, y: 100 }])
+  loop.heating!.design = { maxCircuitLengthM: 70, allowanceM: 3 }
+  const row = { ...heatingSchedule([loop])[0], totalM: 68, cutM: undefined, allowanceM: undefined }
+  const lengthIssues = (shapes: RectShape[], scheduleRow = row, design?: { maxCircuitLengthM: number; allowanceM?: number }) =>
+    checkHeatingPlan(shapes, [scheduleRow], design).issues.filter((issue) => issue.code === 'length')
+  assert.equal(lengthIssues([loop]).length, 1, 'pipe design supplies the hard limit and reserve')
+  const manifold: RectShape = { id: 'm', kind: 'rect', start: { x: 0, y: 0 }, end: { x: 120, y: 64 },
+    heating: { ...heatingDefaults('manifold', 100), design: { maxCircuitLengthM: 80, allowanceM: 3 } } }
+  assert.equal(lengthIssues([manifold, loop]).length, 0, 'manifold design takes precedence over pipe design')
+  assert.equal(lengthIssues([manifold, loop], row, { maxCircuitLengthM: 70, allowanceM: 3 }).length, 1)
+  assert.equal(lengthIssues([loop], { ...row, allowanceM: 0 }).length, 0, 'an explicit zero reserve remains zero')
+  assert.equal(lengthIssues([loop], { ...row, cutM: 70.05 }).length, 0, 'an existing cut length already includes reserve')
+})
+
+test('keeps each circuit and pipe design independent without a global design', () => {
+  const first = pipe('VV01', [{ x: 0, y: 100 }, { x: 7, y: 100 }, { x: 7, y: 180 }])
+  const second = pipe('VV02', [{ x: 200, y: 100 }, { x: 207, y: 100 }, { x: 207, y: 180 }])
+  first.heating!.design = { maxCircuitLengthM: 70, allowanceM: 3, minBendRadiusMm: 80 }
+  second.heating!.design = { maxCircuitLengthM: 80, allowanceM: 1, minBendRadiusMm: 100 }
+  first.heating!.bendRadiusMm = second.heating!.bendRadiusMm = 80
+  const rows = heatingSchedule([first, second]).map((row) => ({ ...row, totalM: 68, cutM: undefined, allowanceM: undefined }))
+  for (const shapes of [[first, second], [second, first]]) {
+    const issues = checkHeatingPlan(shapes, rows).issues
+    assert.deepEqual(issues.filter((issue) => issue.code === 'length').map((issue) => issue.circuits), [['VV01']])
+    assert.deepEqual(issues.filter((issue) => issue.code === 'bend').map((issue) => issue.circuits), [['VV02']])
+  }
+  const global = checkHeatingPlan([first, second], rows, { maxCircuitLengthM: 80, allowanceM: 0, minBendRadiusMm: 80 })
+  assert.ok(!global.issues.some((issue) => issue.code === 'length' || issue.code === 'bend'))
+  const interrupted = new Error('stop row audit')
+  assert.throws(() => checkHeatingPlan([], rows, undefined, [], { checkpoint: () => { throw interrupted } }),
+    (error) => error === interrupted)
+})
+
+test('calculates schedule reserve separately for each circuit without a manifold design', () => {
+  const first = pipe('VV01', [{ x: 0, y: 100 }, { x: 5440, y: 100 }])
+  const second = pipe('VV02', [{ x: 0, y: 200 }, { x: 5440, y: 200 }])
+  first.heating!.design = { maxCircuitLengthM: 70, allowanceM: 3 }
+  second.heating!.design = { maxCircuitLengthM: 80, allowanceM: 1 }
+  for (const shapes of [[first, second], [second, first]]) {
+    const rows = heatingSchedule(shapes)
+    assert.deepEqual(rows.map((row) => row.allowanceM), [3, 1])
+    assert.deepEqual(rows.map((row) => row.cutM), rows.map((row) => row.totalM + row.allowanceM!))
+    assert.deepEqual(checkHeatingPlan(shapes, rows).issues.filter((issue) => issue.code === 'length').map((issue) => issue.circuits), [['VV01']])
+  }
+  const manifold: RectShape = { id: 'm', kind: 'rect', start: { x: 0, y: 0 }, end: { x: 120, y: 64 },
+    heating: { ...heatingDefaults('manifold', 100), design: { allowanceM: 2 } } }
+  assert.deepEqual(heatingSchedule([manifold, first, second]).map((row) => row.allowanceM), [2, 2])
 })
 
 test('uses supplied room loads, explicit reserve and delta T and keeps assumptions in export', () => {
@@ -201,6 +292,8 @@ test('focused geometry checks compare new pipes with existing ones without repea
   assert.equal(full.issues.filter((issue) => issue.code === 'collision').length, 1, 'multi-bucket crossing must be reported once')
   const focused = checkHeatingPlan(shapes, [], undefined, [], { focusPipeIds: new Set([first.id]) })
   assert.deepEqual(focused.issues, full.issues)
+  const later = checkHeatingPlan(shapes, [], undefined, [], { focusPipeIds: new Set([second.id, distant.id]) })
+  assert.deepEqual(later.issues, full.issues, 'a focused pipe must also be compared with earlier unfocused pipes')
   const unchanged = checkHeatingPlan(shapes, [], undefined, [], { focusPipeIds: new Set([distant.id]) })
   assert.ok(!unchanged.issues.some((issue) => issue.code === 'collision'))
   const interrupted = new Error('stop geometry work')

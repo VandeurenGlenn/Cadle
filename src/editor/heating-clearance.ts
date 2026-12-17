@@ -11,17 +11,19 @@ type Solid = { x: number; y: number; width: number; height: number; aperture?: r
 export const heatingPointClearance = (pipes: readonly RectShape[], diameterMm: number, scale: number,
   { joints = new Map<string, readonly Point[]>(), solids = [] as readonly Solid[], extraClearanceMm = new Map<string, number>(), geometryFor = heatingPipeGeometry } = {}) => {
   const bucket = drawingUnitsForMetres(.1, scale), aperture = drawingUnitsForMetres(diameterMm / 2000, scale)
-  type Entry = { a: Point; b: Point; clearance: number; joints?: readonly Point[] }
+  type Entry = { a: Point; b: Point; clearance: number; minX: number; maxX: number; minY: number; maxY: number; joints?: readonly Point[] }
   const columns = new Map<number, Map<number, Entry[]>>()
   for (const pipe of pipes) {
     const clearance = drawingUnitsForMetres((diameterMm + pipe.heating!.diameterMm) / 2000 + Math.max(0, extraClearanceMm.get(pipe.id) ?? 0) / 1000, scale)
     const endpoints = joints.get(pipe.id), geometry: PipeGeometry = geometryFor(pipe)
     for (const { a, b } of geometry.pieces) {
-      const entry: Entry = { a, b, clearance, ...(endpoints ? { joints: endpoints } : {}) }
-      for (let x = Math.floor((Math.min(a.x, b.x) - clearance) / bucket); x <= Math.floor((Math.max(a.x, b.x) + clearance) / bucket); x++) {
+      const minX = Math.min(a.x, b.x) - clearance, maxX = Math.max(a.x, b.x) + clearance
+      const minY = Math.min(a.y, b.y) - clearance, maxY = Math.max(a.y, b.y) + clearance
+      const entry: Entry = { a, b, clearance, minX, maxX, minY, maxY, ...(endpoints ? { joints: endpoints } : {}) }
+      for (let x = Math.floor(minX / bucket); x <= Math.floor(maxX / bucket); x++) {
         let rows = columns.get(x)
         if (!rows) { rows = new Map(); columns.set(x, rows) }
-        for (let y = Math.floor((Math.min(a.y, b.y) - clearance) / bucket); y <= Math.floor((Math.max(a.y, b.y) + clearance) / bucket); y++) {
+        for (let y = Math.floor(minY / bucket); y <= Math.floor(maxY / bucket); y++) {
           const entries = rows.get(y) ?? []; entries.push(entry); rows.set(y, entries)
         }
       }
@@ -32,6 +34,7 @@ export const heatingPointClearance = (pipes: readonly RectShape[], diameterMm: n
       (!box.aperture || segmentDistance(point, box.aperture[0], box.aperture[1]) > aperture + 1e-7)) return false
     const entries = columns.get(Math.floor(point.x / bucket))?.get(Math.floor(point.y / bucket))
     for (const entry of entries ?? []) {
+      if (point.x < entry.minX || point.x > entry.maxX || point.y < entry.minY || point.y > entry.maxY) continue
       if (entry.joints?.some((joint) => Math.hypot(point.x - joint.x, point.y - joint.y) <= entry.clearance + 1e-7)) continue
       if (segmentDistance(point, entry.a, entry.b) < entry.clearance - 1e-7) return false
     }

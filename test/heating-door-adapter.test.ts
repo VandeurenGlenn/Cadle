@@ -11,6 +11,8 @@ import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
 import { routeHeatingBundle } from '../src/editor/heating-bundle.ts'
 import { refineHeatingConnectionBundle, type HeatingConnectionRefinementState } from '../src/editor/heating-connection-refinement.ts'
 import { routeDoorAdaptedHeatingFeeds, type HeatingDoorAdapterWork } from '../src/editor/heating-door-adapter.ts'
+import { heatingFieldEntryGuards, type HeatingFieldEntryGuardWork } from '../src/editor/heating-field-entry-guards.ts'
+import { heatingRoomKey } from '../src/editor/heating-coverage.ts'
 
 const shared = JSON.parse(readFileSync(new URL('./fixtures/heating-shared-doorway.json', import.meta.url), 'utf8'))
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/heating-door-adapter.json', import.meta.url), 'utf8'))
@@ -24,6 +26,46 @@ const options = (work: HeatingDoorAdapterWork, checkpoint = () => {}) => ({ sour
   work, searchKey: 'real-room-door-adapter', checkpoint })
 const feedsFor = (points: Point[][]) => points.map((vertices, index) => createHeatingPipe(`adapter-${index}`,
   index ? [...vertices].reverse() : vertices, { ...coil.heating!, pipeRole: index ? 'return' : 'supply', bendRadiusMm: 80 }))
+
+test('a doorway to an exterior source can retain a physically guarded entry', () => {
+  const outside = { x: 1200, y: 640 }, outsideId = native.room[native.index(outside)]
+  const exterior = { ...native, room: Int32Array.from(native.room, (id) => id === outsideId ? -1 : id),
+    rooms: native.rooms.filter((room) => room.id !== outsideId) }
+  const members = new Set(coil.heating!.roomMembers!.map((room) => room.key))
+  const roomIds = new Set(exterior.rooms.filter((room) => members.has(heatingRoomKey(room))).map((room) => room.id))
+  const deadline = Date.now() + 15000
+  const entry = heatingFieldEntryGuards(exterior, scene, coil, coils, roomIds, outside, settings, scale,
+    { obstacles, checkpoint: () => assert.ok(Date.now() < deadline) })
+  assert.ok(entry?.length === 2, 'the exterior doorway must be searched instead of silently skipped')
+  assert.equal(exterior.room[exterior.index(heatingPipeGeometry(entry[0]).points[0])], -1)
+  assert.equal(exterior.room[exterior.index(heatingPipeGeometry(entry[1]).points.at(-1)!)], -1)
+  assert.equal(checkHeatingPlan([...coils, ...entry], [], settings.design, obstacles).errors, 0)
+  assert.ok(entry.every((pipe) => !heatingCurveWallConflict(exterior, heatingPipeGeometry(pipe).pieces, {}) &&
+    heatingPipeGeometry(pipe).bends.every((bend) => bend.radiusMm >= 79.9)))
+})
+
+test('a paused doorway guard resumes its physical search on the same routing grid', () => {
+  const outside = { x: 1200, y: 640 }, outsideId = native.room[native.index(outside)]
+  const exterior = { ...native, room: Int32Array.from(native.room, (id) => id === outsideId ? -1 : id),
+    rooms: native.rooms.filter((room) => room.id !== outsideId) }
+  const members = new Set(coil.heating!.roomMembers!.map((room) => room.key))
+  const roomIds = new Set(exterior.rooms.filter((room) => members.has(heatingRoomKey(room))).map((room) => room.id))
+  const work: HeatingFieldEntryGuardWork = {}, pause = new Error('pause')
+  let started = false, didPause = false, searches = 0
+  const common = { obstacles, work, searchKey: 'guard-pause-test', onSearch: () => { started = true; searches++ } }
+  assert.throws(() => heatingFieldEntryGuards(exterior, scene, coil, coils, roomIds, outside, settings, scale,
+    { ...common, checkpoint: () => { if (started && !didPause) { didPause = true; throw pause } } }), (error) => error === pause)
+  assert.ok(work.fineGrid)
+  assert.ok(work.targets?.[0])
+  const routingGrid = work.fineGrid, budget = work.targets[0].budget
+  const resumed = heatingFieldEntryGuards({ ...exterior }, scene, coil, coils, roomIds, outside, settings, scale,
+    { ...common, checkpoint: () => {} })
+  assert.equal(work.fineGrid, routingGrid)
+  assert.equal(work.targets[0].budget, budget)
+  assert.equal(searches, work.started?.size, 'replaying the interrupted search does not report new progress')
+  assert.ok(resumed?.length === 2)
+  assert.equal(checkHeatingPlan([...coils, ...resumed], [], settings.design, obstacles).errors, 0)
+})
 
 test('a proven doorway adapter connects the full source pair at the original ports with all neighbouring coils retained', () => {
   const before = JSON.stringify(coils), work: HeatingDoorAdapterWork = {}, deadline = Date.now() + 15000
@@ -45,6 +87,13 @@ test('a proven doorway adapter connects the full source pair at the original por
     'both complete local doorway tails remain part of the measured leaders')
   assert.ok(total <= 120, `the full ${total.toFixed(3)}m includes both local tails within the circuit limit`)
   assert.equal(JSON.stringify(coils), before)
+  const exterior = { ...native, room: Int32Array.from(native.room, (id) => id === room.id ? -1 : id),
+    rooms: native.rooms.filter((candidate) => candidate.id !== room.id) }
+  const outsidePair = routeDoorAdaptedHeatingFeeds(exterior, scene, coil, coils, [], settings, scale,
+    { ...options({ local: work.local }), nativeFloor: exterior })
+  assert.ok(outsidePair, 'an accessible exterior source must not be rejected after routing')
+  assert.ok(outsidePair.every((vertices) => exterior.room[exterior.index(vertices[0])] === -1))
+  assert.equal(checkHeatingPlan([...coils, ...feedsFor(outsidePair)], [], settings.design, obstacles).errors, 0)
 })
 
 test('the production refiner installs complete adapted leaders and retains their query state', () => {

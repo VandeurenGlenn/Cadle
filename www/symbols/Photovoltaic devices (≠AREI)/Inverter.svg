@@ -1,15 +1,7 @@
-<svg fill="none" fill-rule="evenodd" font-size="12px" overflow="visible" stroke-linecap="square" stroke-miterlimit="3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 17.7579 17.2579" data-cadle-symbol="1"><title>Inverter</title>
-	<g>
-		<g id="1" transform="translate(0.375,-0.125)">
-			<g id="2" transform="translate(1.41732,-9.14173)">
-				<rect fill="none" stroke="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.75" x="0" y="10.0295" width="15.5906" height="7.22835"/>
-							</g>
-			<g id="3" transform="translate(0,-0.447576)">
-				<rect fill="none" stroke="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.75" x="0" y="10.0295" width="15.2362" height="7.22835"/>
-							</g>
-			<g id="4">
-				<path stroke="#000000" stroke-linecap="round" stroke-linejoin="round" stroke-width="0.25" d="M17.01 0.25 L0 17.26 L17.01 17.26 L17.01 0.25 L0 0.25 L0 17.26"/>
-			</g>
-		</g>
-	</g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 17.7579 17.2579" data-cadle-symbol="1" fill="none">
+  <title>Omvormer DC → AC</title>
+  <g stroke="#000000" stroke-width=".35" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M.375 17.1329V.125h17.01v17.0079Z M.375 17.1329 17.385 .125"/>
+    <path d="M2.4 3H11 M2.4 5h2 M5.7 5h2 M9 5h2 M6.7 13.7q2.1-3.3 4.2 0t4.2 0"/>
+  </g>
 </svg>

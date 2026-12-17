@@ -6,7 +6,7 @@ import { heatingPipeGeometry } from './heating-geometry.js'
 import { heatingPointClearance } from './heating-clearance.js'
 import { checkHeatingPlan } from './heating-checks.js'
 import { heatingLaneShift } from './heating-s-curve.js'
-import { heatingCurveWallConflict, heatingPathPoints, heatingWallAllowed, routeHeating, simplifyHeatingPath,
+import { heatingCurveWallConflict, heatingPathPoints, heatingSourceRoom, heatingWallAllowed, routeHeating, simplifyHeatingPath,
   type HeatingGrid, type HeatingRoutingOptions } from './heating-routing.js'
 
 type Vertex = Point & { bendRadiusMm?: number }
@@ -57,9 +57,9 @@ export const heatingFeedPairCoherent = (pair: readonly RectShape[], spacingMm: n
  * second. A local nested turn can precede the fan-in in a shallow entry apron. */
 export const routePairedHeatingFeeds = (grid: HeatingGrid, coil: RectShape, coils: readonly RectShape[], fixed: readonly RectShape[],
   settings: { diameterMm: number; spacingMm: number; design?: HeatingDesignInputs }, scale: number,
-  options: { source: Point; target?: Point; targetRadiusMm?: number; sourceRadiusMm: number; permittedWallCells: ReadonlySet<number>; nativeFloor?: HeatingGrid;
+  options: { source: Point; sourceRegion?: number; target?: Point; targetRadiusMm?: number; sourceRadiusMm: number; permittedWallCells: ReadonlySet<number>; nativeFloor?: HeatingGrid;
     nativeWallCells?: ReadonlySet<number>; obstacles?: readonly Box[]; geometryFor?: typeof heatingPipeGeometry; routeOptions?: Pick<HeatingRoutingOptions, 'wallEntryPenalty' | 'preferredDoors' | 'manifoldAccess'>;
-    guideCells?: readonly number[][]; fieldMask?: Uint32Array; ownField?: number; fast?: boolean; searchBudget?: { remaining: number }; searchKey?: string; checkpoint: () => void; rejectedSearches?: string[]; onSearch?: () => void;
+    guideCells?: readonly number[][]; fieldMask?: Uint32Array; ownField?: number; fast?: boolean; searchBudget?: { remaining: number }; searchKey?: string; checkpoint: () => void; rejectedSearches?: string[]; onSearch?: (attempt: string) => void;
     acceptPair?: (pipes: readonly RectShape[]) => boolean; onLaunches?: (count: number, prefixes: readonly (readonly RectShape[])[]) => void }): [Vertex[], Vertex[]] | null => {
   const vertices = heatingPipeGeometry(coil).points, originalHeads = [vertices[0], vertices.at(-1)!]
   const u = unit(vertices[1], originalHeads[0]), other = unit(vertices.at(-2)!, originalHeads[1])
@@ -79,14 +79,15 @@ export const routePairedHeatingFeeds = (grid: HeatingGrid, coil: RectShape, coil
   const centreRadius = centreRadiusMm * 8 / scale
   if (gap < half * 2 - 1e-6 || gap > settings.spacingMm * 16 / scale + grid.step * 2) return null
   const floor = options.nativeFloor ?? grid, wallOptions = { allowWalls: true, permittedWallCells: options.nativeWallCells ?? options.permittedWallCells }
+  const clearWallCells = new Uint8Array(floor.wall.length), wallReach = Math.ceil(half / floor.step + .500000001)
   const all = [...coils, ...fixed], coilJoints = new Map([[coil.id, originalHeads]])
   const make = (id: string, points: Vertex[]) => createHeatingPipe(id, simplifyHeatingPath(points),
     { ...coil.heating!, automatic: true, pipeRole: 'supply', bendRadiusMm: limits.minBendRadiusMm })
   const valid = (pipes: RectShape[]) => !pipes.some((p) => heatingCurveWallConflict(floor, heatingPipeGeometry(p).pieces, wallOptions)) &&
     !checkHeatingPlan([...all, ...pipes], [], settings.design, [...options.obstacles ?? []],
       { focusPipeIds: new Set(pipes.map((p) => p.id)), stopOnConflict: true, checkpoint: options.checkpoint, geometryFor: options.geometryFor }).errors
-  const sourceRoom = grid.room[grid.index(options.source)]
-  const nativeSourceRoom = floor.room[floor.index(options.source)]
+  const nativeSourceRoom = options.sourceRegion ?? heatingSourceRoom(floor, options.source)?.id ?? floor.room[floor.index(options.source)]
+  const sourceRoom = nativeSourceRoom
   const launches: { points: Vertex[][]; pipes: RectShape[]; centre: Point; heading: Point; score: number }[] = []
   for (const turn of [0, -1, 1]) {
     options.checkpoint()
@@ -157,7 +158,7 @@ export const routePairedHeatingFeeds = (grid: HeatingGrid, coil: RectShape, coil
     // every pair hug the same wall and seals the outer bend for later pairs.
     cellPenalty = Float32Array.from(distance, (n) => Math.min(n, centreRadius / grid.step * 4) * .5)
   }
-  for (const [launchIndex, launch] of launches.entries()) {
+  for (const strict of options.sourceRegion === undefined ? [false] : [false, true]) for (const [launchIndex, launch] of launches.entries()) {
     options.checkpoint()
     const root = grid.index(launch.centre), snapped = grid.point(root), dx = launch.centre.x - snapped.x, dy = launch.centre.y - snapped.y
     const phase: HeatingGrid = { ...grid, origin: { x: grid.origin.x + dx, y: grid.origin.y + dy },
@@ -171,6 +172,20 @@ export const routePairedHeatingFeeds = (grid: HeatingGrid, coil: RectShape, coil
     let restrictFields = Boolean(options.fieldMask)
     const at = (p: Point) => {
       if (!free(p)) return false
+      const centre = floor.index(p)
+      if (centre >= 0) {
+        if (!clearWallCells[centre]) {
+          // A wholly free neighbourhood proves every fractional sample in this cell is wall-safe.
+          const x = centre % floor.width, y = Math.floor(centre / floor.width)
+          let clear = x >= wallReach && x + wallReach < floor.width && y >= wallReach && y + wallReach < floor.height
+          for (let dy = -wallReach; clear && dy <= wallReach; dy++) for (let dx = -wallReach; dx <= wallReach; dx++) {
+            const cell = centre + dy * floor.width + dx
+            if (floor.obstacle[cell] || !heatingWallAllowed(floor, cell, wallOptions)) { clear = false; break }
+          }
+          clearWallCells[centre] = clear ? 1 : 2
+        }
+        if (clearWallCells[centre] === 1) return true
+      }
       // The wall raster already includes the tube radius. Add the half
       // distance between centres, not the tube radius a second time.
       for (const [x, y] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [.7071, .7071], [-.7071, .7071], [.7071, -.7071], [-.7071, -.7071]]) {
@@ -192,7 +207,7 @@ export const routePairedHeatingFeeds = (grid: HeatingGrid, coil: RectShape, coil
     const target = options.target ?? options.source
     for (const radiusMm of options.targetRadiusMm ? [options.targetRadiusMm] : [...new Set([options.sourceRadiusMm, Math.min(500, options.sourceRadiusMm)])]) {
       options.checkpoint()
-      const searchKey = `${launchIndex}:${radiusMm}`
+      const searchKey = `${launchIndex}:${radiusMm}${strict ? ':strict' : ''}`
       if (options.rejectedSearches?.includes(searchKey)) continue
       const sourceRadius = drawingUnitsForMetres(radiusMm / 1000, scale) - (options.targetRadiusMm ? 0 : half), hint = phase.index(target), goals = new Set<number>()
       const reach = Math.ceil(sourceRadius / grid.step) + 1, cx = hint % grid.width, cy = Math.floor(hint / grid.width)
@@ -201,7 +216,12 @@ export const routePairedHeatingFeeds = (grid: HeatingGrid, coil: RectShape, coil
           const cell = y * grid.width + x, p = phase.point(cell)
           const native = floor.index(p)
           if (grid.room[cell] === sourceRoom && native >= 0 && floor.room[native] === nativeSourceRoom &&
-            Math.hypot(p.x - target.x, p.y - target.y) <= sourceRadius && pointFree(p)) goals.add(cell)
+            Math.hypot(p.x - target.x, p.y - target.y) <= sourceRadius && pointFree(p)) {
+            if (!strict || [[half, 0], [-half, 0], [0, half], [0, -half]].every(([dx, dy]) => {
+              const endpoint = { x: p.x + dx, y: p.y + dy }, fineCell = grid.index(endpoint), nativeCell = floor.index(endpoint)
+              return fineCell >= 0 && nativeCell >= 0 && grid.room[fineCell] === sourceRoom && floor.room[nativeCell] === nativeSourceRoom
+            })) goals.add(cell)
+          }
         }
       if (!goals.size) continue
       const heading = launch.heading.x ? Math.sign(launch.heading.x) : Math.sign(launch.heading.y) * grid.width
@@ -215,6 +235,10 @@ export const routePairedHeatingFeeds = (grid: HeatingGrid, coil: RectShape, coil
           return [...prefix, ...ribbon.slice(1)]
         })
         if (pair.some((p) => p.some((q) => !Number.isFinite(q.x + q.y)))) return null
+        if (pair.some((vertices) => {
+          const end = vertices.at(-1)!, cell = grid.index(end), native = floor.index(end)
+          return cell < 0 || native < 0 || grid.room[cell] !== sourceRoom || floor.room[native] !== nativeSourceRoom
+        })) return null
         const pipes = pair.map((p, i) => make(`paired-feed-${i}`, p))
         return valid(pipes) && (!options.acceptPair || options.acceptPair(pipes))
           ? pair.map((p) => [...p].reverse()) as [Vertex[], Vertex[]] : null
@@ -226,7 +250,7 @@ export const routePairedHeatingFeeds = (grid: HeatingGrid, coil: RectShape, coil
             const attempt = `${searchKey}:${restricted}:${variableBends}:${obstacleHeuristic}`
             if (options.rejectedSearches?.includes(attempt)) continue
             if (options.searchBudget && options.searchBudget.remaining <= 0) return null
-            options.onSearch?.()
+            options.onSearch?.(attempt)
             const path = routeHeating(phase, root, hint, { ...options.routeOptions, allowWalls: true, permittedWallCells: options.permittedWallCells,
               goalRegion: goals, goalRadiusCells: Math.ceil(sourceRadius / grid.step), radiusCells: Math.ceil(2 * centreRadius / grid.step),
               resumeKey: options.searchKey ? `${options.searchKey}:${attempt}` : undefined,

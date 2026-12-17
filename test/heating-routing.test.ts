@@ -35,6 +35,20 @@ test('every routing strategy keeps physical tube obstacles, including the arc fa
   }
 })
 
+test('bend-aware search memoizes free-cell checks without changing the route', () => {
+  const g = grid(81, 61), start = g.index({ x: 8, y: 30 }), end = g.index({ x: 72, y: 30 })
+  for (let y = 8; y < 53; y++) if (y < 23 || y > 37) g.obstacle[g.index({ x: 40, y })] = 1
+  const baseline = routeHeating(g, start, end, { radiusCells: 6 })!
+  const calls = new Map<string, number>()
+  const checked = routeHeating(g, start, end, { radiusCells: 6, pointFree: (point) => {
+    const key = `${point.x},${point.y}`
+    calls.set(key, (calls.get(key) ?? 0) + 1)
+    return true
+  } })!
+  assert.deepEqual(checked, baseline)
+  assert.ok(calls.size > 0)
+})
+
 test('paired leads stay on the same side of an intervening room', () => {
   const g = grid(81, 81)
   for (let y = 20; y <= 50; y++) for (let x = 20; x <= 50; x++) g.obstacle[g.index({ x, y })] = 1
@@ -163,4 +177,19 @@ test('a connection can keep an R120 trunk bend and an R80 entrance in the same p
   assert.ok(actual.bends.some((bend) => Math.abs(bend.radiusMm - 120) < .1))
   assert.ok(actual.bends.every((bend) => bend.radiusMm >= 79.9))
   assert.ok(actual.pieces.every((piece) => pointFree(piece.a) && pointFree(piece.b)))
+})
+
+test('resuming a physical arc search preserves the route around fractional clearance and walls', () => {
+  const g = grid(85, 65), start = g.index({ x: 10, y: 45 }), end = g.index({ x: 75, y: 45 })
+  for (let y = 0; y < g.height; y++) if (y < 8 || y > 22) g.wall[g.index({ x: 42, y })] = 1
+  const pointFree = (p: { x: number; y: number }) => Math.hypot(p.x - 55.3, p.y - 28.7) > 4.2
+  const options = { radiusCells: 8, arcOnly: true, continuousTurns: true, pointFree, startDirection: 1, resumeKey: 'arc-resume' }
+  const expected = routeHeating(g, start, end, options)!
+  assert.ok(expected)
+  let checkpoints = 0
+  const expired = new Error('pause')
+  assert.throws(() => routeHeating(g, start, end, { ...options, checkpoint: () => { if (++checkpoints === 2) throw expired } }), (error) => error === expired)
+  const resumed = routeHeating(g, start, end, options)!
+  assert.ok(resumed)
+  assert.deepEqual(heatingPathPoints(g, resumed), heatingPathPoints(g, expected))
 })

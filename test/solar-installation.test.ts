@@ -138,20 +138,40 @@ test('stores an optional battery and connects it to a separate inverter port in 
   assert.deepEqual(sanitizeSolarInstallation(withBattery), withBattery)
   assert.equal(sanitizeSolarInstallation({ ...withBattery, battery: { capacityKWh: -1 } }), undefined)
   assert.equal(sanitizeSolarInstallation({ ...withBattery, battery: 'invalid' }), undefined)
-  for (const direction of ['top', 'bottom'] as const) {
+  for (const direction of ['top', 'bottom'] as const) for (const stringCount of [1, 2, 3]) {
     let id = 0
-    const shapes = buildSolarInstallation(withBattery, 'rail', { x: 700, y: 800 }, () => `battery-${++id}`, direction)
+    const config = { ...withBattery, stringCount }
+    const shapes = buildSolarInstallation(config, 'rail', { x: 700, y: 800 }, () => `battery-${++id}`, direction)
     const inverter = shapes.find((shape): shape is SymbolShape => shape.kind === 'symbol' && shape.name === 'Omvormer')!
     const battery = shapes.find((shape): shape is SymbolShape => shape.kind === 'symbol' && shape.name === 'Batterij')!
     const wire = shapes.find((shape): shape is LineShape =>
       shape.kind === 'line' && shape.sourceLink?.role === 'solar-battery-connection')!
     assert.ok(inverter && battery && wire)
+    assert.match(inverter.path, /\/Bidirectional inverter\.svg$/)
+    assert.equal(inverter.rotation ?? 0, direction === 'top' ? 180 : 0)
+    const [legacy] = sanitizeShapes([{ ...inverter, rotation: direction === 'top' ? 0 : 180,
+      path: inverter.path.replace('Bidirectional inverter', 'Inverter') }], 'onewire')
+    assert.equal(legacy.kind === 'symbol' && legacy.rotation, inverter.rotation ?? 0)
+    assert.equal(legacy.kind === 'symbol' && legacy.path, inverter.path)
     assert.deepEqual(wire.start, oneWireSymbolConnectionAnchors(inverter).find((anchor) => anchor.side === 'left')!.point)
     assert.deepEqual(wire.end, oneWireSymbolConnectionAnchors(battery).find((anchor) => anchor.side === 'right')!.point)
     assert.equal(wire.energyFlow, 'bidirectional')
+    assert.equal(wire.start.y, wire.end.y)
+    assert.ok(wire.end.x < wire.start.x)
+    assert.equal(wire.connection?.via, undefined)
+    for (const line of shapes) {
+      if (line.kind !== 'line' || line === wire) continue
+      const points = [line.start, ...(line.connection?.via ?? []), line.end]
+      for (const [i, a] of points.slice(0, -1).entries()) {
+        const b = points[i + 1]
+        assert.ok(Math.max(a.y, b.y) < wire.start.y || Math.min(a.y, b.y) > wire.start.y ||
+          Math.min(a.x, b.x) > wire.start.x || Math.max(a.x, b.x) < wire.end.x,
+          'no PV or AC conductor touches the dedicated battery lead')
+      }
+    }
     assert.ok(shapes.some((shape) => shape.kind === 'text' && shape.text === 'Batterij\nMerk\nB10\n10 kWh'))
     const saved = sanitizeShapes(cloneShapes(shapes))
-    assert.deepEqual(saved.find((shape) => shape.id === battery.id && shape.kind === 'symbol')?.electrical?.solar, withBattery)
+    assert.deepEqual(saved.find((shape) => shape.id === battery.id && shape.kind === 'symbol')?.electrical?.solar, config)
     const savedInverter = saved.find((shape): shape is SymbolShape => shape.id === inverter.id && shape.kind === 'symbol')!
     assert.equal(savedInverter.scale, inverter.scale)
     assert.deepEqual(findConnectionIssues(saved).map((issue) => [issue.shapeId, issue.endpoint]),
@@ -162,6 +182,24 @@ test('stores an optional battery and connects it to a separate inverter port in 
         inverterPorts.some((anchor) => anchor.side === direction &&
           Math.hypot(anchor.point.x - point.x, anchor.point.y - point.y) < 1e-8)))
     assert.ok(panelFeed)
+  }
+})
+
+test('keeps DC disconnects on independent PV and battery leads above and below the rail', () => {
+  for (const direction of ['top', 'bottom'] as const) for (const stringCount of [1, 3]) {
+    let id = 0
+    const config: SolarInstallation = { ...installation, stringCount, pvDisconnect: 'external', pvCable: 'PV 6 mm²',
+      inverterSerial: 'TEST-123', maxAcKva: 5.5, acVoltageV: 230,
+      battery: { disconnect: 'integrated', dcCable: 'BAT 10 mm²', chargeKW: 4, dischargeKW: 5, nominalVoltageV: 400 } }
+    assert.deepEqual(sanitizeSolarInstallation(config), config)
+    const rail: LineShape = { id: 'rail', kind: 'line', start: { x: 200, y: 800 }, end: { x: 1600, y: 800 },
+      strokeWidth: 4, groupId: 'onewire-kamrail-test' }
+    const shapes = buildSolarInstallation(config, rail.id, { x: 1000, y: 800 }, () => String(++id), direction)
+    assert.equal(shapes.filter(s => s.sourceLink?.role === 'solar-dc-disconnect').length, stringCount + 1)
+    assert.deepEqual(findConnectionIssues(sanitizeShapes([rail, ...shapes])), [])
+    const labels = shapes.flatMap(s => s.kind === 'text' ? s.text : []).join('\n')
+    for (const field of ['TEST-123', '5.5 kVA', '230 V', 'PV 6 mm²', 'BAT 10 mm²', '400 V DC', '4 kW', '5 kW', 'geïntegreerd', 'extern'])
+      assert.ok(labels.includes(field), field)
   }
 })
 

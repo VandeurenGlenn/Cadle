@@ -56,6 +56,7 @@ export type SelectionShape = {
     role?: string
     circuitType?: string
     breakerCurrentA?: number
+    breakingCapacityA?: number
     cableSectionMm2?: number
     cableConductors?: number
     hasProtectiveConductor?: boolean

@@ -55,15 +55,9 @@ const SYMBOL_METADATA: Record<string, SymbolMetadataDefinition> = {
       { key: 'device-label', legacyKeys: ['desc:M'], label: 'Device label', defaultValue: 'M', x: 2.235, y: 8.195, fontSize: 8, fontFamily: 'Times New Roman' }
     ]
   },
-  'symbols/photovoltaic devices (≠arei)/inverter.svg': {
-    textFields: [
-      { key: 'dc-label', legacyKeys: ['desc:DC'], label: 'DC label', defaultValue: 'DC', x: 1.7923, y: 6.1733, fontSize: 6, fontFamily: 'Calibri' },
-      { key: 'ac-label', legacyKeys: ['desc:AC'], label: 'AC label', defaultValue: 'AC', x: 8.945, y: 14.8674, fontSize: 6, fontFamily: 'Calibri' }
-    ]
-  },
   'symbols/photovoltaic devices (≠arei)/solar panel.svg': {
     textFields: [
-      { key: 'panel-count', legacyKeys: ['desc:x16'], label: 'Panel count', defaultValue: 'x16', x: 5.1499, y: 10.0221, fontSize: 6, fontFamily: 'Calibri' }
+      { key: 'panel-count', legacyKeys: ['desc:x16'], label: 'Panel count', defaultValue: '', x: 14, y: 24, fontSize: 6, fontFamily: 'Calibri' }
     ]
   },
   'symbols/general/single phase alternating current.svg': {
@@ -182,6 +176,8 @@ export const symbolTextPresentation = (shape: SymbolShape): { inner: string; ann
       .find((value) => typeof value === 'string') ?? field.defaultValue
   ]))
   const ratedCurrent = values.get('rated-current')
+  const box = layout.capacity
+  if (box) values.set('breaking-capacity', box.value)
   if (!residual && ratedCurrent) {
     values.set('rated-current', breakerCurrentLabel(ratedCurrent, shape.electrical?.breakerCurve))
   }
@@ -205,6 +201,9 @@ export const symbolTextPresentation = (shape: SymbolShape): { inner: string; ann
     inner,
     annotations: [
       label('poles', layout.poles, 'end'),
+      box ? `<g class="breaking-capacity" transform="translate(${box.x} ${box.y + box.height}) rotate(-90)"><rect width="${box.height}" height="${box.width}" fill="none" stroke="#000000" stroke-width="1.5"/>${label('breaking-capacity', {
+        x: box.height / 2, y: box.width / 2 + PROTECTION_TEXT_SIZE * 0.35
+      }, 'middle')}</g>` : '',
       residual ? row(['device-type', 'residual-current'], layout.residual) : '',
       residual ? row(['rated-current', 'rcd-type'], layout.current) : label('rated-current', layout.current),
       label('phase', layout.phase),

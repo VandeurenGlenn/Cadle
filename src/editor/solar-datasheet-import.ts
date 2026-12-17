@@ -25,7 +25,8 @@ const hasReliableDatasheetValues = (text: string): boolean => {
 export const readSolarDatasheet = async (
   file: File,
   onStatus: (status: string) => void,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  kind?: 'panels' | 'inverter' | 'battery'
 ): Promise<string> => {
   let ocr: PdfScanOcrSession | undefined
   const checkCancelled = () => {
@@ -73,7 +74,12 @@ export const readSolarDatasheet = async (
                 fontSize: Math.max(1, Math.hypot(transform[2], transform[3])) }]
             })
             const extracted = solarDatasheetRows(texts)
-            if (hasReliableDatasheetValues(extracted) || !shouldOcrSolarDatasheetPage(extracted, pdf.numPages)) {
+            const needsOcr = kind === 'battery'
+              ? !/\d\s*(?:k?w[h]?|v)\b/i.test(extracted) &&
+                ((pdf.numPages <= maximumBlindOcrPages && extracted.trim().length < 40) ||
+                  /battery capacity|usable energy|batterijcapaciteit|laadvermogen|charging power/i.test(extracted))
+              : !hasReliableDatasheetValues(extracted) && shouldOcrSolarDatasheetPage(extracted, pdf.numPages)
+            if (!needsOcr) {
               pages.push(extracted)
             }
             else {

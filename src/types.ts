@@ -93,6 +93,7 @@ export type OneWireTopologyPlan = {
 export type ProjectCircuitSpecification = {
   circuitType?: 'lighting' | 'sockets' | 'motor' | 'mixed' | 'other'
   breakerCurrentA?: number
+  breakingCapacityA?: number
   cableSectionMm2?: number
   cableConductors?: number
   hasProtectiveConductor?: boolean

@@ -20,6 +20,12 @@ legend {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+[data-equipment="battery"] {
+  display: grid;
+  gap: var(--cadle-space-3);
+  min-width: 0;
+}
+
 .battery-option {
   display: flex;
   align-items: center;

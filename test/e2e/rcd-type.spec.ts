@@ -36,6 +36,15 @@ test('shows breaker curves for saved ratings and curve-only edits in the editor 
     await expect(breaker.locator('text').filter({ hasText: new RegExp(`^${value}24A$`) })).toHaveCount(1)
   }
   await current.selectOption('25')
+  const capacity = page.locator('object-pane [data-electrical-field="breakingCapacityA"]')
+  await expect(capacity).toHaveValue('3')
+  const marking = breaker.locator('.breaking-capacity')
+  await expect(marking.locator('rect')).toHaveCount(1)
+  await expect(marking.locator('text')).toHaveText('3000')
+  await capacity.fill('4.5')
+  await capacity.press('Tab')
+  await expect(marking.locator('text')).toHaveText('4500')
+  expect(await app.evaluate((element: any) => element.toSVG())).toContain('>4500</text>')
   await expect(breaker.locator('text').filter({ hasText: /^D25A$/ })).toHaveCount(1)
   expect(await app.evaluate((element: any) => element.toSVG())).toContain('>D25A</text>')
   await app.evaluate(async (element: any) => { await element.flushPendingSave() })
@@ -45,6 +54,12 @@ test('shows breaker curves for saved ratings and curve-only edits in the editor 
   await selectBreaker()
   await expect(curve).toHaveValue('D')
   await expect(current).toHaveValue('25')
+  await expect(capacity).toHaveValue('4.5')
+  await capacity.clear()
+  await capacity.press('Tab')
+  await expect(marking.locator('text')).toHaveText('3000')
+  await expect(capacity).toHaveValue('3')
+  expect(await app.evaluate((element: any) => element.toSVG())).toContain('>3000</text>')
 })
 
 test('edits protection pole counts independently and retains them after reopening', async ({ page }) => {

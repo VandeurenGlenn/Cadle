@@ -32,8 +32,15 @@ const separation = (a: Point, b: Point, c: Point, d: Point) => {
     const t = ((c.x - a.x) * v - (c.y - a.y) * u) / determinant, s = ((c.x - a.x) * y - (c.y - a.y) * x) / determinant
     if (t >= 0 && t <= 1 && s >= 0 && s <= 1) return { distance: 0, point: { x: a.x + t * x, y: a.y + t * y } }
   }
-  return [[a, project(a, c, d)], [b, project(b, c, d)], [c, project(c, a, b)], [d, project(d, a, b)]].map(([p, q]) =>
-    ({ distance: Math.hypot(p.x - q.x, p.y - q.y), point: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } })).sort((p, q) => p.distance - q.distance)[0]
+  let best: { distance: number; point: Point } | undefined
+  const consider = (p: Point, start: Point, end: Point) => {
+    const dx = end.x - start.x, dy = end.y - start.y, length = dx * dx + dy * dy
+    const t = length ? Math.max(0, Math.min(1, ((p.x - start.x) * dx + (p.y - start.y) * dy) / length)) : 0
+    const qx = start.x + t * dx, qy = start.y + t * dy, distance = Math.hypot(p.x - qx, p.y - qy)
+    if (!best || distance < best.distance) best = { distance, point: { x: (p.x + qx) / 2, y: (p.y + qy) / 2 } }
+  }
+  consider(a, c, d); consider(b, c, d); consider(c, a, b); consider(d, a, b)
+  return best!
 }
 
 export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly HeatingScheduleRow[], design?: HeatingDesignInputs,
@@ -45,6 +52,7 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
   const audit = (): HeatingAudit => ({ issues, errors: issues.filter((i) => i.severity === 'error').length,
     reviews: issues.filter((i) => i.severity === 'review').length })
   const manifold = shapes.find((s) => s.kind === 'rect' && s.heating?.kind === 'manifold') as RectShape | undefined
+  design ??= manifold?.heating?.design
   const scale = manifold?.heating?.drawingScale ?? pipes[0]?.heating?.drawingScale ?? 100
   const tightClearance = Math.max(0, options.reportTightClearanceMm ?? 0) * 8 / scale
   const clearanceTolerance = options.strictTubeClearance ? 1e-7 : 8 / scale
@@ -84,7 +92,8 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
   }
   // Spatial buckets avoid comparing every piece of every pipe against the whole drawing.
   type Entry = { pipe: number; piece: number; minX: number; minY: number }
-  const buckets = new Map<string, Entry[]>(), bucket = 4000 / scale
+  // An unfocused piece only needs to compare with earlier focused pieces.
+  const buckets = new Map<string, { all: Entry[]; focused: Entry[] }>(), bucket = 4000 / scale
   const tightPairs = new Map<string, { distance: number; issue: HeatingCheck }>()
   let comparisons = 0
   for (const [i, geometry] of geometries.entries()) for (const [j, piece] of geometry.pieces.entries()) {
@@ -94,10 +103,10 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
     const minY = Math.floor((Math.min(piece.a.y, piece.b.y) - diameter) / bucket), maxY = Math.floor((Math.max(piece.a.y, piece.b.y) + diameter) / bucket)
     const entry: Entry = { pipe: i, piece: j, minX, minY }
     for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
-      const key = `${x},${y}`, entries = buckets.get(key) ?? []
+      const key = `${x},${y}`, group = buckets.get(key) ?? { all: [], focused: [] }
+      const entries = focused[i] ? group.all : group.focused
       for (const other of entries) {
         if (++comparisons % 512 === 0) options.checkpoint?.()
-        if (!focused[i] && !focused[other.pipe]) continue
         if (other.pipe === i && Math.abs(geometries[i].pieces[other.piece].primitive - piece.primitive) <= 1) continue
         // Compare once in the first shared bucket, without retaining millions
         // of pair strings. Every intersecting bucket range has this same origin.
@@ -135,28 +144,35 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
           message: `${ids.join(' / ')}: kruising of onvoldoende ruimte tussen buizen${severity === 'review' ? ' bij de verdeler' : ''}.` })
         if (options.stopOnConflict && severity === 'error') return audit()
       }
-      entries.push(entry); buckets.set(key, entries)
+      group.all.push(entry)
+      if (options.focusPipeIds && focused[i]) group.focused.push(entry)
+      buckets.set(key, group)
     }
   }
   for (const [key, { issue }] of tightPairs) if (!seen.has(`collision:${key}:error`)) add(`tight:${key}`, issue)
   for (const row of rows) {
-    const limit = heatingDesignLimits(row.diameterMm, design)
+    options.checkpoint?.()
+    const rowDesign = design ?? pipes.find((pipe) => pipe.heating?.circuitId === row.id && pipe.heating.design)?.heating?.design
+    const limit = heatingDesignLimits(row.diameterMm, rowDesign)
     const h = row.hydraulics, floor = row.floor
-    if (design?.pipeWallMm !== undefined && row.diameterMm - 2 * design.pipeWallMm <= 0) add(`${row.id}:diameter`, { code: 'hydraulic-diameter', severity: 'error', circuits: [row.id], message: `${row.id}: wanddikte laat geen vrije binnendiameter over.` })
+    if (rowDesign?.pipeWallMm !== undefined && row.diameterMm - 2 * rowDesign.pipeWallMm <= 0) add(`${row.id}:diameter`, { code: 'hydraulic-diameter', severity: 'error', circuits: [row.id], message: `${row.id}: wanddikte laat geen vrije binnendiameter over.` })
     if (h?.transition) add(`${row.id}:transition`, { code: 'flow-regime', severity: 'review', circuits: [row.id], message: `${row.id}: overgangsstroming (Re ${h.reynolds.toFixed(0)}); drukverlies is een conservatieve schatting.` })
-    if (h && h.velocityMs > (design?.maxVelocityMs ?? .5)) add(`${row.id}:velocity`, { code: 'velocity', severity: design?.maxVelocityMs === undefined ? 'review' : 'error', circuits: [row.id], message: `${row.id}: snelheid ${h.velocityMs.toFixed(2)} m/s > ${design?.maxVelocityMs ?? .5} m/s${design?.maxVelocityMs === undefined ? ' (planaanname)' : ' (ontwerpgrens)'}.` })
+    if (h && h.velocityMs > (rowDesign?.maxVelocityMs ?? .5)) add(`${row.id}:velocity`, { code: 'velocity', severity: rowDesign?.maxVelocityMs === undefined ? 'review' : 'error', circuits: [row.id], message: `${row.id}: snelheid ${h.velocityMs.toFixed(2)} m/s > ${rowDesign?.maxVelocityMs ?? .5} m/s${rowDesign?.maxVelocityMs === undefined ? ' (planaanname)' : ' (ontwerpgrens)'}.` })
     if (h?.pumpMarginKpa !== undefined && h.pumpMarginKpa < -.01) add('pump', { code: 'pump-head', severity: 'error', circuits: [], message: `Beschikbare verschildruk aan de verdeler is ${(-h.pumpMarginKpa).toFixed(1)} kPa te laag voor de zwaarste kring${h.complete ? '' : ' (nog zonder alle lokale verliezen)'}.` })
     if (floor) {
       if (floor.returnC <= floor.roomC) add('temperature', { code: 'temperature', severity: 'error', circuits: [], message: 'Retourtemperatuur moet boven de ruimtetemperatuur liggen voor deze verwarmingsberekening.' })
       if (floor.coveringR !== undefined && floor.coveringR > .15) add('covering', { code: 'floor-covering', severity: 'review', circuits: [], message: `Vloerafwerking R ${floor.coveringR.toFixed(3)} m²K/W is hoger dan de gebruikelijke ontwerpreferentie 0,15; systeem en afwerking verifiëren.` })
-      if (floor.insulationR !== undefined && floor.insulationR < (design?.minimumInsulationR ?? 1.25)) add('insulation', { code: 'floor-insulation', severity: design?.minimumInsulationR === undefined ? 'review' : 'error', circuits: [], message: `Isolatie R ${floor.insulationR.toFixed(2)} m²K/W < ${design?.minimumInsulationR ?? 1.25}${design?.minimumInsulationR === undefined ? ' (planaanname; projectsituatie invullen)' : ' (ontwerpminimum)'}.` })
+      if (floor.insulationR !== undefined && floor.insulationR < (rowDesign?.minimumInsulationR ?? 1.25)) add('insulation', { code: 'floor-insulation', severity: rowDesign?.minimumInsulationR === undefined ? 'review' : 'error', circuits: [], message: `Isolatie R ${floor.insulationR.toFixed(2)} m²K/W < ${rowDesign?.minimumInsulationR ?? 1.25}${rowDesign?.minimumInsulationR === undefined ? ' (planaanname; projectsituatie invullen)' : ' (ontwerpminimum)'}.` })
       if (floor.requiredSurfaceC !== undefined && floor.requiredSurfaceC > floor.surfaceLimitC + .01) add(`${row.id}:surface`, { code: 'floor-surface', severity: 'error', circuits: [row.id], message: `${row.id}: benodigde gemiddelde vloertemperatuur ${floor.requiredSurfaceC.toFixed(1)} °C > grens ${floor.surfaceLimitC} °C.` })
       if (floor.demandWm2 !== undefined && floor.upperBoundWm2 !== undefined && floor.demandWm2 > floor.upperBoundWm2 + .1) add(`${row.id}:capacity`, { code: 'floor-capacity', severity: 'error', circuits: [row.id], message: `${row.id}: ${floor.demandWm2.toFixed(1)} W/m² gevraagd; zelfs de optimistische 1D-bovengrens is ${floor.upperBoundWm2.toFixed(1)} W/m².` })
       if (floor.outputStale) add('output-stale', { code: 'system-output', severity: 'review', circuits: [], message: 'Fabrikantafgifte heeft geen actuele onderbouwing of past niet meer bij de ingevoerde legafstand, temperaturen en vloeropbouw.' })
       if (floor.demandWm2 !== undefined && floor.systemOutputWm2 !== undefined && floor.demandWm2 > floor.systemOutputWm2 + .1) add(`${row.id}:output`, { code: 'system-capacity', severity: 'error', circuits: [row.id], message: `${row.id}: ${floor.demandWm2.toFixed(1)} W/m² gevraagd > bevestigde systeemafgifte ${floor.systemOutputWm2.toFixed(1)} W/m².` })
     }
-    if ((row.cutM ?? row.totalM) > limit.maxCircuitLengthM + .05) add(`${row.id}:length`, { code: 'length', severity: 'error', circuits: [row.id],
-      message: `${row.id}: ${(row.cutM ?? row.totalM).toFixed(1)} m inclusief reserve > grens ${limit.maxCircuitLengthM} m.` })
+    const cutM = row.cutM ?? row.totalM + (row.allowanceM ?? limit.allowanceM), preferredM = manifold?.heating?.preferredCircuitLengthM
+    if (cutM > limit.maxCircuitLengthM + .05) add(`${row.id}:length`, { code: 'length', severity: 'error', circuits: [row.id],
+      message: `${row.id}: ${cutM.toFixed(1)} m inclusief reserve > grens ${limit.maxCircuitLengthM} m.` })
+    else if (preferredM !== undefined && cutM > preferredM + .05) add(`${row.id}:length-fallback`, { code: 'length-fallback', severity: 'review', circuits: [row.id],
+      message: `${row.id}: ${cutM.toFixed(1)} m inclusief reserve is langer dan de voorkeursgrens van ${preferredM} m; controleer deze terugval.` })
     const parts = pipes.filter((s) => s.heating?.circuitId === row.id)
     const get = (role: string) => parts.find((s) => s.heating?.pipeRole === role)
     const loop = get('loop'), supply = get('supply'), returning = get('return')

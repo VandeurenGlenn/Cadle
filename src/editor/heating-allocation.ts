@@ -25,7 +25,9 @@ export const allocateHeatingCircuits = (grid: HeatingGrid, point: Point, capacit
   // a usable group while the manifold still has spare outlets.
   for (let used = requested; used < capacity; used++) {
     rooms.sort((a, b) => b.floorM / b.count + b.leadM - a.floorM / a.count - a.leadM)
-    if (rooms[0].floorM / rooms[0].count + rooms[0].leadM + allowanceM <= maxM * .9) break
+    // A single room can try one complete circuit before splitting; final
+    // geometry and measured approaches still enforce the actual length.
+    if (rooms[0].floorM / rooms[0].count + rooms[0].leadM + allowanceM <= maxM * (rooms.length === 1 ? 1 : .9)) break
     rooms[0].count++
   }
   const suggestedMaxM = Math.ceil(Math.max(...rooms.map((r) => r.floorM / r.count + r.leadM + allowanceM)) / 5) * 5

@@ -263,3 +263,33 @@ export function* shiftHeatingInletLane(route: Point[], radius: number, step: num
     }
   }
 }
+
+/** Generate inlet candidates in the same preference order as the physical
+ * audit, without constructing later variants after enough routes have fit. */
+export function* heatingRoundedFlowCandidates(guide: Point[], partner: Point[], radius: number, diameter: number,
+  step: number, nativeStep: number, exactEnd: (path: Point[]) => Point[]): Generator<Point[]> {
+  const offsets = [0, -radius / 2, radius / 2, -radius, radius]
+  const rounded: Point[][] = []
+  yield guide
+  for (const offset of offsets) {
+    const path = smoothHeatingFlowLanes(guide, radius, offset)
+    rounded.push(path)
+    yield path
+  }
+  yield* openHeatingFlowTerminal(guide, radius, step)
+  for (const width of [diameter, nativeStep, nativeStep * 1.5, nativeStep * 2]) for (const sign of [1, -1]) {
+    const adjacent = offsetHeatingFlowGuide(partner, width * sign)
+    if (!adjacent) continue
+    const path = exactEnd(adjacent)
+    for (const offset of offsets) yield smoothHeatingFlowLanes(path, radius, offset)
+    yield* openHeatingFlowTerminal(path, radius, step)
+  }
+  for (const path of rounded) for (const inlet of roundHeatingFlowInlet(path, radius)) {
+    yield inlet
+    let count = 0
+    for (const shifted of shiftHeatingInletLane(inlet, radius, nativeStep)) {
+      yield shifted
+      if (++count === 16) break
+    }
+  }
+}

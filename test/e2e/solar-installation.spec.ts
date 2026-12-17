@@ -92,6 +92,34 @@ test('does not automatically rearrange an older installation with multiple strin
   expect(await stored()).toEqual(before)
 })
 
+test('preserves multiline PV text through double-click, inspector and reload', async ({ page }) => {
+  const original = 'Huawei\nSUN2000\n20 kW AC'
+  const { app, stored, pageKey } = await openProject(page, [{
+    id: 'pv-note', kind: 'text', groupId: 'solar-installation-test', text: original, position: { x: 900, y: 600 }, scale: 1
+  }])
+  await app.locator('text[data-shape-id="pv-note"] tspan').nth(1).dblclick()
+  const dialog = page.locator('input-form-dialog')
+  const field = dialog.locator('textarea[name="text"]')
+  await expect(field).toHaveValue(original)
+  const edited = original + '\n\nSN: 123\n'
+  await field.fill(edited)
+  await dialog.getByRole('button', { name: 'Update text' }).click()
+  const section = page.locator('object-pane details[data-property-section="text"]')
+  const inspector = section.locator('textarea')
+  if (!await inspector.isVisible()) await section.locator('summary').click()
+  await expect(inspector).toHaveValue(edited)
+  await inspector.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(input.value.length, input.value.length))
+  await inspector.press('Enter')
+  await inspector.pressSequentially('DC')
+  const expected = edited + '\nDC'
+  await expect(inspector).toHaveValue(expected)
+  expect(await stored()).toContainEqual(expect.objectContaining({ id: 'pv-note', text: expected }))
+  await page.reload()
+  await page.locator('projects-field custom-list-item[data-name="PV-installatie"]').click()
+  await expect.poll(() => app.evaluate((element, key) => (element as CadleApp).waitForPageReady(key), pageKey)).toBe(true)
+  expect(await stored()).toContainEqual(expect.objectContaining({ id: 'pv-note', text: expected }))
+})
+
 test('moves PV descriptions independently and keeps their position after editing and reloading', async ({ page }) => {
   const rail: Shape = { id: 'rail', kind: 'line', start: { x: 300, y: 1200 }, end: { x: 1700, y: 1200 },
     groupId: 'onewire-kamrail-test', strokeWidth: 4 }
@@ -325,11 +353,23 @@ test('adds, edits and removes an optional DC battery on an existing PV installat
   await trigger.click()
   await dialog.getByLabel('Batterij toevoegen', { exact: true }).check()
   await dialog.getByLabel('Merk batterij', { exact: true }).fill('Testmerk')
-  await dialog.getByLabel('Batterijmodel', { exact: true }).fill('B10')
-  await dialog.getByLabel('Batterijcapaciteit (kWh)', { exact: true }).fill('10')
+  await dialog.getByLabel('DC-scheider batterij', { exact: true }).selectOption('integrated')
+  await dialog.getByLabel('DC-scheider per string', { exact: true }).selectOption('external')
+  await dialog.getByLabel('Serienummer omvormer', { exact: true }).fill('TEST-123')
+  const sheet = new jsPDF({ unit: 'pt', format: 'a4' })
+  sheet.text(['Manufacturer: Testmerk', 'Model B5 B10', 'Usable energy (kWh) 5 10',
+    'Max. charging power (W) 2500 4500', 'Max. discharge power (kW) 3 5',
+    'Nominal voltage 400 V'], 40, 40)
+  await dialog.getByLabel('PDF of afbeelding van batterijfiche').setInputFiles({
+    name: 'battery.pdf', mimeType: 'application/pdf', buffer: Buffer.from(sheet.output('arraybuffer')) })
+  await dialog.getByLabel('Batterijvariant').selectOption('1')
+  await expect(dialog.getByLabel('Maximaal laadvermogen (kW)', { exact: true })).toHaveValue('4.5')
+  await expect(dialog.getByLabel('Maximaal ontlaadvermogen (kW)', { exact: true })).toHaveValue('5')
+  await expect(dialog.getByLabel('Nominale batterijspanning (V DC)')).toHaveValue('400')
   await dialog.getByRole('button', { name: 'Installatie bijwerken', exact: true }).click()
   const shapes = await stored()
   const battery = shapes.find((shape) => shape.kind === 'symbol' && shape.name === 'Batterij')
+  expect(shapes.filter(shape => shape.kind === 'symbol' && shape.name === 'DC-scheider')).toHaveLength(2)
   expect(battery).toMatchObject({ electrical: { solar: { battery: { manufacturer: 'Testmerk', model: 'B10', capacityKWh: 10 } } } })
   expect(shapes.find((shape) => shape.kind === 'line' && shape.sourceLink?.role === 'solar-battery-connection'))
     .toMatchObject({ energyFlow: 'bidirectional' })
@@ -350,6 +390,8 @@ test('adds, edits and removes an optional DC battery on an existing PV installat
   await trigger.click()
   await expect(dialog.getByLabel('Batterij toevoegen', { exact: true })).toBeChecked()
   await expect(dialog.getByLabel('Batterijmodel', { exact: true })).toHaveValue('B10')
+  await expect(dialog.getByLabel('DC-scheider batterij', { exact: true })).toHaveValue('integrated')
+  await expect(dialog.getByLabel('Serienummer omvormer', { exact: true })).toHaveValue('TEST-123')
   await dialog.getByLabel('Batterij toevoegen', { exact: true }).uncheck()
   await dialog.getByRole('button', { name: 'Installatie bijwerken', exact: true }).click()
   const removed = await stored()

@@ -79,8 +79,14 @@ test('renders the selected RCD classification separately from the serif marker',
   assert.match(layer, /font-family:Times New Roman[^>]*>ΔI</)
 })
 
-test('registers every SVG with metadata-backed visible text', () => {
-  assert.equal(registeredSymbolMetadataPaths().length, 16)
+test('keeps panel counts editable without inventing a quantity or overlaying the inverter glyph', () => {
+  const folder = 'symbols/Photovoltaic devices (≠AREI)/'
+  const panel = folder + 'Solar panel.svg'
+  assert.ok(registeredSymbolMetadataPaths().includes(panel.toLowerCase()))
+  assert.equal(symbolTextLayer(panel), '')
+  assert.match(symbolTextLayer(panel, { 'panel-count': 'x12' }), />x12</)
+  assert.match(symbolTextLayer(panel, { 'desc:x16': 'x8' }), />x8</)
+  assert.equal(symbolTextLayer(folder + 'Inverter.svg'), '')
 })
 
 test('prints editable topology protection values at 2.5 mm outside the symbol viewBox', () => {

@@ -140,7 +140,7 @@ import {
   updateCircuitSpecifications,
   type CircuitPropertyUpdate
 } from './layout/onewire-circuit-presentation.js'
-import { buildOneWireTopology, oneWireTopologyRcdTypes } from './layout/onewire-topology.js'
+import { buildOneWireTopology, oneWireTopologyBreakingCapacities, oneWireTopologyRcdTypes } from './layout/onewire-topology.js'
 import { oneWireTopologyDescriptions } from './layout/protection-descriptions.js'
 import {
   ONE_WIRE_FIRST_ROW_OFFSET_Y,
@@ -2558,10 +2558,10 @@ export class CadleApp extends LiteElement {
       const values = await globalThis.cadleShell.requestInput({
         title: 'Edit text',
         submitLabel: 'Update text',
-        fields: [{ name: 'text', label: 'Text', value: shape.text, required: true }]
+        fields: [{ name: 'text', label: 'Text', type: 'textarea', preserveWhitespace: true, value: shape.text, required: true }]
       })
       const nextText = values?.text
-      if (!nextText || nextText === shape.text) {
+      if (!nextText?.trim() || nextText === shape.text) {
         this.#document.selectedId = shape.id
         this.#document.selectedIds = new Set([shape.id])
         this.#render()
@@ -2781,6 +2781,7 @@ export class CadleApp extends LiteElement {
     if (circuitTargets.size) {
       const clearedOneWireProperties: CircuitPropertyUpdate = {
         breakerCurrentA: null,
+        breakingCapacityA: null,
         cableSectionMm2: null,
         cableConductors: null,
         hasProtectiveConductor: null,
@@ -3402,6 +3403,7 @@ export class CadleApp extends LiteElement {
       freshBus,
       ...buildOneWireTopology(topology, freshBus, nextShapeId, {
         rcdTypesByRole: oneWireTopologyRcdTypes(previous),
+        breakingCapacitiesByRole: oneWireTopologyBreakingCapacities(previous),
         descriptionsByRole: oneWireTopologyDescriptions(previous),
         gridProtectionCurrentA: this.#activeMainFuseA(),
         gridVoltageLabel: electricalSupplyLabel(this.#activeElectricalProfile()),
@@ -4279,6 +4281,7 @@ export class CadleApp extends LiteElement {
         this.#document.shapes.push(
           ...buildOneWireTopology(topology, topologyBus, nextShapeId, {
             rcdTypesByRole: oneWireTopologyRcdTypes(previousGenerated),
+            breakingCapacitiesByRole: oneWireTopologyBreakingCapacities(previousGenerated),
             descriptionsByRole: oneWireTopologyDescriptions(previousGenerated),
             gridProtectionCurrentA: this.#activeMainFuseA(),
             gridVoltageLabel: electricalSupplyLabel(this.#activeElectricalProfile()),
@@ -4460,6 +4463,7 @@ export class CadleApp extends LiteElement {
       cableInstallation?: 'conduit' | 'conduit-recessed' | 'without-conduit' | 'on-wall' | 'recessed' | 'underground'
       showCableInstallation?: boolean
       breakerCurve?: 'B' | 'C' | 'D' | 'other'
+      breakingCapacityA?: number
       poles?: number
       phaseConfiguration?: 'single-phase' | 'three-phase' | 'L1+N' | 'L2+N' | 'L3+N' | 'L1+L2+L3+N'
       manufacturer?: string
@@ -4560,6 +4564,7 @@ export class CadleApp extends LiteElement {
       cableInstallation: groups[0]?.specification.cableInstallation ?? 'conduit-recessed',
       showCableInstallation: groups[0]?.specification.showCableInstallation ?? true,
       breakerCurve: groups[0]?.specification.breakerCurve ?? 'C',
+      breakingCapacityA: groups[0]?.specification.breakingCapacityA,
       poles: Math.max(...groups.map((group) => group.specification.poles)),
       phaseConfiguration: groups.some((group) =>
         group.specification.phaseConfiguration === 'three-phase' || group.specification.phaseConfiguration === 'L1+L2+L3+N')
@@ -4975,7 +4980,7 @@ export class CadleApp extends LiteElement {
     // object-pane input must never wait on IndexedDB before repainting labels.
     const presentationChanged =
       currentPageType === 'onewire' && updateOneWirePresentation
-        ? circuitKeys.map((key) => this.#updateOneWireCircuitPresentation(key, false, false)).some(Boolean)
+        ? circuitKeys.map((key) => this.#updateOneWireCircuitPresentation(key, false, false, update.breakingCapacityA === null)).some(Boolean)
         : false
     if (currentPageType === 'onewire' && updateOneWirePresentation) {
       const resolveSource = this.#oneWireSourceResolver()
@@ -4997,7 +5002,7 @@ export class CadleApp extends LiteElement {
     if (presentationChanged) this.#persist()
   }
 
-  #updateOneWireCircuitPresentation(circuitKey: string, persist = true, recordHistory = true): boolean {
+  #updateOneWireCircuitPresentation(circuitKey: string, persist = true, recordHistory = true, clearBreakingCapacity = false): boolean {
     const family = circuitFamilyFromKey(circuitKey)
     const analysis = this.analyzeBindings()
     const group = family === circuitKey ? this.#oneWireGroupOnPage(family, analysis)
@@ -5012,6 +5017,7 @@ export class CadleApp extends LiteElement {
     const result = applyOneWireCircuitPresentation({
       shapes: inputs,
       circuitKey: family,
+      clearBreakingCapacity,
       stored: this.#activeCircuitSpecifications()?.[circuitKey],
       groupSpecification: group?.specification,
       profile: this.#activeElectricalProfile()
@@ -5221,7 +5227,8 @@ export class CadleApp extends LiteElement {
         0,
         0,
         this.#printMargin,
-        this.#project?.pages?.[this.#pageKey]?.pageType === 'groundplan' ? this.#drawingScale : undefined
+        this.#project?.pages?.[this.#pageKey]?.pageType === 'groundplan' ? this.#drawingScale : undefined,
+        this.#document.shapes
       )
     )
   }
@@ -6718,6 +6725,7 @@ export class CadleApp extends LiteElement {
     this.#automaticHeatingRetry = { point, settings, onlyRoom, onlyCircuitId }
     this.#render()
     try {
+      let lastAutomaticResume: HeatingPlanningProgress | undefined, roomRetries = 0, roomProgress = 0, resumedRoomProgress = 0
       const scene = this.#document.shapes.filter((shape) => !shape.heating?.automatic && !shape.generationKey?.startsWith('heating-penetration:'))
       const existingManifold = this.#document.shapes.find((shape): shape is RectShape => shape.kind === 'rect' && shape.heating?.kind === 'manifold' && shape.heating.automatic)
       const oldPipes = this.#document.shapes.filter((shape): shape is RectShape => shape.kind === 'rect' && shape.heating?.kind === 'pipe' && shape.heating.automatic)
@@ -6731,6 +6739,19 @@ export class CadleApp extends LiteElement {
         signal: controller.signal,
         onPaused: (resume) => {
           if (this.#automaticHeatingAbort !== controller) return
+          const progress = this.#automaticHeatingProgress
+          const advanced = progress && (!lastAutomaticResume || (progress.attempt ?? 0) > (lastAutomaticResume.attempt ?? 0) ||
+            (progress.attempt ?? 0) === (lastAutomaticResume.attempt ?? 0) &&
+            ((progress.preparedCircuits ?? 0) > (lastAutomaticResume.preparedCircuits ?? 0) ||
+              (progress.completedCircuits ?? 0) > (lastAutomaticResume.completedCircuits ?? 0) ||
+              (progress.completedRooms ?? 0) > (lastAutomaticResume.completedRooms ?? 0) ||
+              (progress.routeAttempts ?? 0) > (lastAutomaticResume.routeAttempts ?? 0)))
+          const advancedLayout = (progress?.attempt ?? 0) > Math.max(1, lastAutomaticResume?.attempt ?? 0)
+          const madeProgress = roomProgress > resumedRoomProgress || advanced &&
+            (progress?.phase === 'connections' && ((progress.preparedCircuits ?? 0) > 0 || (progress.routeAttempts ?? 0) > 0) ||
+              progress?.phase === 'circuits' && ((progress.completedRooms ?? 0) > 0 || (progress.routeAttempts ?? 0) > 0) || advancedLayout)
+          const retryFieldWork = !madeProgress && (progress?.phase === 'feeds' || progress?.phase === 'circuits') && roomRetries < 2
+          const resumeAutomatically = madeProgress || retryFieldWork
           this.#automaticHeatingResume = () => {
             if (signature !== JSON.stringify(this.#nativeDocumentState())) {
               this.#cancelHeatingCalculation()
@@ -6739,10 +6760,17 @@ export class CadleApp extends LiteElement {
             }
             this.#automaticHeatingResume = null; this.#render(); resume()
           }
-          this.#render()
+          if (resumeAutomatically) {
+            if (madeProgress) roomRetries = 0
+            else if (retryFieldWork) roomRetries++
+            resumedRoomProgress = roomProgress
+            lastAutomaticResume = progress
+            this.#automaticHeatingResume()
+          } else this.#render()
         },
         onProgress: (progress) => {
           if (this.#automaticHeatingAbort !== controller) return
+          roomProgress = Math.max(roomProgress, progress.completedRooms ?? 0)
           this.#automaticHeatingProgress = progress
           this.#render()
         }
@@ -7018,10 +7046,10 @@ export class CadleApp extends LiteElement {
       const values = await globalThis.cadleShell.requestInput({
         title: 'Add text',
         submitLabel: 'Place text',
-        fields: [{ name: 'text', label: 'Text', value: 'Label', required: true }]
+        fields: [{ name: 'text', label: 'Text', type: 'textarea', preserveWhitespace: true, value: 'Label', required: true }]
       })
       const value = values?.text
-      if (!value) return
+      if (!value?.trim()) return
       this.#document.shapes.push(createTextShape(nextShapeId(), rawPoint, value))
       this.#document.selectedId = this.#document.shapes[this.#document.shapes.length - 1]?.id ?? null
       this.#pushHistory()
@@ -7183,6 +7211,7 @@ export class CadleApp extends LiteElement {
           cableInstallation: primarySpecification?.cableInstallation ?? 'conduit-recessed',
           showCableInstallation,
           breakerCurve: primarySpecification?.breakerCurve ?? 'C',
+          breakingCapacityA: primarySpecification?.breakingCapacityA,
           poles,
           phaseConfiguration,
           showPhaseLabel,

@@ -10,7 +10,7 @@ import { refineHeatingConnectionBundle } from '../src/editor/heating-connection-
 import { heatingObstacleBounds } from '../src/editor/heating-openings.ts'
 import { createHeatingPipe, heatingPipeData } from '../src/editor/heating-pipe.ts'
 import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
-import { heatingFieldEntryGuards } from '../src/editor/heating-field-entry-guards.ts'
+import { heatingFieldEntryGuards, type HeatingFieldEntryGuardWork } from '../src/editor/heating-field-entry-guards.ts'
 import { joinHeatingFieldPatch } from '../src/editor/heating-field-patch.ts'
 import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
 
@@ -32,6 +32,89 @@ const raster = (points: readonly Point[]) => {
   }
   return cells
 }
+
+test('a guarded doorway can resume its stricter source-room fallback', () => {
+  const host = pipe('host', fixture.host.points), patch = pipe('patch', fixture.patch.points)
+  const pause = new Error('pause strict source-room search'), work: HeatingFieldEntryGuardWork = {}
+  let paused = false
+  const options = { obstacles, work, searchKey: 'strict-doorway',
+    onSearch: (attempt: string) => {
+      if (!paused && attempt.includes(':strict:')) { paused = true; throw pause }
+    } }
+  assert.throws(() => heatingFieldEntryGuards(native, scene, host, [host, patch], new Set([6]), source, settings, scale,
+    { ...options, checkpoint: () => {} }), (error) => error === pause)
+  const guards = heatingFieldEntryGuards(native, scene, host, [host, patch], new Set([6]), source, settings, scale,
+    { ...options, checkpoint: () => {} })
+  assert.ok(guards?.length === 2)
+  assert.equal(checkHeatingPlan([host, ...guards], [], settings.design, obstacles).errors, 0)
+})
+
+test('a paused physical splice retains its completed bridges', { timeout: 120_000 }, (t) => {
+  const stackLimit = Error.stackTraceLimit
+  Error.stackTraceLimit = 50
+  t.after(() => { Error.stackTraceLimit = stackLimit })
+  const host: HeatingSpiralField = { ...structuredClone(fixture.host), cells: raster(fixture.host.points) }
+  const patch: HeatingSpiralField = { ...structuredClone(fixture.patch), cells: raster(fixture.patch.points) }
+  const completeM = (job: HeatingSpiralField) => heatingPipeGeometry(pipe('length', job.points!)).length * scale / 8000
+  const freshGrid = () => ({ ...native, wall: native.wall.slice() })
+  const uninterrupted = [structuredClone(host)]
+  assert.equal(joinHeatingFieldPatch(uninterrupted, patch, freshGrid(), scene, settings, scale,
+    { source, feedPipes: [], checkpoint() {}, obstacles, raster, completeM }), true)
+
+  const grid = freshGrid(), resumed = [structuredClone(host)], pause = new Error('pause final splice audit')
+  let paused = false, inResume = false, bridgeChecks = 0, accessChecks = 0, reachedAudit = false
+  const checkpoint = () => {
+    const stack = new Error().stack ?? ''
+    if (stack.includes('heatingFieldEntryGuards')) return
+    if (inResume && !reachedAudit && stack.includes('routeHeating')) bridgeChecks++
+    if (inResume && !reachedAudit && stack.includes('heatingAccessDistances')) accessChecks++
+    if (stack.includes('checkHeatingPlan')) {
+      if (!paused) { paused = true; throw pause }
+      if (inResume) reachedAudit = true
+    }
+  }
+  const options = { source, feedPipes: [], checkpoint, obstacles, raster, completeM }
+  assert.throws(() => joinHeatingFieldPatch(resumed, patch, grid, scene, settings, scale, options), (error) => error === pause)
+  assert.deepEqual(resumed, [host], 'an interrupted audit cannot publish a partially checked coil')
+  inResume = true
+  assert.equal(joinHeatingFieldPatch(resumed, patch, grid, scene, settings, scale, options), true)
+  assert.ok(reachedAudit)
+  assert.equal(bridgeChecks, 0, 'resuming the audit does not reroute completed bridges')
+  assert.equal(accessChecks, 0, 'completed access-distance searches are retained')
+  assert.deepEqual(resumed, uninterrupted)
+  const coil = pipe('resumed', resumed[0].points!)
+  assert.equal(checkHeatingPlan([coil], [], settings.design, obstacles).errors, 0)
+  assert.equal(heatingCurveWallConflict(grid, heatingPipeGeometry(coil).pieces, { permittedWallCells: new Set() }), undefined)
+})
+
+test('a bridge interrupted during arc routing resumes its search frontier', { timeout: 120_000 }, (t) => {
+  const stackLimit = Error.stackTraceLimit
+  Error.stackTraceLimit = 50
+  t.after(() => { Error.stackTraceLimit = stackLimit })
+  const host: HeatingSpiralField = { ...structuredClone(fixture.host), cells: raster(fixture.host.points) }
+  const patch: HeatingSpiralField = { ...structuredClone(fixture.patch), cells: raster(fixture.patch.points) }
+  const grid = { ...native, wall: native.wall.slice() }, jobs = [structuredClone(host)]
+  const completeM = (job: HeatingSpiralField) => heatingPipeGeometry(pipe('length', job.points!)).length * scale / 8000
+  const pause = new Error('pause bridge search')
+  let phase = 0
+  const checkpoint = () => {
+    if (phase === 2) return
+    const stack = new Error().stack ?? ''
+    if (stack.includes('heatingFieldEntryGuards') || !stack.includes('routeWithArcs')) return
+    if (phase === 0 && stack.includes('search (')) { phase = 1; throw pause }
+    if (phase === 1 && stack.includes('Object.search (')) { phase = 2; throw pause }
+    if (phase === 1 && stack.includes('search (')) assert.fail('the interrupted bridge search restarted')
+  }
+  const noProbe = { ...settings, edgeMm: 0 }
+  const options = { source, feedPipes: [], checkpoint, obstacles, raster, completeM }
+  assert.throws(() => joinHeatingFieldPatch(jobs, patch, grid, scene, noProbe, scale, options), (error) => error === pause)
+  assert.throws(() => joinHeatingFieldPatch(jobs, patch, grid, scene, noProbe, scale, options), (error) => error === pause)
+  assert.equal(phase, 2)
+  assert.equal(joinHeatingFieldPatch(jobs, patch, grid, scene, noProbe, scale, options), true)
+  const coil = pipe('resumed-bridge', jobs[0].points!)
+  assert.equal(checkHeatingPlan([coil], [], settings.design, obstacles).errors, 0)
+  assert.equal(heatingCurveWallConflict(grid, heatingPipeGeometry(coil).pieces, { permittedWallCells: new Set() }), undefined)
+})
 
 test('an actual small-room splice keeps both R80 feeds reachable through its doorway', { timeout: 120_000 }, () => {
   const deadline = Date.now() + 110_000

@@ -4,9 +4,22 @@ import { generateAutomaticHeatingPlan } from '../src/editor/automatic-heating-pl
 import { heatingAnchors, heatingMarkup, sanitizeHeating, heatingSchedule } from '../src/editor/heating-plan.ts'
 import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
 import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
+import { heatingConnectionZone } from '../src/editor/heating-connection-zone.ts'
+import { buildHeatingGrid } from '../src/editor/heating-routing.ts'
 import type { Shape } from '../src/editor/model/types.ts'
 
 const area = { x: 80, y: 80, width: 2216, height: 1384 }
+
+test('exterior loose connection stubs remain in the exterior instead of the doorway', () => {
+  const corners = [{ x: 400, y: 400 }, { x: 800, y: 400 }, { x: 800, y: 720 }, { x: 400, y: 720 }]
+  const scene: Shape[] = corners.map((start, i) => ({ id: `wall-${i}`, kind: 'wall', start, end: corners[(i + 1) % 4] }))
+  scene.push({ id: 'door', kind: 'door', start: { x: 560, y: 400 }, end: { x: 640, y: 400 } })
+  const source = { x: 600, y: 380.8 }
+  const grid = buildHeatingGrid(scene, 100, 100, source, { pipeDiameterMm: 16, minBendRadiusMm: 80 })
+  const zone = heatingConnectionZone(grid, scene, source, 12, 16, 80, 100)
+  assert.ok(zone.stubs.length >= 24)
+  assert.ok(zone.stubs.every((stub) => stub.every((cell) => grid.room[cell] === -1)))
+})
 
 test('two rooms get complete circuits through their partitions without an internal door', () => {
   const scene: Shape[] = []
@@ -17,6 +30,9 @@ test('two rooms get complete circuits through their partitions without an intern
       : { id: `door-${i}`, kind: 'door', start: { x: x + 80, y }, end: { x: x + 140, y } })
   }
   let id = 0
+  assert.throws(() => generateAutomaticHeatingPlan(scene, { x: 480, y: 500 },
+    { connectionMode: 'zone', diameterMm: 16, spacingMm: 100, capacity: 2, heatSourceRoom: false, allowWallPassages: false },
+    100, () => `forbidden-${id++}`, area), /Geen volledige aanvoer- en retourbundel/)
   const result = generateAutomaticHeatingPlan(scene, { x: 480, y: 500 },
     { connectionMode: 'zone', diameterMm: 16, spacingMm: 100, capacity: 2, heatSourceRoom: false }, 100, () => `wall-fed-${id++}`, area)
   const owner = result.shapes.find((shape) => shape.heating?.kind === 'manifold')!

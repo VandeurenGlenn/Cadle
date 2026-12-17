@@ -29,7 +29,9 @@ export const heatingConnectionZone = (grid: HeatingGrid, _shapes: readonly Shape
     })
     const direction = grid.room[at(-apron * 3, 0)] === sourceRoom ? 1 : -1
     const clearance = Math.max(apron, separation)
-    for (const lane of [0, separation, -separation]) {
+    const lanes = [0]
+    for (let lane = separation; lane * grid.step <= 800 / scale; lane += separation) lanes.push(lane, -lane)
+    for (const lane of lanes) {
       const route = Array.from({ length: clearance * 4 + 1 }, (_, n) => at(direction * (n - clearance * 2), lane))
       const firstWall = route.findIndex((cell) => cell >= 0 && cells.has(cell))
       const exit = firstWall < 1 ? -1 : route.findIndex((cell, i) => i > firstWall && grid.room[cell] === otherRoom)
@@ -38,7 +40,7 @@ export const heatingConnectionZone = (grid: HeatingGrid, _shapes: readonly Shape
       const stub = route.slice(start, exit + 1)
       if (grid.room[stub[0]] === sourceRoom && stub.every((cell) => cell >= 0 && !grid.obstacle[cell] &&
         (grid.wall[cell] ? cells.has(cell) : grid.room[cell] === sourceRoom || grid.room[cell] === otherRoom))) shortcut.push(stub)
-      if (shortcut.length === 2) break
+      if (shortcut.length === capacity * 2) break
     }
   }
   const boxes = [
@@ -86,14 +88,14 @@ export const heatingConnectionZone = (grid: HeatingGrid, _shapes: readonly Shape
       if (grid.obstacle[cell] || grid.wall[cell] && !grid.door[cell] || (vertical ? y - box.top : x - box.left) % separation) continue
       const direction = vertical ? x === box.left ? -1 : 1 : y === box.top ? -grid.width : grid.width
       const stub = Array.from({ length: apron + 1 }, (_, n) => cell + direction * n)
-      if (stub.every((c) => c >= 0 && c < grid.wall.length && !grid.obstacle[c] && (!grid.wall[c] || grid.door[c]) && (sourceRoom <= 0 || grid.room[c] === sourceRoom))) stubs.push(stub)
+      if (stub.every((c) => c >= 0 && c < grid.wall.length && !grid.obstacle[c] && (!grid.wall[c] || grid.door[c]) && (sourceRoom === 0 || grid.room[c] === sourceRoom))) stubs.push(stub)
     }
     if (stubs.length < capacity * 2) continue
     const a = grid.point(box.top * grid.width + box.left), b = grid.point(box.bottom * grid.width + box.right)
     const bounds = { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y }
-    // Only add a complete pair at the approved passage. Remote circuits
-    // still use the door fan and retain their own room-specific wall access.
-    const allStubs = shortcut.length === 2 ? [...stubs, ...shortcut] : stubs
+    // Only offer the approved passage when it fits a complete pair. Remote
+    // circuits retain the door fan and their room-specific wall access.
+    const allStubs = shortcut.length >= 2 ? [...stubs, ...shortcut] : stubs
     return { stubs: allStubs, interior, reserved, bounds, radiusMm: Math.ceil(Math.max(...allStubs.map(([cell]) => {
       const p = grid.point(cell); return Math.hypot(p.x - position.x, p.y - position.y) * scale / 8
     })) / 50) * 50 }

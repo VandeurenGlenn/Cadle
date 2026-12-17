@@ -32,6 +32,7 @@ export type ElectricalDeviceMetadata = {
   circuitType?: ElectricalCircuitType
   ratedCurrentA?: number
   breakerCurrentA?: number
+  breakingCapacityA?: number
   poles?: number
   phaseConfiguration?: ElectricalPhaseConfiguration
   manufacturer?: string
@@ -143,6 +144,8 @@ export const rcdTypeLabel = (type: ElectricalDeviceMetadata['rcdType'] = DEFAULT
 const finitePositive = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 
+export const breakerCapacityA = (value?: number): number => finitePositive(value) ?? 3000
+
 const deviceSearchText = (name: string, path: string): string => `${name} ${path}`.toLowerCase()
 
 export const isEarthingDevice = (name: string, path: string): boolean => {
@@ -232,6 +235,7 @@ export const electricalMetadataFromCatalog = (
     oneWireEligible: explicit.oneWireEligible !== false && (role !== 'neutral' || explicit.oneWireEligible === true),
     ratedCurrentA: finitePositive(explicit.ratedCurrentA),
     breakerCurrentA: finitePositive(explicit.breakerCurrentA),
+    ...(finitePositive(explicit.breakingCapacityA) ? { breakingCapacityA: Number(explicit.breakingCapacityA) } : {}),
     poles: finitePositive(explicit.poles),
     phaseConfiguration,
     manufacturer,
@@ -304,6 +308,7 @@ export const sanitizeElectricalMetadata = (value: unknown): ElectricalDeviceMeta
         : undefined,
     ratedCurrentA: finitePositive(raw.ratedCurrentA),
     breakerCurrentA: finitePositive(raw.breakerCurrentA),
+    ...(finitePositive(raw.breakingCapacityA) ? { breakingCapacityA: Number(raw.breakingCapacityA) } : {}),
     poles: finitePositive(raw.poles),
     phaseConfiguration:
       typeof raw.phaseConfiguration === 'string' &&

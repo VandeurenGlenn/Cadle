@@ -44,19 +44,45 @@ export const reserveHeatingFeedPairs = (grid: HeatingGrid, original: HeatingGrid
         return Math.abs(p.x - centre.x) + Math.abs(p.y - centre.y) - Math.abs(q.x - centre.x) - Math.abs(q.y - centre.y)
       })
       const separation = Math.max(1, Math.ceil(diameterMm * 1.2 * 8 / scale / grid.step))
-      let selected: number[] = []
-      for (const vertical of [false, true]) {
-        selected = []
-        const anchor = sorted[0]
-        for (const cell of sorted) {
-          if (vertical ? cell % grid.width !== anchor % grid.width : Math.floor(cell / grid.width) !== Math.floor(anchor / grid.width)) continue
-          if (selected.some((other) => Math.abs(other - cell) < separation * (vertical ? grid.width : 1))) continue
-          selected.push(cell)
-          if (selected.length === member.count * 2) break
-        }
-        if (selected.length === member.count * 2) break
+      const needed = member.count * 2
+      const rows = new Map<number, number[]>(), columns = new Map<number, number[]>()
+      for (const cell of sorted) {
+        const row = Math.floor(cell / grid.width), column = cell % grid.width
+        if (!rows.has(row)) rows.set(row, [])
+        if (!columns.has(column)) columns.set(column, [])
+        rows.get(row)!.push(cell); columns.get(column)!.push(cell)
       }
-      if (selected.length < member.count * 2) throw new Error(`${room.name}: onvoldoende plaats voor de aanvoer en retour van elke kring.`)
+      const select = (candidates: readonly number[], step: number) => {
+        const selected: number[] = []
+        for (const cell of candidates) {
+          if (selected.some((other) => Math.abs(other - cell) < separation * step)) continue
+          selected.push(cell)
+          if (selected.length === needed) break
+        }
+        return selected
+      }
+      const anchor = sorted[0]
+      let selected = select(rows.get(Math.floor(anchor / grid.width))!, 1)
+      if (selected.length < needed) selected = select(columns.get(anchor % grid.width)!, grid.width)
+      if (selected.length < needed) {
+        // Centre-first placement can waste a narrow line, or both central
+        // lines can be too short even though another line has enough room.
+        for (const candidate of sorted) {
+          checkpoint()
+          for (const [lines, line, step] of [
+            [rows, Math.floor(candidate / grid.width), 1],
+            [columns, candidate % grid.width, grid.width]
+          ] as const) {
+            const cells = lines.get(line)
+            if (!cells) continue
+            lines.delete(line)
+            selected = select([...cells].sort((a, b) => a - b), step)
+            if (selected.length === needed) break
+          }
+          if (selected.length === needed) break
+        }
+      }
+      if (selected.length < needed) throw new Error(`${room.name}: onvoldoende plaats voor de aanvoer en retour van elke kring.`)
       goals.push(...selected); nativeIds.push(...selected.map(() => member.id))
     }
   }
@@ -67,6 +93,7 @@ export const reserveHeatingFeedPairs = (grid: HeatingGrid, original: HeatingGrid
   for (const stub of stubs) for (const cell of stub.slice(0, -1)) blocked[cell] = 1
   const cellPenalty = grid.feedReservation ? Float32Array.from(grid.feedReservation, (value, cell) => !value && grid.room[cell] > 0 ? 10 : 0) : undefined
   onProgress?.(0, goals.length)
+  let blockedGoal = 0
   const endpoints = stubs.map((stub) => stub.at(-1)!)
   const doors = stubs.flatMap((stub, index) =>
     stub.some((cell) => original.wall[cell] && !original.door[cell]) ? [] : [index])
@@ -75,14 +102,17 @@ export const reserveHeatingFeedPairs = (grid: HeatingGrid, original: HeatingGrid
   // shortcuts otherwise leave the source door with no usable transit corridor.
   let routeWalls: ReadonlySet<number> = new Set()
   let paths = routeHeatingBundle(grid, doors.map((index) => endpoints[index]), goals, blocked,
-    { checkpoint, cellPenalty }, progress)
+    { checkpoint, cellPenalty, onBlocked: (indices) => { blockedGoal = indices[0] ?? 0 } }, progress)
     ?.map((path) => ({ ...path, source: doors[path.source] })) ?? null
-  if (!paths && permittedWallCells.size) {
-    routeWalls = permittedWallCells
-    paths = routeHeatingBundle(grid, endpoints, goals, blocked,
-      { allowWalls: true, permittedWallCells, checkpoint, cellPenalty }, progress)
+  if ((!paths || goals.length === 2) && permittedWallCells.size) {
+    const throughWall = routeHeatingBundle(grid, endpoints, goals, blocked,
+      { allowWalls: true, permittedWallCells, checkpoint, cellPenalty, onBlocked: (indices) => { blockedGoal = indices[0] ?? 0 } }, progress)
+    if (throughWall && (!paths || throughWall.reduce((sum, path) => sum + path.cells.length, 0) +
+      goals.length * 8000 / scale / grid.step < paths.reduce((sum, path) => sum + path.cells.length, 0))) {
+      routeWalls = permittedWallCells; paths = throughWall
+    }
   }
-  if (!paths) return grid
+  if (!paths) throw new HeatingFeedReservationFailure(grid.point(goals[blockedGoal]))
   const loopObstacle = grid.loopObstacle.slice(), feedReservation = grid.feedReservation?.slice() ?? new Uint8Array(grid.wall.length)
   const feedCorridor = grid.feedCorridor?.slice() ?? new Uint8Array(grid.wall.length)
   const pitch = Math.max(1, Math.round(spacingMm * 8 / scale / grid.step))
@@ -133,9 +163,11 @@ export const reserveHeatingFeedPairs = (grid: HeatingGrid, original: HeatingGrid
 
 /** Only small rooms choose a neighbouring zone. A small hall between two large
  * rooms does not implicitly merge those large rooms into one control zone. */
-export const shareSmallHeatingRooms = (grid: HeatingGrid, shapes: readonly Shape[], scale: number, diameterMm: number, checkpoint: () => void = () => {}): HeatingGrid => {
-  const eligible = new Map(grid.rooms.map((room) => [room.id, room])), distance = heatingWallDistances(grid)
-  const area = new Map(grid.rooms.map((room) => [room.id, room.cells.filter((c) => !grid.obstacle[c] && distance[c] * grid.step * scale / 8000 >= .1).length * (grid.step * scale / 8000) ** 2]))
+export const shareSmallHeatingRooms = (grid: HeatingGrid, shapes: readonly Shape[], scale: number, diameterMm: number,
+  checkpoint: () => void = () => {}, omitted: ReadonlySet<number> = new Set()): HeatingGrid => {
+  const eligible = new Map(grid.rooms.filter((room) => room.cells.some((cell) => !omitted.has(cell))).map((room) => [room.id, room]))
+  const distance = heatingWallDistances(grid)
+  const area = new Map(grid.rooms.map((room) => [room.id, room.cells.filter((c) => !omitted.has(c) && !grid.obstacle[c] && distance[c] * grid.step * scale / 8000 >= .1).length * (grid.step * scale / 8000) ** 2]))
   const parent = new Map(grid.rooms.map((room) => [room.id, room.id]))
   const root = (id: number): number => { let p = id; while (parent.get(p) !== p) p = parent.get(p)!; return p }
   const doors: { a: number; b: number; start: { x: number; y: number }; end: { x: number; y: number } }[] = []
@@ -151,6 +183,7 @@ export const shareSmallHeatingRooms = (grid: HeatingGrid, shapes: readonly Shape
   }
   for (const room of [...grid.rooms].sort((a, b) => (area.get(a.id) ?? 0) - (area.get(b.id) ?? 0))) {
     checkpoint()
+    if (!eligible.has(room.id)) continue
     if ((area.get(room.id) ?? 0) > 12) continue
     const neighbour = doors.flatMap((door) => door.a === room.id ? [door.b] : door.b === room.id ? [door.a] : [])
       .sort((a, b) => (area.get(b) ?? 0) - (area.get(a) ?? 0))[0]

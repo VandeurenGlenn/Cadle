@@ -437,6 +437,11 @@ export const sanitizeShapes = (values: unknown[], context?: 'groundplan' | 'onew
         if (entries.length) symbol.symbolTextOverrides = Object.fromEntries(entries)
       }
       const electrical = sanitizeElectricalMetadata(raw.electrical)
+      if (electrical?.solar && electrical.solar.kind !== 'panels' && electrical.solar.battery &&
+        symbol.path === 'symbols/Photovoltaic devices (≠AREI)/Inverter.svg') {
+        symbol.path = 'symbols/Photovoltaic devices (≠AREI)/Bidirectional inverter.svg'
+        symbol.rotation = ((symbol.rotation ?? 0) + 180) % 360
+      }
       if (electrical && !electrical.rcdType) {
         electrical.rcdType = rcdTypeFromLabel(symbol.symbolTextOverrides?.['rcd-type']) ?? defaultRcdTypeForDevice(symbol.name, symbol.path)
       }

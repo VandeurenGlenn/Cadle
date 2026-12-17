@@ -21,6 +21,7 @@ export type CircuitComponentRole = 'switch' | 'load' | 'protection' | 'junction'
 export type CircuitSpecification = {
   circuitType: ElectricalCircuitType
   breakerCurrentA: number
+  breakingCapacityA?: number
   cableSectionMm2: number
   cableConductors: number
   hasProtectiveConductor: boolean
@@ -201,6 +202,7 @@ const suggestedSpecification = (
   return {
     circuitType,
     breakerCurrentA: explicit.breakerCurrentA ?? defaults.breakerCurrentA,
+    ...(explicit.breakingCapacityA ? { breakingCapacityA: explicit.breakingCapacityA } : {}),
     cableSectionMm2: explicit.cableSectionMm2 ?? defaults.cableSectionMm2,
     cableConductors,
     hasProtectiveConductor: explicit.hasProtectiveConductor ?? defaultHasProtectiveConductor(cableConductors),

@@ -2,10 +2,16 @@ import type { SymbolShape } from '../model/types.js'
 import { oneWireProtectionBodyEdges, oneWireSymbolBounds, oneWireSymbolTerminalInfo } from './onewire-symbol-nodes.js'
 import { PAPER_WORLD_UNITS_PER_MM } from '../constants.js'
 import { paperTextLineHeight, paperTextWidth, wrapPaperText } from './paper-text-layout.js'
-import { breakerCurrentLabel } from '../model/electrical.js'
+import { breakerCapacityA, breakerCurrentLabel } from '../model/electrical.js'
 
 export const PROTECTION_TEXT_SIZE = 2.5 * PAPER_WORLD_UNITS_PER_MM
 export const PROTECTION_TEXT_WEIGHT = 400
+const CAPACITY_WIDTH = paperTextLineHeight(PROTECTION_TEXT_SIZE)
+export const breakingCapacityLabel = (shape: SymbolShape) => {
+  const amps = breakerCapacityA(shape.electrical?.breakingCapacityA)
+  return /\/automaat\.svg$/i.test(shape.path)
+    ? String(amps) : ''
+}
 export const PROTECTION_FONT_FAMILY = "'IBM Plex Sans','Segoe UI',sans-serif"
 
 // Descriptions and technical values share the same columns beside a device.
@@ -31,7 +37,8 @@ export const protectionDescriptionLayout = (shape: SymbolShape) => {
   if (!layout) return null
   const residual = /residual-current circuit breaker\.svg$/i.test(shape.path)
   const lines = wrapPaperText(shape.symbolTextOverrides?.description ?? '', PROTECTION_TEXT_SIZE)
-  return { x: layout.rightX, y: layout.centerY + (residual ? 40 : PROTECTION_TEXT_SIZE * 0.4), lines,
+  const x = layout.rightX + (breakingCapacityLabel(shape) ? CAPACITY_WIDTH + 8 : 0)
+  return { x, y: layout.centerY + (residual ? 40 : PROTECTION_TEXT_SIZE * 0.4), lines,
     lineHeight: paperTextLineHeight(PROTECTION_TEXT_SIZE) }
 }
 
@@ -72,6 +79,10 @@ export const protectionAnnotationBounds = (shape: SymbolShape) => {
       { x, y: point.y + size * 0.2 }, { x: x + width, y: point.y + size * 0.2 })
   }
   add(values.poles ?? values['desc:nP'] ?? 'nP', layout.poles, true)
+  if (layout.capacity) {
+    const { x, y, width, height } = layout.capacity
+    points.push({ x, y }, { x: x + width, y }, { x, y: y + height }, { x: x + width, y: y + height })
+  }
   const storedCurrent = values['rated-current'] ?? values[rcd ? 'desc:40A' : 'desc:20A'] ?? (rcd ? '40A' : '20A')
   const current = rcd ? storedCurrent : breakerCurrentLabel(storedCurrent, shape.electrical?.breakerCurve)
   add([current, rcd ? values['rcd-type'] ?? 'Type A' : ''].filter(Boolean).join('  '), layout.current)
@@ -98,8 +109,11 @@ export const protectionAnnotationLayout = (shape: SymbolShape) => {
   if (!layout) return null
   const residual = /residual-current circuit breaker\.svg$/i.test(shape.path)
   const poles = { x: layout.leftX + 6, y: layout.centerY + 15 }
+  const value = breakingCapacityLabel(shape)
+  const height = paperTextWidth(value, PROTECTION_TEXT_SIZE) + 8
   return {
     poles,
+    capacity: value ? { value, x: layout.rightX, y: layout.centerY - height / 2, width: CAPACITY_WIDTH, height } : null,
     current: residual
       ? { x: layout.rightX, y: layout.centerY + 12 }
       : breakerCurrentPosition(shape, layout),

@@ -111,11 +111,13 @@ export const routeDoorAdaptedHeatingFeeds = (grid: HeatingGrid, scene: readonly 
     simplifyHeatingPath([...leaders[1], ...[...outgoing].reverse().slice(1)])] as [Vertex[], Vertex[]]
   const feeds = complete.map((vertices, index) => createHeatingPipe(`${coil.id}-adapted-${index}`,
     index ? [...vertices].reverse() : vertices, { ...coil.heating!, pipeRole: index ? 'return' : 'supply', bendRadiusMm: limits.minBendRadiusMm }))
-  const sourceRoom = heatingSourceRoom(nativeFloor, options.source)
+  const sourceCell = nativeFloor.index(options.source)
+  const sourceRoom = heatingSourceRoom(nativeFloor, options.source)?.id ??
+    (sourceCell >= 0 && nativeFloor.room[sourceCell] === -1 ? -1 : undefined)
   const sourceRadius = options.sourceRadiusMm * 8 / scale
   if (complete.some((vertices) => {
     const root = vertices[0], cell = nativeFloor.index(root)
-    return cell < 0 || nativeFloor.obstacle[cell] || nativeFloor.room[cell] !== sourceRoom?.id ||
+    return cell < 0 || nativeFloor.obstacle[cell] || nativeFloor.room[cell] !== sourceRoom ||
       Math.hypot(root.x - options.source.x, root.y - options.source.y) > sourceRadius + 1e-6
   })) return null
   if (feeds.some((feed) => geometryFor(feed).bends.some((bend) => bend.radiusMm < limits.minBendRadiusMm - .1) ||

@@ -39,7 +39,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   await expect(app.locator('.heating-manifold')).toHaveCount(1, { timeout: 30000 })
   expect(errors).toEqual([])
   await expect(app.locator('.heating-planner-status')).toHaveCount(0)
-  await expect(app.locator('.heating-zone')).toHaveCount(4)
+  await expect(app.locator('.heating-zone')).toHaveCount(0)
   await expect(app.locator('g.shape-symbol')).toHaveCount(2)
   const withSchedule = async <T>(check: () => Promise<T>): Promise<T> => {
     if (await app.locator('.heating-table').count()) return await check()
@@ -76,7 +76,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
       return false
     })
   })
-  if (!(await app.locator('.heating-zone').count())) expect(cutsThroughSymbol).toBe(false)
+  expect(cutsThroughSymbol).toBe(false)
   const inspector = page.locator('#object-inspector')
   const overview = inspector.locator('[data-property-section="heating-circuits"]')
   await expect(overview).toBeVisible()
@@ -86,7 +86,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   for (const row of expectedRows) {
     const card = overview.locator(`[data-heating-circuit="${row.id}"]`)
     await expect(card).toContainText(row.room)
-    await expect(card.locator('[data-heating-measure="cutM"]')).toContainText('m')
+    await expect(card.locator('[data-heating-measure="cutM"]')).toHaveText(`${row.cutM.toLocaleString('nl-BE', { maximumFractionDigits: 1 })} m`)
     await expect(card.locator('[data-heating-measure="supplyM"]')).toContainText('m')
     await expect(card.locator('[data-heating-measure="returnM"]')).toContainText('m')
   }
@@ -161,7 +161,6 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   const exportSvg = await app.evaluate((element: any) => element.toSVG())
   expect(exportSvg).toContain('CONCEPT')
   expect(await withSchedule(async () => await app.evaluate((element: any) => element.toSVG()))).toContain('Drukverlies')
-  if (!(await app.locator('.heating-zone').count())) {
   const repair = await app.evaluate((element: HTMLElement) => {
     const root = element.shadowRoot!
     for (const path of root.querySelectorAll<SVGPathElement>('.heating-pipe .heating-circuit')) {
@@ -193,7 +192,6 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   await expect(inspector.locator('[data-heating-check="manual"]')).toContainText('handmatig')
   await app.evaluate((element: any) => element.undo())
   await expect(repairedPath).toHaveAttribute('d', repair.d!)
-  }
   expect(errors).toEqual([])
   await app.evaluate(async (element: any) => { await element.flushPendingSave() })
   await shell.evaluate(async (element: any, key) => { await element.loadPage(key) }, sourceKey)
@@ -214,19 +212,15 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   })
   await page.mouse.click(start.x, start.y)
   await expect(app.locator('.heating-manifold')).toHaveCount(1, { timeout: 30000 })
-  if (!(await app.locator('.heating-zone').count())) {
-    await expect(app.locator('.heating-table')).toHaveCount(0)
-    const tableKey = await shell.evaluate((element: any, key) => Object.entries(element.project.pages).find(([, p]: any) => p.heatingScheduleOf === key)?.[0], heatingKey)
-    expect(tableKey).toBeTruthy()
-    await app.evaluate((element: any) => element.undo())
-    expect(await shell.evaluate((element: any, key) => Object.values(element.project.pages).some((p: any) => p.heatingScheduleOf === key), heatingKey)).toBe(false)
-    await app.evaluate((element: any) => element.redo())
-    await app.evaluate(async (element: any) => { await element.flushPendingSave() })
-    await shell.evaluate(async (element: any, key) => { await element.loadPage(key) }, tableKey)
-    await expect(app.locator('.heating-table')).toContainText('Richtdebiet')
-  } else {
-    await expect(app.locator('.heating-table')).toHaveCount(1)
-  }
+  await expect(app.locator('.heating-table')).toHaveCount(0)
+  const tableKey = await shell.evaluate((element: any, key) => Object.entries(element.project.pages).find(([, p]: any) => p.heatingScheduleOf === key)?.[0], heatingKey)
+  expect(tableKey).toBeTruthy()
+  await app.evaluate((element: any) => element.undo())
+  expect(await shell.evaluate((element: any, key) => Object.values(element.project.pages).some((p: any) => p.heatingScheduleOf === key), heatingKey)).toBe(false)
+  await app.evaluate((element: any) => element.redo())
+  await app.evaluate(async (element: any) => { await element.flushPendingSave() })
+  await shell.evaluate(async (element: any, key) => { await element.loadPage(key) }, tableKey)
+  await expect(app.locator('.heating-table')).toContainText('Richtdebiet')
   await expect(app.locator('.heating-schedule-row')).not.toHaveCount(0)
   await app.evaluate(async (element: any) => { await element.exportA4PNG() })
   expect(errors).toEqual([])

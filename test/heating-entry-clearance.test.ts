@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHeatingPipe, heatingDefaults } from '../src/editor/heating-plan.ts'
-import { heatingEntryTangentConflict, retractHeatingFeedEntries } from '../src/editor/heating-clearance.ts'
+import { heatingEntryTangentConflict, heatingPointClearance, retractHeatingFeedEntries } from '../src/editor/heating-clearance.ts'
 import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
 import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
+import { segmentDistance } from '../src/editor/heating-distance.ts'
+import { drawingUnitsForMetres } from '../src/editor/layout/drawing-scale.ts'
+
+test('spatial clearance agrees with exact segment checks at bends, endpoints and joints', () => {
+  const settings = { ...heatingDefaults('pipe', 100), diameterMm: 16, bendRadiusMm: 80 }
+  const pipe = createHeatingPipe('clearance', [{ x: -8, y: -4 }, { x: 16, y: -4 }, { x: 16, y: 12 }, { x: 28, y: 24 }], settings)
+  const joint = { x: -8, y: -4 }
+  const clearance = drawingUnitsForMetres((16 + pipe.heating!.diameterMm) / 2000 + .003, 100)
+  const free = heatingPointClearance([pipe], 16, 100, { joints: new Map([[pipe.id, [joint]]]), extraClearanceMm: new Map([[pipe.id, 3]]) })
+  const pieces = heatingPipeGeometry(pipe).pieces
+  for (let x = -12; x <= 32; x += .43) for (let y = -8; y <= 28; y += .47) {
+    const point = { x, y }
+    const jointExempt = Math.hypot(x - joint.x, y - joint.y) <= clearance + 1e-7
+    const expected = jointExempt || pieces.every(({ a, b }) => segmentDistance(point, a, b) >= clearance - 1e-7)
+    assert.equal(free(point), expected, `point ${x}, ${y}`)
+  }
+})
 
 test('a collision-free joined tube can still block its own R80 inlet', () => {
   const points = [[20, 20], [120, 20], [120, 120], [40, 120], [40, 60], [14, 60], [14, -40], [160, -40], [160, -20]]

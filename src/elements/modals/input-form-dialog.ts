@@ -9,6 +9,7 @@ export type InputFormField = {
   placeholder?: string
   description?: string
   type?: 'text' | 'number' | 'textarea'
+  preserveWhitespace?: boolean
   step?: number | 'any'
   required?: boolean
   min?: number
@@ -63,7 +64,7 @@ export class InputFormDialog extends LiteElement {
     for (const field of this.request?.fields ?? []) {
       const control = form.elements.namedItem(field.name)
       if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement) {
-        values[field.name] = control.value.trim()
+        values[field.name] = field.preserveWhitespace ? control.value : control.value.trim()
       }
     }
     this.error = this.request?.validate?.(values) ?? ''

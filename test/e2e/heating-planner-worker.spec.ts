@@ -2,6 +2,281 @@ import { expect, test } from '@playwright/test'
 
 test.use({ serviceWorkers: 'block' })
 
+test('automatically continues one paused connection search and then offers manual resume', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume' && ++resumes === 2) {
+        postMessage({ type: 'error', message: 'Handmatig hervat.' })
+        return
+      }
+      postMessage({ type: 'progress', progress: { phase: 'connections', circuits: 2, preparedCircuits: 1 } })
+      postMessage({ type: 'paused', message: 'Gepauzeerd.' })
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 150 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('button', { name: 'Hervatten', exact: true })).toBeVisible()
+  await app.getByRole('button', { name: 'Hervatten', exact: true }).click()
+  await expect(app.getByRole('alert')).toContainText('Handmatig hervat.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('retries the first room twice before offering manual resume', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume' && ++resumes === 3) postMessage({ type: 'error', message: 'Handmatig hervat.' })
+      else {
+        postMessage({ type: 'progress', progress: { phase: 'circuits', completedRooms: 0, rooms: 2 } })
+        postMessage({ type: 'paused', message: 'Gepauzeerd.' })
+      }
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 150 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('button', { name: 'Hervatten', exact: true })).toBeVisible()
+  await expect(app.getByRole('alert')).toHaveCount(0)
+  await app.getByRole('button', { name: 'Hervatten', exact: true }).click()
+  await expect(app.getByRole('alert')).toContainText('Handmatig hervat.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('automatically continues when the first room finishes after empty slices', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume' && ++resumes === 3) {
+        postMessage({ type: 'error', message: 'Eerste ruimte automatisch voltooid.' })
+        return
+      }
+      if (resumes === 2) postMessage({ type: 'progress', progress: { phase: 'circuits', attempt: 1, completedRooms: 1, rooms: 3 } })
+      postMessage({ type: 'progress', progress: { phase: 'circuits', attempt: 1, completedRooms: 0, rooms: 3 } })
+      postMessage({ type: 'paused' })
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 100 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('alert')).toContainText('Eerste ruimte automatisch voltooid.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('bounds retries when feed reservations pause before a room is ready', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume' && ++resumes === 3) {
+        postMessage({ type: 'error', message: 'Aanvoer handmatig hervat.' })
+        return
+      }
+      postMessage({ type: 'progress', progress: { phase: 'feeds', attempt: 1, circuits: 3, completedCircuits: 1 } })
+      postMessage({ type: 'paused' })
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 100 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('button', { name: 'Hervatten', exact: true })).toBeVisible()
+  await app.getByRole('button', { name: 'Hervatten', exact: true }).click()
+  await expect(app.getByRole('alert')).toContainText('Aanvoer handmatig hervat.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('continues field searches while new doorway attempts advance before a room is ready', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume' && ++resumes === 4) {
+        postMessage({ type: 'error', message: 'Veldroutes automatisch hervat.' })
+        return
+      }
+      postMessage({ type: 'progress', progress: { phase: 'circuits', attempt: 1, completedRooms: 0, rooms: 3, routeAttempts: resumes + 1 } })
+      postMessage({ type: 'paused' })
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 100 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('alert')).toContainText('Veldroutes automatisch hervat.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('bounds retries when the same field search no longer advances', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume' && ++resumes === 4) {
+        postMessage({ type: 'error', message: 'Veldroute handmatig hervat.' })
+        return
+      }
+      postMessage({ type: 'progress', progress: { phase: 'circuits', attempt: 1, completedRooms: 0, rooms: 3, routeAttempts: 1 } })
+      postMessage({ type: 'paused' })
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 100 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('button', { name: 'Hervatten', exact: true })).toBeVisible()
+  await app.getByRole('button', { name: 'Hervatten', exact: true }).click()
+  await expect(app.getByRole('alert')).toContainText('Veldroute handmatig hervat.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('continues completed rooms automatically but stops after bounded retries if progress stalls', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume' && ++resumes === 5) {
+        postMessage({ type: 'error', message: 'Handmatig na stilstand hervat.' })
+        return
+      }
+      postMessage({ type: 'progress', progress: { phase: 'circuits', attempt: 1, completedRooms: Math.min(resumes + 1, 2), rooms: 3 } })
+      postMessage({ type: 'paused', message: 'Gepauzeerd.' })
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 150 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('button', { name: 'Hervatten', exact: true })).toBeVisible()
+  await expect(app.getByRole('alert')).toHaveCount(0)
+  await app.getByRole('button', { name: 'Hervatten', exact: true }).click()
+  await expect(app.getByRole('alert')).toContainText('Handmatig na stilstand hervat.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('continues advancing route searches before the first pair is prepared', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume') resumes++
+      if (resumes === 2) {
+        postMessage({ type: 'error', message: 'Routezoeker automatisch hervat.' })
+        return
+      }
+      postMessage({ type: 'progress', progress: { phase: 'connections', circuits: 2, preparedCircuits: 0, routeAttempts: resumes + 1 } })
+      postMessage({ type: 'paused' })
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 100 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('alert')).toContainText('Routezoeker automatisch hervat.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('continues automatically while the connection search keeps advancing', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume' && ++resumes === 3) {
+        postMessage({ type: 'error', message: 'Automatisch verdergegaan.' })
+        return
+      }
+      postMessage({ type: 'progress', progress: { phase: 'connections', circuits: 3, preparedCircuits: resumes + 1 } })
+      postMessage({ type: 'paused', message: 'Gepauzeerd.' })
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 150 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('alert')).toContainText('Automatisch verdergegaan.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('continues automatically after advancing to a new layout', async ({ page }) => {
+  await page.route('**/heating-planner-worker.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    let resumes = 0
+    onmessage = ({ data }) => {
+      if (data.type === 'resume' && ++resumes === 2) {
+        postMessage({ type: 'error', message: 'Automatisch verdergegaan.' })
+        return
+      }
+      postMessage({ type: 'progress', progress: resumes
+        ? { phase: 'circuits', attempt: 2 }
+        : { phase: 'connections', attempt: 1, circuits: 2, preparedCircuits: 1 } })
+      postMessage({ type: 'paused', message: 'Gepauzeerd.' })
+    }
+  ` }))
+  await page.goto('/?fixture=priority-suite#!/projects')
+  await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  const shell = page.locator('app-shell'), app = page.locator('cadle-app:not([read-only])')
+  await shell.evaluate(async (element: any) => { await element.loadPage('00000000-0000-4000-8000-000000000102') })
+  await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 150 }))
+  const point = await app.locator('.world').evaluate((world: SVGGElement) => {
+    const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
+    return { x: p.x, y: p.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(app.getByRole('alert')).toContainText('Automatisch verdergegaan.')
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
 test('the real background worker completes a 16 mm / 100 mm plan with full circuits', async ({ page }) => {
   await page.goto('/?fixture=priority-suite#!/projects')
   await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()

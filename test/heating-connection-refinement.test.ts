@@ -2,17 +2,28 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import type { Point, RectShape } from '../src/editor/model/types.ts'
-import type { HeatingGrid } from '../src/editor/heating-routing.ts'
+import { buildHeatingGrid, heatingCurveWallConflict, heatingSourceRoom, type HeatingGrid } from '../src/editor/heating-routing.ts'
+import { generateAutomaticHeatingPlan } from '../src/editor/automatic-heating-plan.ts'
+import { sanitizeShapes, shapeBounds } from '../src/editor/model/model.ts'
+import { heatingObstacleBounds } from '../src/editor/heating-openings.ts'
+import { heatingFallbackPassage, heatingPlanningPassages } from '../src/editor/heating-wall-policy.ts'
 import { refineHeatingConnectionBundle, type HeatingConnectionRefinementState } from '../src/editor/heating-connection-refinement.ts'
 import { routeHeatingBundle } from '../src/editor/heating-bundle.ts'
 import { createHeatingPipe, heatingPipeData } from '../src/editor/heating-pipe.ts'
 import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
 import { heatingPointClearance } from '../src/editor/heating-clearance.ts'
-import { sanitizeHeating } from '../src/editor/heating-plan.ts'
+import { heatingDefaults, heatingSchedule, sanitizeHeating } from '../src/editor/heating-plan.ts'
 import { alignHeatingFlowLegs, alignHeatingFlowTrunk, openHeatingFlowTerminal, roundHeatingFlowInlet, shiftHeatingSourceElbow, smoothHeatingFlowLanes, straightenHeatingLead } from '../src/editor/heating-flow-lanes.ts'
 import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
-import { sharedHeatingBridgeLayouts } from '../src/editor/heating-shared-bridge.ts'
+import { sharedHeatingBridgeLayouts, sharedHeatingSourceElbows, shiftHeatingCorridorPair, spaceHeatingBridgeTail } from '../src/editor/heating-shared-bridge.ts'
 import { selectHeatingLanePairs } from '../src/editor/heating-lane-selection.ts'
+
+test('short bridge tails are skipped without interrupting connection refinement', () => {
+  for (let length = 0; length < 9; length++) {
+    const points = Array.from({ length }, (_, x) => ({ x, y: 0 }))
+    assert.deepEqual([...spaceHeatingBridgeTail(points, 1)], [])
+  }
+})
 
 test('two conflicting circuit pairs can move together while a clear circuit stays put', () => {
   const choices = selectHeatingLanePairs([[[0, 0], [1, 1]], [[0, 0], [1, 1]], [[0, 0], [1, 1]]],
@@ -25,6 +36,58 @@ test('three tight pairs can move together when only the joint change clears the 
   const choices = selectHeatingLanePairs([values, values, values], (i, a, j, b) =>
     i < 2 && j < 2 ? !a[0] || !b[0] : a[0] !== b[0])
   assert.deepEqual(choices, [[1, 1], [1, 1], [1, 1]])
+})
+
+test('a paired corridor can move along its whole route without changing the coil entries', () => {
+  const routes = [
+    [[816.72, 558], [816.72, 512.72], [1209.28, 512.72], [1209.28, 608.754], [1211.28, 612.686], [1211.28, 668.72], [1231.28, 668.72], [1231.28, 856.19], [1235.28, 862.45], [1235.28, 870.72], [1609, 870.72], [1609, 855.32]],
+    [[818, 558], [818, 514], [1208, 514], [1208, 610.034], [1210, 613.966], [1210, 670], [1230, 670], [1230, 857.47], [1234, 863.73], [1234, 872], [1621, 872], [1621, 855.32]],
+    [[818.72, 558], [818.72, 514.72], [1207.28, 514.72], [1207.28, 610.754], [1209.28, 614.686], [1209.28, 670.72], [1229.28, 670.72], [1229.28, 858.19], [1233.28, 864.45], [1233.28, 872.72], [1823, 872.72], [1823, 883.32]],
+    [[820, 558], [820, 516], [1206, 516], [1206, 612.034], [1208, 615.966], [1208, 672], [1228, 672], [1228, 859.47], [1232, 865.73], [1232, 874], [1811, 874], [1811, 895.32]]
+  ].map((route) => route.map(([x, y]) => ({ x, y })))
+  const pipes = (paths: Point[][]) => paths.map((path, i) => createHeatingPipe(`corridor-${i}`, path,
+    { ...heatingPipeData(100), diameterMm: 16, spacingMm: 150, automatic: true,
+      bendRadiusMm: 80, circuitId: `VV0${(i >> 1) + 1}`, pipeRole: 'supply' }))
+  const audit = (paths: Point[][]) => checkHeatingPlan(pipes(paths), [], undefined, [], { strictTubeClearance: true }).errors
+  assert.ok(audit(routes) > 0)
+  const adjusted = [...shiftHeatingCorridorPair(routes.slice(2), 1.28)].find((pair) => {
+    const all = [...routes.slice(0, 2), ...pair]
+    return !audit(all) && pipes(pair).every((pipe) => heatingPipeGeometry(pipe).bends.every((bend) => bend.radiusMm >= 79.9))
+  })
+  assert.ok(adjusted)
+  assert.deepEqual(adjusted.map((path) => path.at(-1)), routes.slice(2).map((path) => path.at(-1)))
+  assert.deepEqual([...shiftHeatingCorridorPair([routes[2], routes[3].slice(0, 3)], 1.28)], [])
+
+  const coils = [
+    [[1609, 855.32], [1609, 820], [1580, 820], [1580, 800], [1650, 800], [1650, 820], [1621, 820], [1621, 855.32]],
+    [[1823, 883.32], [1823, 920], [1850, 920], [1850, 940], [1780, 940], [1780, 920], [1811, 920], [1811, 895.32]]
+  ].map((route, i) => createHeatingPipe(`corridor-coil-${i}`, route.map(([x, y]) => ({ x, y })),
+    { ...heatingPipeData(100), diameterMm: 16, spacingMm: 150, automatic: true,
+      bendRadiusMm: 80, circuitId: `VV0${i + 1}`, pipeRole: 'loop' }))
+  const width = 1300, height = 600, size = width * height, origin = { x: 700, y: 450 }
+  const grid: HeatingGrid = { drawingScale: 100, origin, width, height, step: 1, wall: new Uint8Array(size),
+    door: new Uint8Array(size), obstacle: new Uint8Array(size), loopObstacle: new Uint8Array(size),
+    room: new Int32Array(size).fill(1), rooms: [],
+    point: (cell) => ({ x: origin.x + cell % width, y: origin.y + Math.floor(cell / width) }),
+    index: (point) => Math.round(point.y - origin.y) * width + Math.round(point.x - origin.x) }
+  const paths = routes.map((route) => route.map(grid.index)), sources = paths.map((_, i) => i)
+  const root = { paths, points: routes, sources, bendRadiusMm: sources.map(() => 80), refined: [0, 1], failures: [] }
+  const state: HeatingConnectionRefinementState = { ...structuredClone(root), priority: {
+    rootDone: 2, rootPolicy: 'paired-corridors-v3', root, bridgeSeed: null, laneSeed: null,
+    seedPolicy: 'native-room-local-order-v17', seeded: false,
+    seed: { order: [0, 1], next: 1, routes: root, transitOrderChecked: true },
+    pendingSeeds: [], triedSeeds: [], queue: [], seen: [], expanded: 0
+  } }
+  const accepted = new Error('corridor accepted')
+  assert.throws(() => refineHeatingConnectionBundle(grid, paths.map((cells, source) => ({ cells, source })),
+    paths.map((path) => path.slice(0, 2)), paths.map((path) => [path.at(-1)!]), coils,
+    { diameterMm: 16, spacingMm: 150 }, 100, { state, fineGrid: true, sourcePosition: { x: 744, y: 592 },
+      sourceRadiusMm: 1500, permittedWallCells: new Set(), checkpoint: () => {},
+      onProgress: () => { if (state.refined?.includes(2) && state.refined.includes(3)) throw accepted } }),
+  (error) => error === accepted)
+  assert.deepEqual(state.points!.slice(2).map((path) => path.at(-1)), routes.slice(2).map((path) => path.at(-1)))
+  assert.notDeepEqual(state.points!.slice(2), routes.slice(2))
+  assert.equal(checkHeatingPlan([...coils, ...pipes(state.points!)], [], undefined, [], { strictTubeClearance: true }).errors, 0)
 })
 
 test('a short terminal can round at R80 by moving its cross-run and door lane', () => {
@@ -59,12 +122,214 @@ test('a shared bridge keeps three pairs ordered on both sides of the doorway', (
   }
 })
 
+test('a shared bridge resolves two crossing pairs with physical clearance and R80 bends', () => {
+  const routes = [0, 1, 2, 3].map((i) => [
+    [10 + i, 70], [10 + i, 40 + i], [140 - i, 40 + i], [140 - i, 95 + i],
+    [160 - i, 95 + i], [160 - i, 160 + i * 4], [220 - i * 10, 160 + i * 4], [220 - i * 10, 210]
+  ].map(([x, y]) => ({ x, y })))
+  const pipes = (points: Point[][], order: number[]) => points.map((path, i) => createHeatingPipe(`bridge-${i}`, path,
+    { ...heatingPipeData(100), diameterMm: 16, spacingMm: 150, automatic: true, bendRadiusMm: 80,
+      circuitId: `VV0${(order[i] >> 1) + 1}`, pipeRole: 'supply' }))
+  assert.ok(checkHeatingPlan(pipes(routes, [0, 1, 2, 3]), [], undefined, [], { strictTubeClearance: true }).errors > 0)
+  const [bridge] = sharedHeatingBridgeLayouts(routes, 6.4, .8, 1.28, (a, b) => a !== b)
+  assert.ok(bridge)
+  const valid = [...bridge.layouts].some((layout) => {
+    const candidates = pipes(layout, bridge.order)
+    return layout.every((points, i) => JSON.stringify(points.slice(-2)) === JSON.stringify(routes[bridge.order[i]].slice(-2))) &&
+      candidates.every((pipe) => heatingPipeGeometry(pipe).bends.every((bend) => bend.radiusMm >= 79.9)) &&
+      !checkHeatingPlan(candidates, [], undefined, [], { strictTubeClearance: true }).errors
+  })
+  assert.ok(valid, 'both pairs must fit without reducing the bend radius or crossing')
+})
+
+test('a shared bridge can repair only the conflicting pairs when a wider ribbon hits an obstacle', () => {
+  const routes = Array.from({ length: 6 }, (_, i) => [
+    [10 + i, 70], [10 + i, 40 + i], [140 - i, 40 + i], [140 - i, 95 + i],
+    [160 - i, 95 + i], [160 - i, 160 + i * 4], [280 - i * 20, 160 + i * 4], [280 - i * 20, 210]
+  ].map(([x, y]) => ({ x, y })))
+  const coils = Array.from({ length: 3 }, (_, i) => createHeatingPipe(`subset-coil-${i}`, [
+    { x: 280 - i * 40, y: 210 }, { x: 280 - i * 40, y: 245 },
+    { x: 260 - i * 40, y: 245 }, { x: 260 - i * 40, y: 210 }
+  ], { ...heatingPipeData(100), diameterMm: 16, spacingMm: 150, automatic: true,
+    circuitId: `VV0${i + 1}`, pipeRole: 'loop' }))
+  const obstacle = { x: 11.8, y: 68, width: 10, height: 4 }
+  const valid = (layout: Point[][], order: number[]) => {
+    const feeds = layout.map((points, i) => createHeatingPipe(`subset-feed-${order[i]}`, points,
+      { ...heatingPipeData(100), diameterMm: 16, spacingMm: 150, automatic: true, bendRadiusMm: 80,
+        circuitId: `VV0${(order[i] >> 1) + 1}`, pipeRole: 'supply' }))
+    return feeds.every((feed) => heatingPipeGeometry(feed).bends.every((bend) => bend.radiusMm >= 79.9)) &&
+      !checkHeatingPlan([...coils, ...feeds], [], undefined, [obstacle], { strictTubeClearance: true }).errors
+  }
+  const groups = [...sharedHeatingBridgeLayouts(routes, 6.4, .8, 1.28, (a, b) => a < 2 && b < 2)]
+  assert.equal(groups.length, 2)
+  assert.equal(groups[0].order.length, 6)
+  assert.ok(![...groups[0].layouts].some((layout) => valid(layout, groups[0].order)))
+  assert.deepEqual(new Set(groups[1].order), new Set([0, 1, 2, 3]))
+  assert.ok([...groups[1].layouts].some((layout) => valid(layout, groups[1].order)))
+
+  const width = 400, height = 400, step = .8, size = width * height
+  const grid: HeatingGrid = { drawingScale: 100, origin: { x: 0, y: 0 }, width, height, step, wall: new Uint8Array(size),
+    door: new Uint8Array(size), obstacle: new Uint8Array(size), loopObstacle: new Uint8Array(size), room: new Int32Array(size).fill(1), rooms: [],
+    point: (cell) => ({ x: cell % width * step, y: Math.floor(cell / width) * step }),
+    index: (point) => Math.round(point.y / step) * width + Math.round(point.x / step) }
+  const paths = routes.map((route) => route.map(grid.index)), sources = paths.map((_, i) => i)
+  const root = { paths, points: routes, sources, bendRadiusMm: sources.map(() => 80), refined: [], failures: [] }
+  const state: HeatingConnectionRefinementState = { ...structuredClone(root), priority: {
+    rootDone: 3, rootPolicy: 'paired-corridors-v3', root, queue: [], seen: [], expanded: 0
+  } }
+  const pause = new Error('bridge seed examined')
+  assert.throws(() => refineHeatingConnectionBundle(grid, paths.map((cells, source) => ({ source, cells })),
+    paths.map((path) => path.slice(0, 2)), paths.map((path) => [path.at(-1)!]), coils,
+    { diameterMm: 16, spacingMm: 150 }, 100, { state, fineGrid: true, sourcePosition: { x: 10, y: 70 },
+      sourceRadiusMm: 1500, obstacles: [obstacle], permittedWallCells: new Set(),
+      checkpoint: () => { if (state.priority?.bridgeSeed !== undefined) throw pause } }), (error) => error === pause)
+  assert.deepEqual(new Set(state.priority!.bridgeSeed!.order), new Set([0, 1]))
+  const seed = state.priority!.bridgeSeed!.routes
+  assert.ok(valid([0, 1, 2, 3].map((goal) => seed.points[goal]), [0, 1, 2, 3]))
+  assert.ok(!valid(seed.points, sources), 'the seed must not be mistaken for a complete solution')
+
+  const many = Array.from({ length: 12 }, (_, i) => routes[i % routes.length])
+  const subset = [...sharedHeatingBridgeLayouts(many, 6.4, .8, 1.28, (a, b) => a === 0 && b === 1)]
+  assert.deepEqual(subset.map(({ order }) => new Set(order)), [new Set([0, 1, 2, 3])])
+})
+
+test('the physical refiner uses a shared bridge for two complete circuits', () => {
+  const routes = [0, 1, 2, 3].map((i) => [
+    [10 + i, 70], [10 + i, 40 + i], [140 - i, 40 + i], [140 - i, 95 + i],
+    [160 - i, 95 + i], [160 - i, 160 + i * 4], [280 - i * 20, 160 + i * 4], [280 - i * 20, 210]
+  ].map(([x, y]) => ({ x, y })))
+  const width = 400, height = 400, step = .8, size = width * height
+  const grid: HeatingGrid = { drawingScale: 100, origin: { x: 0, y: 0 }, width, height, step, wall: new Uint8Array(size),
+    door: new Uint8Array(size), obstacle: new Uint8Array(size), loopObstacle: new Uint8Array(size), room: new Int32Array(size).fill(1), rooms: [],
+    point: (cell) => ({ x: cell % width * step, y: Math.floor(cell / width) * step }),
+    index: (point) => Math.round(point.y / step) * width + Math.round(point.x / step) }
+  const coils = [0, 1].map((i) => createHeatingPipe(`bridge-coil-${i}`, [
+    { x: 280 - i * 40, y: 210 }, { x: 280 - i * 40, y: 245 },
+    { x: 260 - i * 40, y: 245 }, { x: 260 - i * 40, y: 210 }
+  ], { ...heatingPipeData(100), diameterMm: 16, spacingMm: 150, automatic: true, circuitId: `VV0${i + 1}`, pipeRole: 'loop' }))
+  const paths = routes.map((route) => route.map(grid.index)), sources = [0, 1, 2, 3]
+  const root = { paths, points: routes, sources, bendRadiusMm: [80, 80, 80, 80], refined: [], failures: [] }
+  const state: HeatingConnectionRefinementState = { ...root, priority: {
+    rootDone: 2, rootPolicy: 'paired-corridors-v3', root, queue: [], seen: [], expanded: 0
+  } }
+  const feeds = (points: Point[][]) => points.map((path, goal) => createHeatingPipe(`bridge-feed-${goal}`, path,
+    { ...heatingPipeData(100), diameterMm: 16, spacingMm: 150, automatic: true,
+      circuitId: coils[goal >> 1].heating!.circuitId, pipeRole: 'supply' }))
+  assert.ok(checkHeatingPlan([...coils, ...feeds(routes)], [], undefined, [], { strictTubeClearance: true }).errors > 0)
+  const deadline = Date.now() + 1500
+  const result = refineHeatingConnectionBundle(grid, paths.map((cells, source) => ({ source, cells })),
+    paths.map((path) => path.slice(0, 2)), paths.map((path) => [path.at(-1)!]), coils,
+    { diameterMm: 16, spacingMm: 150 }, 100, { state, fineGrid: true, sourcePosition: { x: 10, y: 70 },
+      sourceRadiusMm: 1500, permittedWallCells: new Set(),
+      checkpoint: () => assert.ok(Date.now() < deadline, 'repair must avoid an exhaustive individual route search') })
+  assert.equal(result.refined.length, 4)
+  assert.equal(checkHeatingPlan([...coils, ...feeds(result.points)], [], undefined, [], { strictTubeClearance: true }).errors, 0)
+  result.points.forEach((points, goal) => assert.deepEqual(points.at(-1), routes[goal].at(-1)))
+})
+
 test('a source elbow can change lanes without moving the coil approach', () => {
   const route = [[20, 70], [20, 44], [180, 44], [182, 38], [188, 38], [188, 30]]
     .map(([x, y]) => ({ x, y }))
   const variants = [...shiftHeatingSourceElbow(route, 6.4, .8)]
   assert.ok(variants.some((points) => points[0].x < 20 && points[1].y !== 44))
   assert.ok(variants.every((points) => JSON.stringify(points.slice(3)) === JSON.stringify(route.slice(3))))
+})
+
+test('four interleaved source elbows are nested together without crossing their trunks', () => {
+  const coordinates = [
+    [[830.08, 548], [830.08, 535.2, 100], [1110.08, 535.2, 100], [1110.08, 805.6]],
+    [[831.68, 548], [831.68, 536.8, 80], [1108.48, 536.8, 80], [1108.48, 804]],
+    [[834.72, 550.24], [834.72, 538.24, 80], [1105.92, 538.24, 80], [1105.92, 739.84]],
+    [[833.12, 550.24], [833.12, 536.64, 100], [1107.52, 536.64, 100], [1107.52, 741.44]]
+  ]
+  const routes = coordinates.map((route) => route.map(([x, y, bendRadiusMm]) =>
+    ({ x, y, ...(bendRadiusMm ? { bendRadiusMm } : {}) })))
+  const pipes = (vertices: Point[][]) => vertices.map((points, goal) => createHeatingPipe(`fan-${goal}`, points,
+    { ...heatingPipeData(100), diameterMm: 16, spacingMm: 100, automatic: true, bendRadiusMm: 80,
+      circuitId: `VV0${(goal >> 1) + 1}`, pipeRole: 'supply' }))
+  const audit = (vertices: Point[][]) => checkHeatingPlan(pipes(vertices), [], undefined, [], { strictTubeClearance: true })
+  assert.ok(audit(routes).errors)
+  const variants = [...sharedHeatingSourceElbows(routes, [0, 1, 2, 3], 6.4, .8, 1.28, 100)]
+  const repaired = variants.find((candidate) => candidate.every((points) =>
+    Math.hypot(points[0].x - 744, points[0].y - 592) <= 100) &&
+    pipes(candidate).every((pipe) => heatingPipeGeometry(pipe).bends.every((bend) => bend.radiusMm >= 79.9)) &&
+    !audit(candidate).errors)
+  assert.ok(repaired)
+  repaired.forEach((points, goal) => assert.equal(points.at(-1)!.y, routes[goal].at(-1)!.y))
+  const reversed = structuredClone(routes)
+  reversed[2][2].x = reversed[2][3].x = 1112
+  assert.equal([...sharedHeatingSourceElbows(reversed, [0, 1, 2, 3], 6.4, .8, 1.28, 100)].length, 0)
+})
+
+test('the supplied lower-left project has a complete circuit with a strict physical audit', () => {
+  const project = JSON.parse(readFileSync(new URL('./fixtures/heating-cadle-project.json', import.meta.url), 'utf8'))
+  const scene = sanitizeShapes(project.shapes), source = { x: 744, y: 592 }
+  const settings = { connectionMode: 'zone' as const, diameterMm: 16, spacingMm: 100, capacity: 4, heatSourceRoom: false,
+    excludedRoomKeys: ['region-2', 'region-3', 'region-6', 'region-7'] }
+  let id = 0
+  const result = generateAutomaticHeatingPlan(scene, source, settings, project.drawingScale, () => `fan-real-${id++}`,
+    { x: 80, y: 80, width: project.worldWidth - 160, height: project.worldHeight - 160 }, 0, 0,
+    { routes: 600, deadline: Date.now() + 60000 })
+  const floor = buildHeatingGrid(scene, project.drawingScale, 100, source, { pipeDiameterMm: 16, minBendRadiusMm: 80 })
+  const sourceRoom = heatingSourceRoom(floor, source)!.id
+  const allowed = new Set(heatingPlanningPassages(floor, source, 100, () => {}).flatMap((passage) => [...passage.cells]))
+  const pipes = result.shapes.filter((shape) => shape.heating?.kind === 'pipe')
+  const audit = checkHeatingPlan(result.shapes, result.rows, undefined, heatingObstacleBounds(scene, shapeBounds, project.drawingScale),
+    { strictTubeClearance: true })
+  assert.equal(audit.errors, 0, JSON.stringify(audit.issues))
+  assert.equal(result.rows.length, 1)
+  for (const row of result.rows) {
+    assert.ok(row.cutM! <= 100.05)
+    assert.deepEqual(pipes.filter((pipe) => pipe.heating!.circuitId === row.id)
+      .map((pipe) => pipe.heating!.pipeRole).sort(), ['loop', 'return', 'supply'])
+  }
+  for (const pipe of pipes) {
+    const geometry = heatingPipeGeometry(pipe)
+    assert.ok(geometry.bends.every((bend) => bend.radiusMm >= 79.9))
+    assert.equal(heatingCurveWallConflict(floor, geometry.pieces, { allowWalls: true, permittedWallCells: allowed }), undefined)
+    if (pipe.heating!.pipeRole === 'loop') continue
+    const end = pipe.heating!.pipeRole === 'return' ? geometry.points.at(-1)! : geometry.points[0]
+    assert.equal(floor.room[floor.index(end)], sourceRoom)
+    assert.ok(Math.hypot(end.x - source.x, end.y - source.y) * project.drawingScale / 8 <= 1250)
+  }
+})
+
+test('a physically valid retained wall passage keeps one marker on repeated reflow', () => {
+  const project = JSON.parse(readFileSync(new URL('./fixtures/heating-cadle-project.json', import.meta.url), 'utf8'))
+  const scene = sanitizeShapes(project.shapes), source = { x: 744, y: 592 }
+  const settings = { connectionMode: 'zone' as const, diameterMm: 16, spacingMm: 100, capacity: 4, heatSourceRoom: false,
+    excludedRoomKeys: ['region-2', 'region-3', 'region-6', 'region-7'] }
+  const data = { ...heatingPipeData(100), automatic: true, diameterMm: 16, spacingMm: 100, bendRadiusMm: 80,
+    circuitId: 'VV01', roomKey: 'region-9', roomName: 'Ruimte 9' }
+  const pipes = [
+    createHeatingPipe('passage-loop', [{ x: 740, y: 640 }, { x: 740, y: 700 }, { x: 700, y: 700 },
+      { x: 700, y: 716 }, { x: 748, y: 716 }, { x: 748, y: 640 }], { ...data, pipeRole: 'loop' }),
+    createHeatingPipe('passage-supply', [{ x: 740, y: 600 }, { x: 740, y: 640 }], { ...data, pipeRole: 'supply' }),
+    createHeatingPipe('passage-return', [{ x: 748, y: 640 }, { x: 748, y: 600 }], { ...data, pipeRole: 'return' })
+  ]
+  const owner: RectShape = { id: 'passage-owner', kind: 'rect', start: source, end: { x: 756, y: 604 },
+    heating: { ...heatingDefaults('manifold', 100), ...settings, automatic: true, connectionZoneRadiusMm: 1250,
+      rows: heatingSchedule(pipes), activeCircuitIds: ['VV01'] } }
+  const floor = buildHeatingGrid(scene, 100, 100, source, { pipeDiameterMm: 16, minBendRadiusMm: 80 })
+  const allowed = heatingFallbackPassage(floor, source, { x: 740, y: 640 }, 100, { allowSource: true, sourceOnly: true })!.cells
+  const obstacles = heatingObstacleBounds(scene, shapeBounds, 100)
+  assert.equal(checkHeatingPlan([owner, ...pipes], owner.heating!.rows!, undefined, obstacles, { strictTubeClearance: true }).errors, 0)
+  for (const pipe of pipes) {
+    const geometry = heatingPipeGeometry(pipe)
+    assert.ok(geometry.bends.every((bend) => bend.radiusMm >= 79.9))
+    assert.equal(heatingCurveWallConflict(floor, geometry.pieces, { allowWalls: true, permittedWallCells: allowed }), undefined)
+  }
+  let id = 0, manifold = owner
+  for (let pass = 0; pass < 2; pass++) {
+    const result = generateAutomaticHeatingPlan(scene, source, settings, 100, () => `retained-passage-${id++}`,
+      { x: 80, y: 80, width: project.worldWidth - 160, height: project.worldHeight - 160 }, 0, 0,
+      { routes: 1, preserved: pipes, existingManifold: manifold, deadline: Date.now() + 15000 })
+    manifold = result.shapes.find((shape) => shape.heating?.kind === 'manifold')!
+    assert.equal(manifold.heating!.audit!.errors, 0)
+    assert.ok(manifold.heating!.audit!.issues.some((issue) => issue.code === 'coverage' && issue.severity === 'review'))
+    assert.equal(result.wallCrossings, 1)
+    assert.equal(result.shapes.filter((shape) => shape.generationKey?.startsWith('heating-penetration:')).length, 1)
+  }
 })
 
 test('straightening removes a small excursion and aligns a long lead while keeping its ends', () => {
@@ -132,6 +397,21 @@ test('overlapping loose source lanes are repaired locally without rerouting vali
     assert.equal(grid.room[grid.index(result.points[goal][0])], 1, 'the free end remains inside the source room')
     assert.ok(heatingPipeGeometry(feed(result.points[goal], goal)).bends.every((bend) => bend.radiusMm >= 79.9))
   }
+  const automatic: HeatingConnectionRefinementState = {
+    ...root, priority: { rootDone: count, rootPolicy: 'paired-corridors-v3', root, laneSeed: null, bridgeSeed: null,
+      queue: [], seen: [], expanded: 0 }
+  }
+  const pause = new Error('inspect automatic prefix')
+  assert.throws(() => refineHeatingConnectionBundle(grid, paths.map((cells, source) => ({ cells, source })), stubs, targetStubs,
+    fixture.coils, { diameterMm: 16, spacingMm: 100, design: { maxCircuitLengthM: 120 } }, 100,
+    { fineGrid: true, state: automatic, sourcePosition: fixture.source, permittedWallCells: new Set(),
+      checkpoint() { if (automatic.priority?.seed) throw pause } }), (error) => error === pause)
+  const prefix = automatic.priority!.seed!
+  assert.equal(prefix.strategy, 'retained-layout-prefix')
+  assert.ok(prefix.next > 0, 'safe independent pairs are retained without manually choosing an order')
+  const retained = prefix.order.slice(0, prefix.next).flatMap((circle) => [circle * 2, circle * 2 + 1])
+  assert.equal(checkHeatingPlan([...fixture.coils, ...retained.map((goal) => feed(prefix.routes.points[goal], goal))],
+    [], { maxCircuitLengthM: 120 }, [], { strictTubeClearance: true }).errors, 0)
 })
 
 test('rounded connections meet fractional coil endpoints exactly and keep their physical R80 clearance', () => {
@@ -153,6 +433,14 @@ test('rounded connections meet fractional coil endpoints exactly and keep their 
   assert.ok(flow)
   const refined = refineHeatingConnectionBundle(grid, flow, sourceStubs, targetStubs, [coil], settings, 100, { permittedWallCells: new Set() })
   assert.equal(refined.refined.length, 2, JSON.stringify(refined.failures))
+  for (let goal = 0; goal < 2; goal++) {
+    const stub = sourceStubs[refined.sources[goal]], port = grid.point(stub[0]), departure = grid.point(stub[1])
+    const actual = refined.points[goal][0], next = refined.points[goal][1]
+    assert.ok(Math.hypot(actual.x - port.x, actual.y - port.y) < 1e-7, 'a physical connection must start at its assigned port')
+    const ux = next.x - actual.x, uy = next.y - actual.y, vx = departure.x - port.x, vy = departure.y - port.y
+    assert.ok(Math.hypot(ux, uy) > 1e-7 && ux * vx + uy * vy >= .999 * Math.hypot(ux, uy) * Math.hypot(vx, vy),
+      'a physical connection must leave its port in the correct direction')
+  }
   const supply = createHeatingPipe('supply', refined.points[0], { ...coil.heating!, pipeRole: 'supply' })
   const returning = createHeatingPipe('return', [...refined.points[1]].reverse(), { ...coil.heating!, pipeRole: 'return' })
   const end = heatingPipeGeometry(supply).points.at(-1)!, start = heatingPipeGeometry(returning).points[0]
@@ -188,6 +476,18 @@ test('rounded connections meet fractional coil endpoints exactly and keep their 
     assert.ok(Math.hypot(p[0].x - source.x, p[0].y - source.y) <= 40 + 1e-7)
     assert.equal(grid.obstacle[grid.index(p[0])], 0)
   }
+  grid.room.fill(-1)
+  for (let cell = 0; cell < size; cell++) if (grid.point(cell).x >= 550) grid.room[cell] = 1
+  const deadline = Date.now() + 5000
+  const exterior = refineHeatingConnectionBundle(grid, flow, sourceStubs, targetStubs, [coil], settings, 100,
+    { sourcePosition: source, sourceRadiusMm: 500, permittedWallCells: new Set(),
+      checkpoint() { assert.ok(Date.now() < deadline, 'an exterior source must remain reachable') } })
+  assert.equal(exterior.refined.length, 2, JSON.stringify(exterior.failures))
+  const exteriorFeeds = exterior.points.map((p, i) => createHeatingPipe(`exterior-${i}`, i ? [...p].reverse() : p,
+    { ...coil.heating!, pipeRole: i ? 'return' : 'supply' }))
+  assert.equal(checkHeatingPlan([coil, ...exteriorFeeds], []).errors, 0)
+  assert.ok(exterior.points.every((p) => grid.room[grid.index(p[0])] === -1 &&
+    Math.hypot(p[0].x - source.x, p[0].y - source.y) <= 40 + 1e-7))
 })
 
 

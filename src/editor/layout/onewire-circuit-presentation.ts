@@ -114,6 +114,7 @@ export const effectiveCircuitElectrical = (shape: Shape, group: CircuitGroup): E
     oneWireEligible: true,
     circuitType: group.specification.circuitType,
     breakerCurrentA: group.specification.breakerCurrentA,
+    breakingCapacityA: group.specification.breakingCapacityA,
     cableSectionMm2: group.specification.cableSectionMm2,
     cableConductors: group.specification.cableConductors,
     hasProtectiveConductor: group.specification.hasProtectiveConductor,
@@ -141,6 +142,7 @@ export type OneWireCircuitPresentationOptions = {
   shapes: readonly Shape[]
   circuitKey: string
   stored?: ProjectCircuitSpecification
+  clearBreakingCapacity?: boolean
   groupSpecification?: CircuitSpecification
   profile?: ElectricalProjectProfile
 }
@@ -154,6 +156,7 @@ export const applyOneWireCircuitPresentation = ({
   shapes,
   circuitKey,
   stored = {},
+  clearBreakingCapacity,
   groupSpecification,
   profile
 }: OneWireCircuitPresentationOptions): OneWireCircuitPresentationResult => {
@@ -165,6 +168,7 @@ export const applyOneWireCircuitPresentation = ({
   const cableConductors = stored.cableConductors ?? baseline?.cableConductors ?? defaults.cableConductors
   const specification = {
     breakerCurrentA: stored.breakerCurrentA ?? baseline?.breakerCurrentA ?? defaults.breakerCurrentA,
+    breakingCapacityA: clearBreakingCapacity ? undefined : stored.breakingCapacityA ?? baseline?.breakingCapacityA,
     cableSectionMm2: stored.cableSectionMm2 ?? baseline?.cableSectionMm2 ?? defaults.cableSectionMm2,
     cableConductors,
     hasProtectiveConductor:

@@ -47,6 +47,19 @@ for (const staggered of [false, true]) test(`both feeds pass an obstacle togethe
     assert.ok(geometry.bends.every((b) => b.radiusMm >= 79.9))
   }
   assert.equal(checkHeatingPlan([coil, obstacle, ...pipes], []).errors, 0)
+  if (!staggered) {
+    const source = { x: 30, y: 90 }, sourceCell = grid.index(source), neighbour = sourceCell + 1
+    grid.wall[sourceCell] = 1
+    grid.room[sourceCell] = 0
+    grid.rooms.push({ id: 1, name: 'Source room', cells: [neighbour], minX: neighbour % width, maxX: neighbour % width,
+      minY: Math.floor(neighbour / width), maxY: Math.floor(neighbour / width) })
+    const wallMounted = routePairedHeatingFeeds(grid, coil, [coil], [obstacle], data, 100,
+      { source, sourceRadiusMm: 500, permittedWallCells: new Set(), checkpoint() {} })
+    assert.ok(wallMounted, 'a wall-mounted source uses its recognised adjacent room')
+    assert.ok(wallMounted.every((vertices) => grid.room[grid.index(vertices[0])] === 1))
+    const mountedFeeds = wallMounted.map((vertices, i) => createHeatingPipe(`wall-feed-${i}`, vertices, { ...data, pipeRole: 'supply' }))
+    assert.equal(checkHeatingPlan([coil, obstacle, ...mountedFeeds], []).errors, 0)
+  }
 })
 
 test('a pair can leave a shallow apron by narrowing inside its turn', () => {

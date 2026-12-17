@@ -6,6 +6,14 @@ import {
 } from '../src/editor/layout/project-title-block.ts'
 import { oneWireDestinationPageNumber, projectPageNumber } from '../src/editor/layout/page-numbering.ts'
 
+test('defines the battery symbol on sheets where it is visible', () => {
+  const markup = (hidden: boolean) => buildProjectTitleBlockMarkup(null, 'Plan', 1680, 2376, '', 1, 0, 0, 10, 100,
+    [{ id: 'bat', kind: 'symbol', name: 'Batterij', position: { x: 100, y: 120 }, scale: 2, hidden,
+      path: 'symbols/Photovoltaic devices (≠AREI)/Battery bank.svg' }])
+  assert.match(markup(false), /LEGENDE[\s\S]*Batterij/)
+  assert.doesNotMatch(markup(true), /battery-legend/)
+})
+
 test('reserves a compact 14 mm details strip within 10 mm A4 margins', () => {
   for (const [width, height] of [[2376, 1680], [1680, 2376]]) {
     const bounds = getProjectTitleBlockBounds(width, height)

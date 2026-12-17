@@ -11,7 +11,7 @@ import { checkHeatingPlan } from './heating-checks.js'
 import { heatingDesignLimits } from './heating-design.js'
 import { combineHeatingPatterns } from './heating-pattern.js'
 import { heatingSpliceWindows } from './heating-paired-splice.js'
-import { heatingFieldEntryGuards } from './heating-field-entry-guards.js'
+import { heatingFieldEntryGuards, type HeatingFieldEntryGuardWork } from './heating-field-entry-guards.js'
 import { heatingAccessDistances } from './heating-access-distances.js'
 
 const wallCosts = new WeakMap<HeatingGrid, Map<number, Float32Array>>()
@@ -29,10 +29,16 @@ const heatingBridgeWallCost = (grid: HeatingGrid, setbackMm: number, scale: numb
   return costs
 }
 
+type JoinWork = { key: string; id: number; fineGrid?: HeatingGrid; guardWork: Map<number, HeatingFieldEntryGuardWork>;
+  entryGuards: Map<number, RectShape[] | null | undefined>; fromFirst?: Int32Array; fromLast?: Int32Array;
+  trial: number; order: number; bridges: Point[][]; probes: (number[] | null | undefined)[] }
+
 const joinHeatingFieldPatchUncached = (jobs: HeatingSpiralField[], patch: HeatingSpiralField,
   native: HeatingGrid, scene: readonly Shape[], settings: HeatingAreaSettings, scale: number,
   options: { source: Point; feedPipes: RectShape[]; checkpoint: () => void; obstacles: { x: number; y: number; width: number; height: number }[];
-    completeM: (job: HeatingSpiralField) => number; raster: (points: readonly Point[]) => number[]; reserveFeeds?: boolean; feedCorridor?: Uint8Array }): boolean => {
+    completeM: (job: HeatingSpiralField) => number; raster: (points: readonly Point[]) => number[]; reserveFeeds?: boolean; feedCorridor?: Uint8Array;
+    onSearch?: (join: string, attempt: string) => void },
+  work: JoinWork): boolean => {
   const { source, feedPipes, checkpoint, obstacles, completeM, raster } = options
   const limits = heatingDesignLimits(settings.diameterMm, settings.design)
   const cellPenalty = settings.edgeMm ? heatingBridgeWallCost(native, settings.edgeMm, scale) : undefined
@@ -66,8 +72,8 @@ const joinHeatingFieldPatchUncached = (jobs: HeatingSpiralField[], patch: Heatin
       const chosen = new Set(sides.values())
       return [...chosen, ...windows.filter((window) => !chosen.has(window))].slice(0, 12)
     }
-    const fromFirst = heatingAccessDistances(native, [native.index(patch.points![0])], new Set(), true, checkpoint)
-    const fromLast = heatingAccessDistances(native, [native.index(patch.points!.at(-1)!)], new Set(), true, checkpoint)
+    const fromFirst = work.fromFirst ??= heatingAccessDistances(native, [native.index(patch.points![0])], new Set(), true, checkpoint)
+    const fromLast = work.fromLast ??= heatingAccessDistances(native, [native.index(patch.points!.at(-1)!)], new Set(), true, checkpoint)
     const approachM = (distances: Int32Array, to: Point, from: Point) => {
       const cell = native.index(to), distance = cell >= 0 ? distances[cell] : -1
       return distance >= 0 ? distance * native.step * scale / 8000 : bridgeLength(from, to)
@@ -95,13 +101,20 @@ const joinHeatingFieldPatchUncached = (jobs: HeatingSpiralField[], patch: Heatin
     for (const choice of choices) if (!bestByHost.has(choice.index)) bestByHost.set(choice.index, choice)
     const trials = [...bestByHost.values(), ...choices.filter((choice) => bestByHost.get(choice.index) !== choice)].slice(0, 24)
     const originalPipes = [...jobs, patch].map((job, i) => pipe(job.points!, `area-${i}`))
-    const entryGuards = new Map<number, ReturnType<typeof heatingFieldEntryGuards>>()
+    const entryGuards = work.entryGuards
     const heading = (a: Point, b: Point) => Math.abs(b.x - a.x) > Math.abs(b.y - a.y) ? Math.sign(b.x - a.x) : Math.sign(b.y - a.y) * native.width
-    for (const { index, before, after, b } of trials) {
+    for (; work.trial < trials.length; work.trial++, work.order = 0, work.bridges = [], work.probes = []) {
+      const { index, before, after, b } = trials[work.trial]
       checkpoint()
       if (!entryGuards.has(index)) {
         const ids = new Set((jobs[index].roomMembers ?? []).flatMap((member) => native.rooms.filter((room) => heatingRoomKey(room) === member.key).map((room) => room.id)))
-        entryGuards.set(index, heatingFieldEntryGuards(native, scene, originalPipes[index], originalPipes, ids, source, settings, scale, { obstacles, checkpoint }))
+        let guardWork = work.guardWork.get(index)
+        if (!guardWork) { guardWork = { fineGrid: work.fineGrid }; work.guardWork.set(index, guardWork) }
+        try {
+          entryGuards.set(index, heatingFieldEntryGuards(native, scene, originalPipes[index], originalPipes, ids, source, settings, scale,
+            { obstacles, checkpoint, work: guardWork, searchKey: `field-patch:${work.id}:${index}`,
+              onSearch: (attempt) => options.onSearch?.(work.key, `${index}:${attempt}`) }))
+        } finally { work.fineGrid ??= guardWork.fineGrid }
       }
       const guards = entryGuards.get(index)
       if (guards === null) continue
@@ -121,10 +134,15 @@ const joinHeatingFieldPatchUncached = (jobs: HeatingSpiralField[], patch: Heatin
         { ...heatingPipeData(scale), ...settings, automatic: false, circuitId: id, pipeRole: 'supply' })
       }
       const inlets = [tangent(before[0], before[1], 'splice-inlet-supply'), tangent(after.at(-1)!, after.at(-2)!, 'splice-inlet-return')]
-      for (const order of [[0, 1], [1, 0]]) {
-        const bridges: Point[][] = [], routed = []
+      const orders = [[0, 1], [1, 0]]
+      // Only completed legs and rejected orders are retained; every candidate
+      // still passes the same complete geometry audit before publication.
+      for (; work.order < orders.length; work.order++, work.bridges = [], work.probes = []) {
+        const order = orders[work.order], bridges = work.bridges
+        const routed = order.flatMap((n) => bridges[n] ? [pipe(bridges[n], `splice-leg-${n}`)] : [])
         let valid = true
         for (const n of order) {
+          if (bridges[n]) continue
           const leg = legs[n]
           const partner = legs[1 - n]
           const ahead = (p: Point, direction: number, sign: number) => Math.abs(direction) === native.width
@@ -142,20 +160,22 @@ const joinHeatingFieldPatchUncached = (jobs: HeatingSpiralField[], patch: Heatin
           }
           const routing = {
             radiusCells: Math.ceil(2 * radius / native.step), startDirection: leg.direction, endDirection: leg.endDirection,
-            preferArcs: true, continuousTurns: true, pointFree, permittedWallCells: new Set<number>(), checkpoint
+            preferArcs: true, continuousTurns: true, pointFree, permittedWallCells: new Set<number>(), checkpoint,
+            resumeKey: `field-patch:${work.id}:${work.trial}:${work.order}:${n}`
           }
           const start = native.index(leg.from), end = native.index(leg.to)
-          let path: number[] | null = null
-          if (cellPenalty) {
+          if (cellPenalty && work.probes[n] === undefined) {
             // Probe for a wider connection first. If it needs a full search,
-            // preserve the original search budget and doorway alternatives.
+            // preserve its result across pauses in the subsequent full search.
             const edgeProbe = Symbol('heating-bridge-wall-probe'), deadline = Date.now() + 60
+            let probe: number[] | null = null
             try {
-              path = routeHeating(native, start, end, { ...routing, cellPenalty, arcOnly: true,
+              probe = routeHeating(native, start, end, { ...routing, resumeKey: undefined, cellPenalty, arcOnly: true,
                 checkpoint: () => { checkpoint(); if (Date.now() >= deadline) throw edgeProbe } })
             } catch (error) { if (error !== edgeProbe) throw error }
+            work.probes[n] = probe
           }
-          path ??= routeHeating(native, start, end, routing)
+          const path = work.probes[n] ?? routeHeating(native, start, end, routing)
           if (!path) { valid = false; break }
           const bridge = exact(exact(heatingPathPoints(native, path), leg.from, true), leg.to, false)
           bridges[n] = bridge; routed.push(pipe(bridge, `splice-leg-${n}`))
@@ -185,20 +205,19 @@ const joinHeatingFieldPatchUncached = (jobs: HeatingSpiralField[], patch: Heatin
 
 type JoinOptions = Parameters<typeof joinHeatingFieldPatchUncached>[6]
 type JoinCacheEntry = { result: boolean; changed: { index: number; job: HeatingSpiralField }[] }
-type JoinCache = { room: Int32Array; obstacle: Uint8Array; entries: Map<string, JoinCacheEntry> }
+type JoinCache = { room: Int32Array; obstacle: Uint8Array; fineGrid?: HeatingGrid; entries: Map<string, JoinCacheEntry>; pending: Map<string, JoinWork> }
 const completedJoins = new WeakMap<Uint8Array, JoinCache>()
+let nextJoinId = 0
 const sameMask = (a: Int32Array | Uint8Array, b: Int32Array | Uint8Array) =>
   a.length === b.length && a.every((value, index) => value === b[index])
 
-/** Resume retains completed join prefixes, never a partial search or a timeout.
- * One floor snapshot and at most eight exact geometry entries are kept per wall
- * raster; discarded drawings release the entire cache through the WeakMap. */
+/** Keep completed joins and the current doorway search across cooperative pauses. */
 export const joinHeatingFieldPatch = (jobs: HeatingSpiralField[], patch: HeatingSpiralField,
   native: HeatingGrid, scene: readonly Shape[], settings: HeatingAreaSettings, scale: number, options: JoinOptions): boolean => {
   options.checkpoint()
   let cache = completedJoins.get(native.wall)
   if (!cache || !sameMask(cache.room, native.room) || !sameMask(cache.obstacle, native.obstacle)) {
-    cache = { room: native.room.slice(), obstacle: native.obstacle.slice(), entries: new Map() }
+    cache = { room: native.room.slice(), obstacle: native.obstacle.slice(), entries: new Map(), pending: new Map() }
     completedJoins.set(native.wall, cache)
   }
   const description = (job: HeatingSpiralField) => ({ ...job, cells: undefined })
@@ -213,10 +232,18 @@ export const joinHeatingFieldPatch = (jobs: HeatingSpiralField[], patch: Heating
     return cached.result
   }
   const before = [...jobs]
-  // Exceptions deliberately escape without caching: a cooperative pause must
-  // not turn an unfinished candidate into a remembered rejection.
-  const result = joinHeatingFieldPatchUncached(jobs, patch, native, scene, settings, scale, options)
+  let work = cache.pending.get(key)
+  if (!work) {
+    work = { key, id: ++nextJoinId, fineGrid: cache.fineGrid, guardWork: new Map(), entryGuards: new Map(),
+      trial: 0, order: 0, bridges: [], probes: [] }
+    cache.pending.set(key, work)
+    if (cache.pending.size > 8) cache.pending.delete(cache.pending.keys().next().value!)
+  }
+  let result: boolean
+  try { result = joinHeatingFieldPatchUncached(jobs, patch, native, scene, settings, scale, options, work) }
+  finally { cache.fineGrid ??= work.fineGrid }
+  cache.pending.delete(key)
   cache.entries.set(key, { result, changed: jobs.flatMap((job, index) => job === before[index] ? [] : [{ index, job: structuredClone(job) }]) })
-  if (cache.entries.size > 8) cache.entries.delete(cache.entries.keys().next().value!)
+  if (cache.entries.size > 32) cache.entries.delete(cache.entries.keys().next().value!)
   return result
 }

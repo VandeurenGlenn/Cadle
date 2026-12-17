@@ -42,7 +42,21 @@ for (const category of categories) {
       }
     }))
 
-    manifest.push({ category, symbols })
+    if (category === 'Photovoltaic devices (≠AREI)') {
+      const labels = {
+        'solar panel': 'Zonnepaneel (fotovoltaïsch paneel)',
+        inverter: 'Omvormer DC → AC',
+        'bidirectional inverter': 'Gelijkrichter / omvormer AC ↔ DC',
+        'dc converter': 'Hakker DC → DC',
+        'battery bank': 'Batterij'
+      }
+      const kind = 'Bronnen en energieopslag'
+      const sources = symbols.filter(item => Object.hasOwn(labels, item.name))
+      manifest.push({ category: kind, symbols: sources.map(item => ({
+        ...item, kind, name: labels[item.name], metadata: { electrical: electricalMetadata('Electrical devices', item.name) }
+      })) })
+      manifest.push({ category, symbols: symbols.filter(item => !sources.includes(item)) })
+    } else manifest.push({ category, symbols })
   }
 }
 

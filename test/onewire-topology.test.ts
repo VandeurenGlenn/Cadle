@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { buildOneWireTopology } from '../src/editor/layout/onewire-topology.ts'
 import { oneWireSymbolScaleFor, oneWireSymbolTerminalInfo } from '../src/editor/layout/onewire-symbol-nodes.ts'
 import { oneWireLayoutBounds } from '../src/editor/layout/onewire-connections.ts'
-import { protectionDescriptionLayout } from '../src/editor/layout/protection-label-layout.ts'
+import { protectionAnnotationLayout, protectionDescriptionLayout } from '../src/editor/layout/protection-label-layout.ts'
 import { connectionLabel } from '../src/editor/model/electrical-connection.ts'
 import {
   energyScenarioOpacityValues,
@@ -88,6 +88,8 @@ test('draws the solar branch beside the residual-breaker path after the main dif
   assert.equal(differentialWire?.kind === 'line' && differentialWire.connection
     ? connectionLabel(differentialWire.connection) : '', '3G2.5 mm² VOB')
   assert.ok(roles.has('ev-load'))
+  assert.ok(shapes.some(shape => shape.kind === 'symbol' && shape.sourceLink?.role === 'ev-load' &&
+    shape.path === 'symbols/Electrical devices/Laadpaal EV.svg'))
   assert.ok(shapes.every((shape) => shape.groupId?.startsWith('onewire-topology-')))
   assert.ok(shapes.every((shape) => shape.generationKey?.startsWith('board:main:topology:v37:')))
   for (const shape of shapes) {
@@ -115,7 +117,9 @@ test('draws the solar branch beside the residual-breaker path after the main dif
     const title = protectionDescriptionLayout(device)!
     const terminals = oneWireSymbolTerminalInfo(device.path, device.scale)!
     const axisX = device.position.x + terminals.bottom!.x
-    assert.equal(title.x, axisX + 10)
+    const box = protectionAnnotationLayout(device)!.capacity!
+    assert.equal(box.x, axisX + 10)
+    assert.ok(box.height > box.width && title.x > box.x + box.width)
     const centerY = device.position.y + (terminals.top!.y + terminals.bottom!.y) / 2
     assert.equal(title.y, centerY + 8)
   }

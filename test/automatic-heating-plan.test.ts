@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { generateAutomaticHeatingPlan, planHeatingCircuits } from '../src/editor/automatic-heating-plan.ts'
+import { generateAutomaticHeatingPlan, planHeatingCircuits, type HeatingPlanningSession } from '../src/editor/automatic-heating-plan.ts'
 import { buildHeatingGrid, routeHeating } from '../src/editor/heating-routing.ts'
 import { heatingBounds, heatingFlowLmin, heatingLayout, heatingSchedule, presentHeatingTables } from '../src/editor/heating-plan.ts'
 import { sanitizeShapes, shapeBounds } from '../src/editor/model/model.ts'
@@ -10,6 +10,7 @@ import { rescaleGroundPlan } from '../src/editor/layout/drawing-scale.ts'
 import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
 import { heatingPairedEntries } from '../src/editor/heating-spiral.ts'
 import { heatingRoomKey } from '../src/editor/heating-coverage.ts'
+import { HeatingPlanningPaused } from '../src/editor/heating-planning-session.ts'
 
 const scene = (): Shape[] => {
   const corners = [{ x: 400, y: 400 }, { x: 800, y: 400 }, { x: 800, y: 720 }, { x: 400, y: 720 }]
@@ -64,15 +65,36 @@ test('combines more than 24 provisional leg fields into twelve complete circuits
     /deelvlakken nog niet volledig tot kringen samenvoegen/)
 })
 
+test('rounds fixed-port feeds clear of the door jambs within a 70 m cut length', () => {
+  let id = 0
+  const result = generateAutomaticHeatingPlan(scene(), { x: 180, y: 280 }, { diameterMm: 16, spacingMm: 150, design: { maxCircuitLengthM: 70, allowanceM: 3 } },
+    100, () => `auto-${id++}`, area)
+  const audit = result.shapes.find((shape) => shape.heating?.kind === 'manifold')!.heating!.audit!
+  assert.ok(result.rows.length > 1)
+  assert.ok(result.rows.every((row) => row.cutM! <= 70.05))
+  assert.equal(audit.errors, 0)
+  for (const row of result.rows) assert.deepEqual(result.shapes.filter((shape) => shape.heating?.circuitId === row.id)
+    .map((shape) => shape.heating!.pipeRole ?? 'loop').sort(), ['loop', 'return', 'supply'])
+  for (const pipe of result.shapes.filter((shape) => shape.heating?.kind === 'pipe')) {
+    if (pipe.heating!.pipeRole === 'loop') assert.equal(pipe.heating!.pattern, 'spiral')
+    assert.ok(heatingPipeGeometry(pipe).bends.every((bend) => bend.radiusMm >= 79.9))
+  }
+})
+
 test('automatically detects rooms and connects full circuits to the manifold', () => {
   let id = 0
   const progress: { phase: string; circuits?: number; completedCircuits?: number }[] = []
+  const initialReservations: string[] = []
+  let routing = false
   const result = generateAutomaticHeatingPlan(scene(), { x: 180, y: 280 }, { diameterMm: 16, spacingMm: 150 }, 100,
-    () => `auto-${id++}`, area, 0, 0, { routes: 600, onProgress: (value) => progress.push(value) })
+    () => `auto-${id++}`, area, 0, 0, { routes: 600,
+      onFeedReservations: (_grid, _floor, targets) => { if (!routing) initialReservations.push(JSON.stringify([...targets])) },
+      onProgress: (value) => { if (value.phase === 'connections') routing = true; progress.push(value) } })
   const firstField = progress.findIndex((value) => value.phase === 'circuits')
   assert.ok(firstField > 0)
   assert.ok(progress.slice(0, firstField).some((value) => value.phase === 'feeds' && value.circuits! > 0 && value.completedCircuits === value.circuits),
     'every planned supply/return pair is reserved before the first leg field')
+  assert.equal(new Set(initialReservations).size, 1, 'try the reserved allocation before replacing it with another')
   assert.ok(result.rows.length > 0)
   assert.equal(result.shapes.filter((s) => s.heating?.kind === 'manifold').length, 1)
   assert.equal(result.shapes.filter((s) => s.heating?.kind === 'table').length, 1)
@@ -124,9 +146,133 @@ test('reserves another pair before accepting an extra field beyond the initial r
       if (progress.phase === 'feeds' && progress.circuits === progress.completedCircuits) reservations.push(progress.circuits!)
     }
   })
+
   assert.equal(reservations[0], 1)
   assert.ok(result.rows.length > 1)
   assert.ok(reservations.at(-1)! >= result.rows.length, 'an additional field cannot skip its supply/return reservation')
+})
+
+test('does not reserve a previously rejected allocation again when alternatives wrap', () => {
+  const position = { x: 180, y: 280 }, settings = { diameterMm: 16, spacingMm: 150, capacity: 4 }
+  const grid = buildHeatingGrid(scene(), 100, settings.spacingMm, position, { pipeDiameterMm: 16, minBendRadiusMm: 80 })
+  const room = heatingRoomKey(grid.rooms[0]), session: HeatingPlanningSession = {}, reservations: number[] = [], feedUpdates: number[] = []
+  let updates = 0
+  let seeded = false
+  assert.throws(() => generateAutomaticHeatingPlan(scene(), position, settings, 100, () => 'unused', area, 0, 0, {
+    session, routes: 600, roomTargets: new Map([[room, 1]]),
+    onProgress: (progress) => { if (progress.phase === 'feeds') updates++ },
+    onFeedReservations: (_grid, _floor, targets) => {
+      reservations.push(targets.get(room)!)
+      feedUpdates.push(updates); updates = 0
+      if (seeded) return
+      seeded = true
+      const work = session.work!
+      work.rejectedAllocations = new Map([2, 3, 4].map((count) => [
+        JSON.stringify([[[room, count]], [], [], null, null, null, true]), new Error('eerder afgewezen') as never
+      ]))
+    }
+  }), /eerder afgewezen|Geen verdere verschillende kringindelingen/)
+  assert.ok(reservations.length > 1, 'the allocator advances through alternatives')
+  assert.ok(reservations.every((count) => count === 1), 'no rejected distribution is reserved a second time')
+  assert.ok(feedUpdates[0] > 1 && feedUpdates.slice(1).every((count) => count === 1),
+    'revisiting the base allocation reuses its complete pair reservation')
+})
+
+test('a rejected allocation may be reconsidered with a different inlet context', () => {
+  const position = { x: 180, y: 280 }, settings = { diameterMm: 16, spacingMm: 150, capacity: 4 }
+  const grid = buildHeatingGrid(scene(), 100, settings.spacingMm, position, { pipeDiameterMm: 16, minBendRadiusMm: 80 })
+  const room = heatingRoomKey(grid.rooms[0]), session: HeatingPlanningSession = {}, reservations: number[] = []
+  let id = 0
+  const result = generateAutomaticHeatingPlan(scene(), position, settings, 100, () => `new-inlet-${id++}`, area, 0, 0, {
+    session, routes: 600, roomTargets: new Map([[room, 1]]),
+    onFeedReservations: (_grid, _floor, targets) => {
+      reservations.push(targets.get(room)!)
+      session.work!.rejectedAllocations ??= new Map([2, 3, 4].map((count) => [
+        JSON.stringify([[[room, count]], [[room, 1]], [], null, null, null, true]), new Error('ander toegangspunt') as never
+      ]))
+    }
+  })
+  assert.ok(result.rows.length > 1)
+  assert.ok(reservations.some((count) => count > 1), 'the same distribution with a new inlet context is not blacklisted')
+})
+
+test('a failed room allocation can receive a previously tried count after its inlet changes', () => {
+  const other = [{ x: 900, y: 400 }, { x: 1100, y: 400 }, { x: 1100, y: 600 }, { x: 900, y: 600 }]
+  const shapes: Shape[] = [...scene(), ...other.map((start, i): Shape => ({ id: `other-wall-${i}`, kind: 'wall',
+    start, end: other[(i + 1) % other.length], groupId: 'other-room', roomName: 'Other' })),
+  { id: 'door-other', kind: 'door', start: { x: 960, y: 400 }, end: { x: 1040, y: 400 } }]
+  const position = { x: 180, y: 280 }, settings = { diameterMm: 16, spacingMm: 150, capacity: 4, design: { maxCircuitLengthM: 20 } }
+  const grid = buildHeatingGrid(shapes, 100, settings.spacingMm, position)
+  const room = heatingRoomKey(grid.rooms.find((value) => value.cells.includes(grid.index({ x: 600, y: 550 })))!)
+  const donor = heatingRoomKey(grid.rooms.find((value) => value.cells.includes(grid.index({ x: 1000, y: 500 })))!)
+  const session: HeatingPlanningSession = {}, stop = new Error('new inlet reservation'), initial = new Map([[room, 2], [donor, 1]])
+  let first = true, retry = false
+  const run = () => generateAutomaticHeatingPlan(shapes, position, settings, 100, () => 'unused', area, 0, 0, {
+    session, routes: 600, roomTargets: initial, deadline: Date.now() + 20000,
+    onFeedReservations: (_grid, _floor, targets) => {
+      if (first) { first = false; session.work!.areaTargetsFixed = true }
+      if (retry && targets.get(room) === 2) throw stop
+    }
+  })
+  assert.throws(run, /Living: geen geldig doorlopend legvlak/)
+  session.work!.roomTargets = new Map([[room, 1], [donor, 2]])
+  session.work!.areaTargetsFixed = true
+  session.work!.entryVariants = new Map([[room, 1]])
+  retry = true
+  assert.throws(run, (error) => error instanceof Error && (error === stop || error.cause === stop))
+})
+
+test('a resumed allocation reuses its reserved pairs after another distribution', () => {
+  const position = { x: 180, y: 280 }, settings = { diameterMm: 16, spacingMm: 150, capacity: 4 }
+  const grid = buildHeatingGrid(scene(), 100, settings.spacingMm, position, { pipeDiameterMm: 16, minBendRadiusMm: 80 })
+  const room = heatingRoomKey(grid.rooms[0]), session: HeatingPlanningSession = {}, stop = new Error('reservation inspected')
+  let firstPaths: number[][] | undefined, resumed = false, updates = 0, id = 0
+  const budget = { session, pauseOnDeadline: true, routes: 600, deadline: Date.now() + 20000,
+    roomTargets: new Map([[room, 1]]),
+    onProgress: (progress: { phase: string }) => { if (progress.phase === 'feeds') updates++ },
+    onFeedReservations: (reserved: typeof grid, _floor: typeof grid, targets: ReadonlyMap<string, number>) => {
+      if (resumed) {
+        assert.equal(targets.get(room), 1)
+        assert.equal(updates, 1, 'a completed cached pair needs no new reservation search')
+        assert.equal(reserved.feedPaths, firstPaths)
+        throw stop
+      }
+      if (!firstPaths) firstPaths = reserved.feedPaths
+      else if (targets.get(room)! > 1) session.work!.deadline = 0
+      updates = 0
+    } }
+  const run = () => generateAutomaticHeatingPlan(scene(), position, settings, 100, () => `cache-${id++}`, area, 0, 0, budget)
+  assert.throws(run, HeatingPlanningPaused)
+  assert.ok(firstPaths?.length)
+  session.work!.roomTargets = new Map([[room, 1]])
+  session.work!.areaTargetsFixed = false
+  resumed = true; updates = 0; budget.deadline = Date.now() + 20000
+  assert.throws(run, (error) => error instanceof Error && (error === stop || error.cause === stop))
+})
+
+test('changing access targets rebuilds reserved pairs after a pause', () => {
+  const position = { x: 180, y: 280 }, settings = { diameterMm: 16, spacingMm: 150, capacity: 4 }
+  const grid = buildHeatingGrid(scene(), 100, settings.spacingMm, position, { pipeDiameterMm: 16, minBendRadiusMm: 80 })
+  const room = heatingRoomKey(grid.rooms[0]), session: HeatingPlanningSession = {}, stop = new Error('new reservation inspected')
+  let firstPaths: number[][] | undefined, resumed = false, updates = 0, id = 0
+  const budget = { session, pauseOnDeadline: true, routes: 600, deadline: Date.now() + 20000,
+    roomTargets: new Map([[room, 1]]),
+    onProgress: (progress: { phase: string }) => { if (progress.phase === 'feeds') updates++ },
+    onFeedReservations: (reserved: typeof grid) => {
+      if (resumed) {
+        assert.ok(updates > 1, 'changed access targets require a new reservation search')
+        assert.notEqual(reserved.feedPaths, firstPaths)
+        throw stop
+      }
+      firstPaths = reserved.feedPaths
+      session.work!.deadline = 0
+    } }
+  const run = () => generateAutomaticHeatingPlan(scene(), position, settings, 100, () => `new-access-${id++}`, area, 0, 0, budget)
+  assert.throws(run, HeatingPlanningPaused)
+  assert.ok(firstPaths?.length)
+  session.work!.accessTargets = [{ x: 600, y: 500 }]
+  resumed = true; updates = 0; budget.deadline = Date.now() + 20000
+  assert.throws(run, (error) => error instanceof Error && (error === stop || error.cause === stop))
 })
 
 test('generates a complete 16 mm / 100 mm plan rather than repeatedly rejecting its own bends', () => {
@@ -222,6 +368,11 @@ test('puts the table on its own sheet when needed and recalculates totals from t
   assert.deepEqual(live.heating!.rows!.map(({ checkMessages, ...row }) => row), heatingSchedule(changed))
   assert.ok(live.heating!.audit!.issues.some((issue) => issue.code === 'continuity'))
   assert.notEqual(live.heating!.rows![0].totalM, result.rows[0].totalM)
+  const withoutPipes = changed.filter((shape) => shape.heating?.kind !== 'pipe')
+  const emptyTable = presentHeatingTables([table], () => withoutPipes)[0] as RectShape
+  const emptyManifold = presentHeatingTables(withoutPipes).find((shape) => shape.heating?.kind === 'manifold')!
+  assert.deepEqual(emptyTable.heating!.rows, [])
+  assert.deepEqual(emptyManifold.heating!.rows, [])
 })
 
 test('keeps coils inside an L-shaped room rather than its rectangular bounding box', () => {
@@ -261,20 +412,19 @@ test('the reported two-room plan has no geometry conflicts at 200 mm and a 90 m 
   assert.equal(fixed.shapes.find((s) => s.heating?.kind === 'manifold')!.heating!.audit!.errors, 0)
 })
 
-test('the supplied Cadle JSON always receives an automatic manifold, zones and table fallback', () => {
-  const project = JSON.parse(readFileSync(new URL('./fixtures/heating-cadle-project.json', import.meta.url), 'utf8'))
-  let id = 0
-  const result = generateAutomaticHeatingPlan(project.shapes, { x: 744, y: 592 },
-    { diameterMm: 16, spacingMm: 150, capacity: 12, shareSmallRooms: true }, project.drawingScale,
-    () => `fallback-${id++}`, { x: 80, y: 80, width: 2216, height: 1384 }, 0, 0,
-    { routes: 600, deadline: Date.now() + 60000 })
-  assert.ok(result.shapes.some((shape) => shape.heating?.kind === 'manifold'))
-  assert.ok(result.shapes.filter((shape) => shape.heating?.kind === 'zone').length >= 6)
-  assert.ok(result.shapes.filter((shape) => shape.heating?.kind === 'table').length >= 1)
-  assert.ok(result.rows.length >= 6)
-})
-
 test('stops an expired calculation before searching', () => {
   assert.throws(() => generateAutomaticHeatingPlan(scene(), { x: 180, y: 280 }, { diameterMm: 16, spacingMm: 150 },
     100, () => 'unused', area, 0, 0, { routes: 600, deadline: Date.now() - 1 }), /rekentijd/)
+})
+
+test('does not replace a failed calculation on the supplied drawing with fictitious pipes', () => {
+  const project = JSON.parse(readFileSync(new URL('./fixtures/heating-cadle-project.json', import.meta.url), 'utf8'))
+  const shapes = sanitizeShapes(project.shapes)
+  assert.throws(() => generateAutomaticHeatingPlan(shapes, { x: 744, y: 592 },
+    { connectionMode: 'zone', diameterMm: 16, spacingMm: 150, capacity: 12, shareSmallRooms: true },
+    project.drawingScale, () => 'unused', area, 0, 0, {
+      routes: 600, onProgress: (progress) => {
+        if (progress.phase === 'feeds') throw new Error('test: feed reservation interrupted')
+      }
+    }), /feed reservation interrupted/)
 })

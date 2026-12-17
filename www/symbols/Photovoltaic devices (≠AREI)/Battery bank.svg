@@ -1,8 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 70" fill="none">
-  <rect x="8" y="14" width="104" height="44" rx="8" stroke="#111111" stroke-width="4"/>
-  <rect x="30" y="8" width="14" height="8" rx="2" fill="#111111"/>
-  <rect x="76" y="8" width="14" height="8" rx="2" fill="#111111"/>
-  <path d="M34 36h16" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-  <path d="M42 28v16" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-  <path d="M68 36h18" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 70" data-cadle-symbol="1" fill="none">
+  <title>Batterij</title>
+  <g stroke="#000000" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M8 36h34 M42 10v52 M54 23v26 M66 10v52 M78 23v26 M78 36h34 M16 16h14 M23 9v14 M90 16h14"/>
+  </g>
 </svg>

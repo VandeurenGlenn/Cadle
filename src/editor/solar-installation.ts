@@ -11,6 +11,8 @@ export type SolarPanel = {
 }
 
 export type SolarPanelArray = {
+  pvCable?: string
+  pvDisconnect?: 'integrated' | 'external'
   panel: SolarPanel
   panelCount: number
   stringCount: number
@@ -29,6 +31,9 @@ export const solarStringPanelCounts = (array: SolarPanelArray): number[] =>
   array.panelsPerString ?? Array.from({ length: array.stringCount }, () => array.panelCount / array.stringCount)
 
 export type SolarInverter = {
+  inverterSerial?: string
+  maxAcKva?: number
+  acVoltageV?: number
   inverterManufacturer: string
   inverterModel: string
   inverterPowerW: number
@@ -40,6 +45,11 @@ export type SolarInverter = {
 }
 
 export type SolarBattery = {
+  dcCable?: string
+  disconnect?: 'integrated' | 'external'
+  chargeKW?: number
+  dischargeKW?: number
+  nominalVoltageV?: number
   manufacturer?: string
   model?: string
   capacityKWh?: number
@@ -247,6 +257,9 @@ export const validateSolarInstallation = (value: SolarInstallation): string | nu
     if (value.panel.impA && value.panel.iscA && value.panel.impA >= value.panel.iscA) return 'Imp moet kleiner zijn dan Isc.'
   }
   if (value.kind !== 'panels') {
+    if ([value.maxAcKva, value.acVoltageV, value.battery?.chargeKW, value.battery?.dischargeKW,
+      value.battery?.nominalVoltageV].some(n => n !== undefined && (!Number.isFinite(n) || n <= 0)))
+      return 'Vermogen en spanning moeten positieve getallen zijn.'
     if (!value.inverterModel.trim()) return 'Vul het omvormermodel in.'
     if (![value.inverterPowerW, value.breakerCurrentA].every((number) => Number.isFinite(number) && number > 0) ||
       (value.phases !== 1 && value.phases !== 3)) return 'Controleer het AC-vermogen, het aantal fasen en de automaatstroom.'
@@ -272,6 +285,8 @@ export const sanitizeSolarInstallation = (input: unknown): SolarInstallation | u
       ...Object.fromEntries(solarPanelFields.slice(1).filter(({ key }) => panel[key] !== undefined)
         .map(({ key }) => [key, number(panel[key])])) },
       panelCount: number(raw.panelCount), stringCount: number(raw.stringCount),
+      ...(text(raw.pvCable) ? { pvCable: text(raw.pvCable) } : {}),
+      ...(raw.pvDisconnect === 'integrated' || raw.pvDisconnect === 'external' ? { pvDisconnect: raw.pvDisconnect } : {}),
       ...(raw.panelsPerString !== undefined ? {
         panelsPerString: Array.isArray(raw.panelsPerString) ? raw.panelsPerString.map(number) : []
       } : {}) }
@@ -286,12 +301,20 @@ export const sanitizeSolarInstallation = (input: unknown): SolarInstallation | u
       if ((source.manufacturer !== undefined && typeof source.manufacturer !== 'string') ||
         (source.model !== undefined && typeof source.model !== 'string')) return undefined
       battery = {
+        ...(text(source.dcCable) ? { dcCable: text(source.dcCable) } : {}),
+        ...(source.disconnect === 'integrated' || source.disconnect === 'external' ? { disconnect: source.disconnect } : {}),
+        ...(source.chargeKW !== undefined ? { chargeKW: number(source.chargeKW) } : {}),
+        ...(source.dischargeKW !== undefined ? { dischargeKW: number(source.dischargeKW) } : {}),
+        ...(source.nominalVoltageV !== undefined ? { nominalVoltageV: number(source.nominalVoltageV) } : {}),
         ...(text(source.manufacturer) ? { manufacturer: text(source.manufacturer) } : {}),
         ...(text(source.model) ? { model: text(source.model) } : {}),
         ...(source.capacityKWh !== undefined ? { capacityKWh: number(source.capacityKWh) } : {})
       }
     }
     inverter = { inverterManufacturer: text(raw.inverterManufacturer), inverterModel: text(raw.inverterModel),
+      ...(text(raw.inverterSerial) ? { inverterSerial: text(raw.inverterSerial) } : {}),
+      ...(raw.maxAcKva !== undefined ? { maxAcKva: number(raw.maxAcKva) } : {}),
+      ...(raw.acVoltageV !== undefined ? { acVoltageV: number(raw.acVoltageV) } : {}),
       inverterPowerW: number(raw.inverterPowerW), phases: raw.phases, breakerCurrentA: number(raw.breakerCurrentA),
       ...(raw.maxDcVoltageV !== undefined ? { maxDcVoltageV: number(raw.maxDcVoltageV) } : {}),
       ...(raw.mpptCount !== undefined ? { mpptCount: number(raw.mpptCount) } : {}),

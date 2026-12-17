@@ -1,10 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { partitionHeatingArea, rectangularHeatingArea, heatingAreaComponents } from '../src/editor/heating-area-kernel.ts'
+import { generateHeatingAreaLoop, partitionHeatingArea, rectangularHeatingArea, heatingAreaComponents } from '../src/editor/heating-area-kernel.ts'
 import { createHeatingPipe, heatingDefaults } from '../src/editor/heating-plan.ts'
 import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
 import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
+
+test('a narrow recovered spiral still passes the area kernel clearance and coverage audit', () => {
+  const settings = { diameterMm: 16, spacingMm: 100, edgeMm: 100, preferSpiral: true }
+  const area = rectangularHeatingArea({ x: 0, y: 0, width: 48, height: 96 }, { x: 0, y: 0 })
+  const loop = generateHeatingAreaLoop(area, settings, 100)!
+  assert.equal(loop.pattern, 'spiral')
+  assert.ok(loop.gapRatio <= .05, 'the original floor is sampled, not just the centre return')
+  const pipe = createHeatingPipe('narrow-area', loop.points,
+    { ...heatingDefaults('pipe', 100), ...settings, automatic: true, circuitId: 'narrow-area', pipeRole: 'loop' })
+  const geometry = heatingPipeGeometry(pipe)
+  assert.ok(geometry.bends.every((bend) => bend.radiusMm >= 79.9))
+  assert.ok(geometry.pieces.every(({ a, b }) => [a, b].every((p) =>
+    p.x >= 8 - 1e-6 && p.y >= 8 - 1e-6 && p.x <= 40 + 1e-6 && p.y <= 88 + 1e-6)))
+  assert.equal(checkHeatingPlan([pipe], [], undefined, [], { strictTubeClearance: true }).errors, 0)
+})
 
 test('a U-shaped room can split into two wings and a connecting strip instead of one trapped L-shaped circuit', () => {
   const area = { entry: { x: 0, y: 0 }, boundaries: [[[0, 0], [160, 0], [160, 240], [320, 240],

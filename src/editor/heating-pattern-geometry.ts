@@ -127,6 +127,25 @@ const buildRectangularHeatingSpiral = (width: number, height: number, settings: 
     if (side === 3) bottom -= 2 * pitch
   }
   if (!best && !entryAxis) return rectangularHeatingSpiral(width, height, settings, scale, checkpoint, 'x') ?? rectangularHeatingSpiral(width, height, settings, scale, checkpoint, 'y')
+  if (!best) {
+    const shift = radius - pitch / 2
+    if (Number.isFinite(pitch) && pitch > 0 && shift > 0 && Number.isFinite(w) && Number.isFinite(h) &&
+      w >= 4 * pitch - 1e-6 && w <= 5 * pitch && h >= 8 * pitch) {
+      checkpoint()
+      const inner = (w + shift + pitch) / 2
+      const raw = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: shift, y: h },
+        { x: shift, y: 2 * pitch }, { x: shift + pitch, y: 2 * pitch },
+        { x: shift + pitch, y: h - pitch }, { x: inner, y: h - pitch },
+        { x: inner, y: pitch }, { x: 0, y: pitch }]
+      const pipe = createHeatingPipe('narrow-spiral', openHeatingTurns(raw, radius, diameter), {
+        ...heatingPipeData(scale), ...settings, automatic: true, circuitId: 'narrow-spiral', pipeRole: 'loop'
+      })
+      const geometry = heatingPipeGeometry(pipe)
+      if (geometry.bends.every((bend) => bend.radiusMm + .1 >= heatingDesignLimits(settings.diameterMm, settings.design).minBendRadiusMm) &&
+        geometry.pieces.every((piece) => [piece.a, piece.b].every((p) => p.x >= -1e-6 && p.y >= -1e-6 && p.x <= w + 1e-6 && p.y <= h + 1e-6)) &&
+        !checkHeatingPlan([pipe], [], settings.design, [], { checkpoint, stopOnConflict: true, strictTubeClearance: true }).errors) best = raw
+    }
+  }
   return best?.map(({ x, y }) => transpose ? { x: y, y: x } : { x, y }) ?? null
 }
 

@@ -32,6 +32,12 @@ export const oneWireTopologyRcdTypes = (shapes: readonly Shape[]) => Object.from
   return isRcdType(type) ? [[shape.sourceLink.role, type]] : []
 }))
 
+export const oneWireTopologyBreakingCapacities = (shapes: readonly Shape[]): Record<string, number> =>
+  Object.fromEntries(shapes.flatMap(shape =>
+    shape.kind === 'symbol' && shape.path === BREAKER_PATH && shape.sourceLink?.role &&
+    shape.generationKey?.startsWith('board:main:topology:') && shape.electrical?.breakingCapacityA
+      ? [[shape.sourceLink.role, shape.electrical.breakingCapacityA]] : []))
+
 type TopologyRail = Pick<LineShape, 'start' | 'end'>
 
 export type OneWireTopologyOptions = {
@@ -42,6 +48,7 @@ export type OneWireTopologyOptions = {
   protectionManufacturer?: string
   rcdTypesByRole?: Record<string, NonNullable<SymbolShape['electrical']>['rcdType']>
   descriptionsByRole?: Readonly<Record<string, string>>
+  breakingCapacitiesByRole?: Readonly<Record<string, number>>
   destinationSheetLabels?: Readonly<Record<string, string>>
   ev?: {
     bindingId: string
@@ -154,6 +161,7 @@ export const buildOneWireTopology = (
       oneWireEligible: true,
       ...(ratedCurrentA ? { breakerCurrentA: ratedCurrentA } : {}),
       ...(breakerCurve ? { breakerCurve } : {}),
+      ...(shape.path === BREAKER_PATH ? { breakingCapacityA: options.breakingCapacitiesByRole?.[shape.sourceLink!.role] } : {}),
       ...(sensitivityMa ? { rcdSensitivityMa: sensitivityMa } : {}),
       ...(shape.path === RCD_PATH ? { rcdType } : {}),
       poles,
@@ -253,6 +261,7 @@ export const buildOneWireTopology = (
     role: 'protection',
     oneWireEligible: true,
     ...(plan.mainSwitch?.ratedCurrentA ? { breakerCurrentA: plan.mainSwitch.ratedCurrentA } : {}),
+    breakingCapacityA: options.breakingCapacitiesByRole?.['main-switch'],
     poles: mainSwitchPoles,
     phaseConfiguration: mainSwitchPhaseConfiguration,
     manufacturer: mainSwitchManufacturer,
@@ -495,11 +504,13 @@ export const buildOneWireTopology = (
     outgoing.connection = { ...ONE_WIRE_DIFFERENTIAL_CABLE_DEFAULTS }
     shapes.push(outgoing)
     if (evLoad) {
+      const chargerPath = /\/elektrische wagen ev\.svg$/i.test(evLoad.path)
+        ? 'symbols/Electrical devices/Laadpaal EV.svg' : evLoad.path
       const evSymbol = symbolAtTerminal(
         `${role}-load`,
-        evLoad.name,
-        evLoad.path,
-        oneWireSymbolScaleFor(evLoad.path) ?? 1.35,
+        chargerPath === evLoad.path ? evLoad.name : 'Laadpaal EV',
+        chargerPath,
+        oneWireSymbolScaleFor(chargerPath) ?? 1.35,
         'bottom',
         outgoingEnd
       )

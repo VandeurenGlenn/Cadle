@@ -641,7 +641,8 @@ export const buildSvgDocument = (options: {
     0,
     0,
     options.printMargin,
-    options.drawingScale
+    options.drawingScale,
+    options.shapes
   )
   const markup = `${drivewayMarkup}${wallMarkup}${wallOpeningCuts}${stairMarkup}${nonSymbolMarkup}${symbolMarkup}${labelMarkup}${titleBlockMarkup}`
   const exportStyle = options.monochrome ? EXPORT_STYLE_BLOCK_MONO : EXPORT_STYLE_BLOCK

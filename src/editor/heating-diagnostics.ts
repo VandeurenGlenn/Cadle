@@ -11,7 +11,9 @@ export type HeatingPlanningDiagnostic = {
 }
 
 export class HeatingPlanningFailure extends Error {
-  constructor(message: string, readonly diagnostics: HeatingPlanningDiagnostic) { super(message); this.name = 'HeatingPlanningFailure' }
+  constructor(message: string, readonly diagnostics: HeatingPlanningDiagnostic, options?: ErrorOptions) {
+    super(message, options); this.name = 'HeatingPlanningFailure'
+  }
 }
 
 export const describeHeatingPlan = (grid: HeatingGrid, settings: { diameterMm: number; spacingMm: number; edgeMm?: number; capacity?: number; design?: { maxCircuitLengthM?: number } }, scale: number, point: Point,

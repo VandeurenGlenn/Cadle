@@ -7,7 +7,7 @@ import { connectionSegments, CONNECTION_NAMES, type ElectricalConnection } from 
 import { renderedSymbolScale } from '../model/symbol-scale.js'
 import { heatingLayout, type HeatingData, type HeatingLayout, type HeatingObstacle } from '../heating-plan.js'
 import { DEFAULT_SYMBOL_STROKE_WIDTH } from '../../preferences/symbol-stroke-width.js'
-import { electricalMetadataFromCatalog, type ElectricalDeviceMetadata } from '../../editor/model/electrical.js'
+import { breakerCapacityA, electricalMetadataFromCatalog, type ElectricalDeviceMetadata } from '../../editor/model/electrical.js'
 
 export type NativeSelectionSymbolTextField = {
   key: string
@@ -203,7 +203,8 @@ export const createNativeSelectionChangedPayload = (
       electricalMetadataFromCatalog(undefined, selectedShape.name, selectedShape.path)
     if (sourceElectrical.oneWireEligible || selectedShape.bindingId) {
       shapePayload.electrical = options?.circuitPropertiesEditable
-        ? { ...sourceElectrical }
+        ? { ...sourceElectrical, ...(/\/automaat\.svg$/i.test(selectedShape.path)
+          ? { breakingCapacityA: breakerCapacityA(sourceElectrical.breakingCapacityA) } : {}) }
         : {
             role: sourceElectrical.role,
             oneWireEligible: sourceElectrical.oneWireEligible,

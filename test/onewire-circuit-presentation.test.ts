@@ -82,6 +82,21 @@ test('manual and generated circuit protections keep the same breaker curve when 
   assert.match(symbolTextPresentation(result.shapes[0] as SymbolShape).annotations, />D25A<\/text>/)
 })
 
+test('generated breakers default to 3000 A and clearing a custom rating restores it', () => {
+  const breaker: SymbolShape = {
+    id: 'breaker', kind: 'symbol', name: 'Automaat', path: 'symbols/Protection devices/Automaat.svg',
+    position: { x: 300, y: 500 }, scale: 4, sourceLink: { kind: 'board', id: 'A', role: 'breaker' },
+    symbolTextOverrides: { poles: '', 'rated-current': '', phase: '' }
+  }
+  const shapes = applyOneWireCircuitPresentation({ shapes: [breaker], circuitKey: 'A', stored: { breakingCapacityA: 4500 } }).shapes
+  const updated = shapes[0] as SymbolShape
+  assert.match(symbolTextPresentation(updated).annotations, /class="breaking-capacity" transform="[^"]*rotate\(-90\)"><rect[^>]+><text[^>]+>4500<\/text>/)
+  const cleared = applyOneWireCircuitPresentation({ shapes, circuitKey: 'A', clearBreakingCapacity: true }).shapes
+  assert.match(symbolTextPresentation(cleared[0] as SymbolShape).annotations, />3000</)
+  assert.doesNotMatch(symbolTextPresentation({ ...updated,
+    path: 'symbols/Protection devices/Residual-current circuit breaker.svg' }).annotations, /breaking-capacity/)
+})
+
 test('editing poles preserves unedited native ratings and updates generated breaker metadata without duplicating its labels', () => {
   const breaker: SymbolShape = {
     id: 'breaker', kind: 'symbol', name: 'Automaat', path: 'symbols/Protection devices/Automaat.svg',

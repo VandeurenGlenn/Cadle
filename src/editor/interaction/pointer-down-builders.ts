@@ -32,7 +32,7 @@ const isLightingPath = (path: string): boolean =>
   /\/consumption appliances\/(?:lighting(?: luminaire with built-in switch)?|(?:independent )?emergency lighting(?: connected to a dedicated circuit)?|wall light|fluorescent lamp|(?:recessed )?spot(?:light)?|projector(?: with (?:little )?divergent beam)?)\.svg$/i.test(path)
 
 const isBatteryBankPath = (path: string): boolean => /\/photovoltaic devices[^/]*\/battery bank\.svg$/i.test(path)
-const isInverterPath = (path: string): boolean => /\/photovoltaic devices[^/]*\/inverter\.svg$/i.test(path)
+const isInverterPath = (path: string): boolean => /\/photovoltaic devices[^/]*\/(?:(?:bidirectional )?inverter|dc converter)\.svg$/i.test(path)
 const isDistributionBoardPath = (path: string): boolean => /\/electrical devices\/distribution board\.svg$/i.test(path)
 
 const resolveSymbolStyleDefaults = (symbol: NativeCatalogPick): SymbolStyleDefaults => {

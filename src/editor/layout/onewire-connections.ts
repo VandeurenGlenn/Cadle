@@ -67,13 +67,15 @@ export const oneWireSymbolConnectionAnchors = (shape: SymbolShape): SymbolConnec
       }
     }))
     const solar = shape.electrical?.solar
-    if (/\/inverter\.svg$/i.test(shape.path) && terminals.top && solar &&
+    const dcSide = /\/bidirectional inverter\.svg$/i.test(shape.path) ? 'bottom' : 'top'
+    const dcPort = terminals[dcSide]
+    if (/\/(?:bidirectional )?inverter\.svg$/i.test(shape.path) && dcPort && solar &&
       solar.kind !== 'panels' && solar.kind !== 'inverter' && solar.stringCount > 1) {
       const width = 24 * renderedSymbolScale(shape.path, shape.scale) * 0.8
       for (let index = 0; index < solar.stringCount; index++) {
-        const offset = transform({ x: terminals.top.x + width * (0.5 - (index + 0.5) / solar.stringCount),
-          y: terminals.top.y })
-        anchors.push({ side: transformedSide(directions.top),
+        const offset = transform({ x: dcPort.x + width * (0.5 - (index + 0.5) / solar.stringCount),
+          y: dcPort.y })
+        anchors.push({ side: transformedSide(directions[dcSide]),
           point: { x: shape.position.x + offset.x, y: shape.position.y + offset.y } })
       }
     }

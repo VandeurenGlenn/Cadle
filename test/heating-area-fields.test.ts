@@ -10,6 +10,88 @@ import { heatingEntryTangentConflict } from '../src/editor/heating-clearance.ts'
 import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
 import { heatingObstacleBounds } from '../src/editor/heating-openings.ts'
 import { shapeBounds } from '../src/editor/model/model.ts'
+import { measureHeatingCoverage } from '../src/editor/heating-coverage.ts'
+
+test('a spare circuit can replace a mixed concave field with two audited spirals', () => {
+  const vertices = [[0, 0], [240, 0], [240, 100], [120, 100], [120, 200], [0, 200]]
+  const scene: Shape[] = vertices.map(([x, y], i) => ({ kind: 'wall', id: `spiral-choice-${i}`, start: { x, y },
+    end: { x: vertices[(i + 1) % vertices.length][0], y: vertices[(i + 1) % vertices.length][1] } }))
+  const source = { x: 20, y: 20 }, grid = buildHeatingGrid(scene, 100, 150, source,
+    { pipeDiameterMm: 16, minBendRadiusMm: 80 }, { includeClosedRooms: true })
+  const settings = { diameterMm: 16, spacingMm: 150, preferSpiral: true, design: { maxCircuitLengthM: 120 } }
+  const options = { targets: new Map([[`region-${grid.rooms[0].id}`, 1]]), checkpoint() {} }
+  const limited = buildHeatingAreaFields(grid, scene, settings, 100, source, { ...options, capacity: 1 })
+  const selected = buildHeatingAreaFields(grid, scene, settings, 100, source, { ...options, capacity: 2 })
+  const fixed = buildHeatingAreaFields(grid, scene, settings, 100, source, { ...options, capacity: 2, fixedCounts: true })
+  assert.equal(limited.failedRoom, undefined)
+  assert.deepEqual(limited.jobs.map((job) => job.pattern), ['mixed'])
+  assert.deepEqual(fixed.jobs.map((job) => job.pattern), ['mixed'], 'a fixed allocation must not silently add a circuit')
+  assert.equal(selected.failedRoom, undefined)
+  assert.deepEqual(selected.jobs.map((job) => job.pattern), ['spiral', 'spiral'])
+  assert.equal(selected.targets?.get(`region-${grid.rooms[0].id}`), 2)
+  const pipes = (jobs: typeof selected.jobs) => jobs.map((job, i) => createHeatingPipe(`choice-${i}`, job.points!,
+    { ...heatingDefaults('pipe', 100), ...settings, automatic: true, circuitId: `choice-${i}`, pipeRole: 'loop' }))
+  const loops = pipes(selected.jobs)
+  assert.equal(checkHeatingPlan(loops, [], settings.design).errors, 0)
+  assert.ok(selected.estimatedMaxM! <= 120.05)
+  for (const pipe of loops) {
+    const geometry = heatingPipeGeometry(pipe)
+    assert.ok(geometry.bends.every((bend) => bend.radiusMm >= 79.9))
+    assert.equal(heatingCurveWallConflict(grid, geometry.pieces, { permittedWallCells: new Set() }), undefined)
+    assert.equal(heatingEntryTangentConflict(pipe), undefined)
+  }
+  const coverage = (jobs: typeof selected.jobs) => measureHeatingCoverage(grid, pipes(jobs), 100, 150, 100, () => {}, false).coverage.rooms[0]
+  const before = coverage(limited.jobs), after = coverage(selected.jobs)
+  assert.equal(after.eligibleM2, before.eligibleM2)
+  assert.ok(after.gapM2 < before.gapM2, 'the complete original floor is measured, not just the spiral fields')
+  // These are fields only: their remaining gaps and unconnected feeds still
+  // require the planner's full routing and coverage audit.
+  assert.ok(after.gapM2 > .05)
+})
+
+test('allocation retry skips a previously rejected count but still considers other counts', () => {
+  const vertices = [[0, 0], [480, 0], [480, 240], [0, 240]]
+  const scene: Shape[] = vertices.map(([x, y], i) => ({ kind: 'wall', id: `retry-${i}`, start: { x, y },
+    end: { x: vertices[(i + 1) % 4][0], y: vertices[(i + 1) % 4][1] } }))
+  const source = { x: 40, y: 120 }, grid = buildHeatingGrid(scene, 100, 100, source,
+    { pipeDiameterMm: 16, minBendRadiusMm: 80 }, { includeClosedRooms: true })
+  const roomKey = `region-${grid.rooms[0].id}`, settings = { diameterMm: 16, spacingMm: 100, design: { maxCircuitLengthM: 120 } }
+  const options = { nativeGrid: grid, targets: new Map([[roomKey, 1]]), capacity: 2, checkpoint() {} }
+  const rejected = buildHeatingAreaFields(grid, scene, settings, 100, source, { ...options, fixedCounts: true })
+  assert.ok(rejected.failedRoom)
+  let repeated = 0
+  const retry = buildHeatingAreaFields(grid, scene, settings, 100, source, {
+    ...options, skipCount: { roomKey, count: 1 }, onRejectedPart: () => { repeated++ }
+  })
+  assert.equal(retry.failedRoom, undefined)
+  assert.equal(retry.jobs.length, 2)
+  assert.equal(repeated, 0, 'the known failed single-circuit layout is not searched again')
+  let otherAttempts = 0
+  const normal = buildHeatingAreaFields(grid, scene, settings, 100, source, {
+    ...options, skipCount: { roomKey: 'other-room', count: 1 }, onRejectedPart: () => { otherAttempts++ }
+  })
+  assert.ok(otherAttempts > 0, 'a different room still tries its original count')
+  assert.deepEqual(retry.jobs.map((job) => job.points), normal.jobs.map((job) => job.points))
+})
+
+test('reserved feed guides do not hide a shorter allocation within the preferred limit', () => {
+  const vertices = [[0, 0], [320, 0], [320, 240], [0, 240]]
+  const scene: Shape[] = vertices.map(([x, y], i) => ({ kind: 'wall', id: `preferred-${i}`, start: { x, y },
+    end: { x: vertices[(i + 1) % 4][0], y: vertices[(i + 1) % 4][1] } }))
+  const source = { x: -40, y: 120 }
+  const grid = buildHeatingGrid(scene, 100, 100, source, { pipeDiameterMm: 16, minBendRadiusMm: 80 }, { includeClosedRooms: true })
+  const feedPaths = [[grid.index({ x: -20, y: 120 }), grid.index({ x: -10, y: 120 })]]
+  const options = { nativeGrid: grid, reserveFeeds: true, targets: new Map([[`region-${grid.rooms[0].id}`, 1]]),
+    preferredMaxM: 60, checkpoint() {} }
+  const settings = { diameterMm: 16, spacingMm: 100, design: { maxCircuitLengthM: 120 } }
+  const shorter = buildHeatingAreaFields({ ...grid, feedPaths }, scene, settings, 100, source, { ...options, capacity: 2 })
+  assert.equal(shorter.jobs.length, 2)
+  assert.ok(shorter.estimatedMaxM! <= 60.05)
+
+  const fallback = buildHeatingAreaFields({ ...grid, feedPaths }, scene, settings, 100, source, { ...options, capacity: 1 })
+  assert.equal(fallback.jobs.length, 1)
+  assert.ok(fallback.estimatedMaxM! > 60 && fallback.estimatedMaxM! <= 120.05)
+})
 
 test('sharing a small room keeps both feed ends together and uses its doorway without closing the inlet', () => {
   const wall = (a: number[], b: number[], id: string): Shape => ({ kind: 'wall', id,
@@ -36,6 +118,27 @@ test('sharing a small room keeps both feed ends together and uses its doorway wi
   assert.equal(heatingEntryTangentConflict(pipe), undefined, 'the patch connectors leave both R80 feed approaches free')
   assert.ok(geometry.bends.every((b) => b.radiusMm >= 79.9))
   assert.ok(geometry.points.some((p) => p.x < 160) && geometry.points.some((p) => p.x > 160))
+})
+
+test('separate small-room loops are preferred when the allocated circuits can accommodate them', () => {
+  const vertices = [[0, 0], [320, 0], [320, 160], [0, 160]]
+  const scene: Shape[] = vertices.map(([x, y], i) => ({ kind: 'wall', id: `separate-${i}`, start: { x, y },
+    end: { x: vertices[(i + 1) % 4][0], y: vertices[(i + 1) % 4][1] } }))
+  for (const x of [160, 240]) scene.push(
+    { kind: 'wall', id: `partition-${x}`, start: { x, y: 0 }, end: { x, y: 160 } },
+    { kind: 'door', id: `door-${x}`, start: { x, y: 50 }, end: { x, y: 110 } })
+  const source = { x: 10, y: 80 }, native = buildHeatingGrid(scene, 100, 100, source,
+    { pipeDiameterMm: 16, minBendRadiusMm: 80 })
+  const group = { ...native.rooms[0], cells: native.rooms.flatMap((room) => room.cells),
+    members: native.rooms.map((room) => ({ key: `region-${room.id}`, name: room.name })) }
+  const result = buildHeatingAreaFields({ ...native, rooms: [group] }, scene,
+    { diameterMm: 16, spacingMm: 100, design: { maxCircuitLengthM: 120 } }, 100, source,
+    { nativeGrid: native, targets: new Map([[`region-${group.id}`, 3]]), capacity: 3,
+      fixedCounts: true, allowPatchJoining: true, checkpoint() {} })
+  assert.equal(result.failedRoom, undefined, result.failureDetail)
+  assert.equal(result.jobs.length, 3)
+  assert.ok(result.jobs.every((job) => job.roomMembers?.length === 1), 'each room has its own continuous loop')
+  assert.equal(new Set(result.jobs.map((job) => job.roomMembers![0].key)).size, 3)
 })
 
 test('fragments of one room keep space for all eight feed tubes instead of just their local coils', () => {

@@ -266,9 +266,11 @@ export const heatingLayout = (shape: RectShape, obstacles: HeatingObstacle[] = [
 
 export const heatingSchedule = (shapes: readonly RectShape[]): HeatingScheduleRow[] => {
   const rows = new Map<string, HeatingScheduleRow>()
+  const circuitDesigns = new Map<string, HeatingDesignInputs>()
   for (const shape of shapes) {
     const data = shape.heating
     if (!data?.circuitId || data.kind !== 'pipe') continue
+    if (data.design && !circuitDesigns.has(data.circuitId)) circuitDesigns.set(data.circuitId, data.design)
     let row = rows.get(data.circuitId)
     if (!row) {
       row = { ...(data.roomKey ? { roomKey: data.roomKey } : {}), ...(data.roomMembers ? { roomMembers: data.roomMembers } : {}), ...(data.spacingMinMm ? { spacingMinMm: data.spacingMinMm, spacingMaxMm: data.spacingMaxMm } : {}), id: data.circuitId, room: data.roomName ?? data.name, diameterMm: data.diameterMm, spacingMm: data.spacingMm,
@@ -282,19 +284,21 @@ export const heatingSchedule = (shapes: readonly RectShape[]): HeatingScheduleRo
     row.totalM += length
     if (data.circuitLocked) row.locked = true
   }
-  const design = shapes.find((s) => s.heating?.kind === 'manifold')?.heating?.design ?? shapes.find((s) => s.heating?.design)?.heating?.design
+  const manifoldDesign = shapes.find((s) => s.heating?.kind === 'manifold')?.heating?.design
+  const design = manifoldDesign ?? shapes.find((s) => s.heating?.design)?.heating?.design
   const areaByRoom = new Map<string, number>()
   for (const row of rows.values()) for (const member of row.roomMembers?.length ? row.roomMembers : [{ name: row.room, areaM2: row.areaM2 }]) areaByRoom.set(member.name, (areaByRoom.get(member.name) ?? 0) + (member.areaM2 ?? 0))
   const calculated = [...rows.values()].map((row) => {
-    const limits = heatingDesignLimits(row.diameterMm, design), loads = design?.roomHeatLoadsW
+    const rowDesign = manifoldDesign ?? circuitDesigns.get(row.id)
+    const limits = heatingDesignLimits(row.diameterMm, rowDesign), loads = rowDesign?.roomHeatLoadsW
     const members = row.roomMembers?.length ? row.roomMembers : [{ name: row.room, areaM2: row.areaM2 }]
     const completeLoads = members.every((m) => loads && Object.hasOwn(loads, m.name) && m.areaM2 !== undefined)
     const power = members.reduce((sum, m) => sum + (loads && Object.hasOwn(loads, m.name) ? loads[m.name] * (m.areaM2 ?? 0) / Math.max(1e-9, areaByRoom.get(m.name) ?? 0) : (m.areaM2 ?? 0) * HEATING_FLOW_BASIS.heatWm2), 0)
-    const cutM = row.totalM + limits.allowanceM, flowLmin = (power + (design?.downwardDesignWm2 ?? 0) * row.areaM2) * 60 / (limits.deltaTK * HEATING_FLOW_BASIS.specificHeat * HEATING_FLOW_BASIS.densityKgL)
+    const cutM = row.totalM + limits.allowanceM, flowLmin = (power + (rowDesign?.downwardDesignWm2 ?? 0) * row.areaM2) * 60 / (limits.deltaTK * HEATING_FLOW_BASIS.specificHeat * HEATING_FLOW_BASIS.densityKgL)
     return { ...row, allowanceM: limits.allowanceM, cutM, flowLmin,
-      hydraulics: heatingHydraulics(row.diameterMm, cutM, flowLmin, design),
-      floor: heatingFloor(row.areaM2, completeLoads ? power : undefined, row.diameterMm, row.spacingMm, design),
-      flowEstimated: !completeLoads || design?.deltaTK === undefined }
+      hydraulics: heatingHydraulics(row.diameterMm, cutM, flowLmin, rowDesign),
+      floor: heatingFloor(row.areaM2, completeLoads ? power : undefined, row.diameterMm, row.spacingMm, rowDesign),
+      flowEstimated: !completeLoads || rowDesign?.deltaTK === undefined }
   }).sort((a, b) => a.id.localeCompare(b.id))
   const criticalKpa = Math.max(0, ...calculated.map((r) => r.hydraulics?.totalKpa ?? 0))
   const water = heatingWater(design?.fluidTemperatureC ?? ((design?.supplyTemperatureC ?? 35) - (design?.deltaTK ?? 5) / 2))
@@ -360,13 +364,11 @@ export const presentHeatingTables = (shapes: Shape[], sourceFor?: (key: string) 
     const data = shape.heating, result = calculate(data.kind === 'table' ? data.sourcePageKey ?? '' : '')
     if (!result) return shape
     if (data.kind === 'table') {
-      const sourceRows = result.rows.length ? result.rows : data.rows ?? []
-      const rows = sourceRows.slice(data.rowOffset ?? 0, data.rowLimit ? (data.rowOffset ?? 0) + data.rowLimit : undefined)
+      const rows = result.rows.slice(data.rowOffset ?? 0, data.rowLimit ? (data.rowOffset ?? 0) + data.rowLimit : undefined)
       const height = heatingTableSize(rows.length).height * (Math.abs(shape.end.x - shape.start.x) / 1320)
       return { ...shape, end: { ...shape.end, y: shape.start.y + height }, heating: { ...data, rows, audit: result.audit, design: (data.sourcePageKey ? sourceFor?.(data.sourcePageKey) : shapes)?.find((s) => s.heating?.kind === 'manifold')?.heating?.design ?? data.design } }
     }
-    const preservedRows = result.rows.length ? result.rows : data.rows ?? []
-    return { ...shape, heating: { ...data, ...(data.kind === 'manifold' ? { audit: result.audit, rows: preservedRows,
+    return { ...shape, heating: { ...data, ...(data.kind === 'manifold' ? { audit: result.audit, rows: result.rows,
       coverage: data.coverage ? { ...data.coverage, stale: data.coverage.signature !== heatingCoverageSignature(shapes) } : undefined }
       : data.kind === 'pipe' ? { checks: result.audit.issues.filter((issue) => issue.circuits.includes(data.circuitId ?? '')) } : {}) } }
   })

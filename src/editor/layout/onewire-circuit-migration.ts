@@ -117,6 +117,7 @@ export const migrateOneWireCircuitGeometry = (shapes: readonly Shape[], deps: Mi
         cableType: metadata?.cableType ?? cable?.cableType,
         hasProtectiveConductor: metadata?.hasProtectiveConductor ?? cable?.hasProtectiveConductor,
         amps: metadata?.breakerCurrentA ?? 20,
+        breakingCapacityA: metadata?.breakingCapacityA,
         family,
         autoIncludeFamily: true,
         hideFamilyLabel: !previous.some((shape) => shape.sourceLink?.role === 'label')

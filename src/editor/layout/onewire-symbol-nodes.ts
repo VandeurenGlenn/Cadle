@@ -524,6 +524,10 @@ type TerminalSpec = {
 
 const TERMINAL_SPECS: Array<{ match: RegExp; spec: TerminalSpec }> = [
   {
+    match: /photovoltaic devices .*\/dc disconnect\.svg$/i,
+    spec: { viewBox: { width: 120, height: 70 }, left: { x: 8, y: 35 }, right: { x: 112, y: 35 } }
+  },
+  {
     match: /photovoltaic devices \(≠arei\)\/battery bank\.svg$/i,
     spec: {
       viewBox: { width: 120, height: 70 }, oneWireScale: 2, onlyWithBattery: true,
@@ -556,7 +560,7 @@ const TERMINAL_SPECS: Array<{ match: RegExp; spec: TerminalSpec }> = [
     }
   },
   {
-    match: /photovoltaic devices \(≠arei\)\/inverter\.svg$/i,
+    match: /photovoltaic devices \(≠arei\)\/(?:(?:bidirectional )?inverter|dc converter)\.svg$/i,
     spec: {
       viewBox: { width: 17.7579, height: 17.2579 },
       top: { x: 8.87895, y: 0.125 },
@@ -595,7 +599,7 @@ const TERMINAL_SPECS: Array<{ match: RegExp; spec: TerminalSpec }> = [
     }
   },
   {
-    match: /electrical devices\/laadpaal ev\.svg$/i,
+    match: /electrical devices\/(?:laadpaal|wallbox|snellader) ev\.svg$/i,
     spec: {
       viewBox: { width: 40, height: 40 },
       bottom: { x: 20, y: 35 }
@@ -691,6 +695,7 @@ export const oneWireSymbolUsesExplicitPorts = (path: string): boolean =>
 export const oneWireSymbolTerminalInfo = (path: string, scale: number, includeSidePorts = false): OneWireTerminalInfo | null => {
   const spec = TERMINAL_SPECS.find(({ match }) => match.test(path))?.spec
   if (!spec || (spec.onlyWithBattery && !includeSidePorts)) return null
+  if (!spec.top && !spec.bottom) includeSidePorts = true
   return {
     ...(spec.top ? { top: pointOffset(spec.viewBox, spec.top, renderedSymbolScale(path, scale)) } : {}),
     ...(spec.bottom ? { bottom: pointOffset(spec.viewBox, spec.bottom, renderedSymbolScale(path, scale)) } : {}),

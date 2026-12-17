@@ -55,6 +55,7 @@ export type OneWireCableInstallation =
   | 'underground'
 
 type OneWireBundleOptions = {
+  breakingCapacityA?: number
   amps: number
   cableSectionMm2?: number
   cableConductors?: number
@@ -227,6 +228,7 @@ export const buildOneWireBreakerSection = (
     | 'cableInstallation'
     | 'showCableInstallation'
     | 'breakerCurve'
+    | 'breakingCapacityA'
   >
 ): { shapes: Shape[]; ids: string[]; breakerContentTopY: number } => {
   const x = snapToGrid(startX)
@@ -259,6 +261,7 @@ export const buildOneWireBreakerSection = (
       role: 'protection',
       oneWireEligible: true,
       breakerCurrentA: specification?.amps ?? 20,
+      breakingCapacityA: specification?.breakingCapacityA,
       poles: specification?.poles ?? 2,
       phaseConfiguration: specification?.phaseConfiguration ?? 'single-phase',
       manufacturer: specification?.manufacturer ?? 'Schneider Electric',

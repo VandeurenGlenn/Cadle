@@ -117,9 +117,10 @@ const segmentDistance = (p: Point, a: Point, b: Point) => {
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
 }
 const segmentIndex = (segments: readonly { a: Point; b: Point }[], reach: number, bucket: number) => {
-  const cells = new Map<string, { a: Point; b: Point }[]>()
-  for (const segment of segments) {
-    const { a, b } = segment
+  const cells = new Map<string, { a: Point; dx: number; dy: number; length2: number }[]>()
+  for (const { a, b } of segments) {
+    const dx = b.x - a.x, dy = b.y - a.y
+    const segment = { a, dx, dy, length2: dx * dx + dy * dy }
     for (let y = Math.floor((Math.min(a.y, b.y) - reach) / bucket); y <= Math.floor((Math.max(a.y, b.y) + reach) / bucket); y++) {
       for (let x = Math.floor((Math.min(a.x, b.x) - reach) / bucket); x <= Math.floor((Math.max(a.x, b.x) + reach) / bucket); x++) {
         const key = `${x}:${y}`, list = cells.get(key) ?? []
@@ -127,12 +128,17 @@ const segmentIndex = (segments: readonly { a: Point; b: Point }[], reach: number
       }
     }
   }
-  return (p: Point, distance: number, inclusive = false) => (cells.get(`${Math.floor(p.x / bucket)}:${Math.floor(p.y / bucket)}`) ?? []).some(({ a, b }) => {
-    const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy
-    const t = length2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2)) : 0
-    const x = p.x - a.x - t * dx, y = p.y - a.y - t * dy, squared = x * x + y * y
-    return inclusive ? squared <= distance * distance : squared < distance * distance
-  })
+  return (p: Point, distance: number, inclusive = false) => {
+    const segments = cells.get(`${Math.floor(p.x / bucket)}:${Math.floor(p.y / bucket)}`)
+    if (!segments) return false
+    const limit = distance * distance
+    for (const { a, dx, dy, length2 } of segments) {
+      const t = length2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2)) : 0
+      const x = p.x - a.x - t * dx, y = p.y - a.y - t * dy, squared = x * x + y * y
+      if (inclusive ? squared <= limit : squared < limit) return true
+    }
+    return false
+  }
 }
 
 /** Both callers get the same rounded geometry and the same rejection rules.

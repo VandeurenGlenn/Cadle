@@ -4,6 +4,8 @@ import styles from './solar-installation-dialog.css' with { type: 'css' }
 import { distributeSolarPanels, parseInverterDatasheet, parseSolarDatasheet, solarStringPanelCounts, solarPanelFields, validateSolarInstallation,
   type SolarInstallation, type SolarInverter, type SolarPanel, type SolarPanelArray } from '../../editor/solar-installation.js'
 import { readSolarDatasheet } from '../../editor/solar-datasheet-import.js'
+import { parseBatteryDatasheet } from '../../editor/battery-datasheet.js'
+import type { SolarBattery } from '../../editor/solar-installation.js'
 
 export type SolarInstallationRequest = {
   rails: { id: string; label: string }[]
@@ -11,7 +13,7 @@ export type SolarInstallationRequest = {
   installation?: SolarInstallation
 }
 export type SolarInstallationResult = { railId: string; installation: SolarInstallation; newEquipment: boolean }
-type DatasheetKind = 'panels' | 'inverter'
+type DatasheetKind = 'panels' | 'inverter' | 'battery'
 
 @customElement('solar-installation-dialog')
 export class SolarInstallationDialog extends LiteElement {
@@ -20,8 +22,9 @@ export class SolarInstallationDialog extends LiteElement {
   @property({ attribute: false }) accessor stringPanels: string[] = ['1']
   @property({ attribute: false }) accessor panels: Partial<SolarPanel>[] = []
   @property({ attribute: false }) accessor inverters: Partial<SolarInverter>[] = []
-  @property({ attribute: false }) accessor warnings: Record<DatasheetKind, string[]> = { panels: [], inverter: [] }
-  @property({ attribute: false }) accessor datasheetTexts: Record<DatasheetKind, string> = { panels: '', inverter: '' }
+  @property({ attribute: false }) accessor batteries: SolarBattery[] = []
+  @property({ attribute: false }) accessor warnings: Record<DatasheetKind, string[]> = { panels: [], inverter: [], battery: [] }
+  @property({ attribute: false }) accessor datasheetTexts: Record<DatasheetKind, string> = { panels: '', inverter: '', battery: '' }
   @property({ type: String }) accessor error = ''
   @property({ type: String }) accessor status = ''
   @property({ type: Boolean }) accessor busy = false
@@ -41,14 +44,18 @@ export class SolarInstallationDialog extends LiteElement {
       ...(previous && previous.kind !== 'panels' && previous.battery ? {
         batteryEnabled: 'true', batteryManufacturer: previous.battery.manufacturer ?? '',
         batteryModel: previous.battery.model ?? '',
+        batteryCable: previous.battery.dcCable ?? '', batteryDisconnect: previous.battery.disconnect ?? '',
+        chargeKW: String(previous.battery.chargeKW ?? ''), dischargeKW: String(previous.battery.dischargeKW ?? ''),
+        nominalVoltageV: String(previous.battery.nominalVoltageV ?? ''),
         batteryCapacityKWh: previous.battery.capacityKWh === undefined ? '' : String(previous.battery.capacityKWh)
       } : {}),
       ...(previous && previous.kind !== 'inverter' ? Object.fromEntries(Object.entries(previous.panel).map(([key, value]) => [key, String(value)])) : {}) }
     this.stringPanels = previous && previous.kind !== 'inverter' ? solarStringPanelCounts(previous).map(String) : ['1']
     this.panels = []
     this.inverters = []
-    this.warnings = { panels: [], inverter: [] }
-    this.datasheetTexts = { panels: '', inverter: '' }
+    this.batteries = []
+    this.warnings = { panels: [], inverter: [], battery: [] }
+    this.datasheetTexts = { panels: '', inverter: '', battery: '' }
     this.error = ''
     this.status = ''
     this.busy = false
@@ -76,15 +83,22 @@ export class SolarInstallationDialog extends LiteElement {
     this.stringPanels = ['1']
     this.panels = []
     this.inverters = []
-    this.warnings = { panels: [], inverter: [] }
-    this.datasheetTexts = { panels: '', inverter: '' }
+    this.batteries = []
+    this.warnings = { panels: [], inverter: [], battery: [] }
+    this.datasheetTexts = { panels: '', inverter: '', battery: '' }
     this.error = ''
     this.status = ''
   }
 
   #parse(text: string, kind: DatasheetKind) {
     this.datasheetTexts = { ...this.datasheetTexts, [kind]: text }
-    if (kind === 'panels') {
+    if (kind === 'battery') {
+      const parsed = parseBatteryDatasheet(text)
+      this.batteries = parsed.batteries
+      this.warnings = { ...this.warnings, battery: parsed.warnings }
+      this.values = { ...this.values, batteryVariant: '' }
+      if (this.batteries.length === 1) this.#chooseBattery(this.batteries[0])
+    } else if (kind === 'panels') {
       const parsed = parseSolarDatasheet(text)
       this.panels = parsed.panels
       this.warnings = { ...this.warnings, panels: parsed.warnings }
@@ -98,6 +112,17 @@ export class SolarInstallationDialog extends LiteElement {
       if (parsed.inverters.length === 1) this.#chooseInverter(parsed.inverters[0])
     }
     this.error = ''
+  }
+
+  #chooseBattery(battery: SolarBattery) {
+    const current = this.values
+    const sameModel = !battery.model || current.batteryModel === battery.model
+    const field = (key: string, value?: number) => value === undefined
+      ? sameModel ? current[key] ?? '' : '' : String(value)
+    this.values = { ...current, batteryManufacturer: battery.manufacturer ?? (sameModel ? current.batteryManufacturer : '') ?? '',
+      batteryModel: battery.model ?? current.batteryModel ?? '', batteryCapacityKWh: field('batteryCapacityKWh', battery.capacityKWh),
+      chargeKW: field('chargeKW', battery.chargeKW), dischargeKW: field('dischargeKW', battery.dischargeKW),
+      nominalVoltageV: field('nominalVoltageV', battery.nominalVoltageV) }
   }
 
   #choosePanel(panel: Partial<SolarPanel>) {
@@ -130,7 +155,7 @@ export class SolarInstallationDialog extends LiteElement {
     try {
       const text = await readSolarDatasheet(file, (status) => {
         if (sequence === this.#sequence) this.status = status
-      }, () => sequence === this.#sequence)
+      }, () => sequence === this.#sequence, kind)
       if (sequence !== this.#sequence) return
       this.#parse(text, kind)
       this.status = 'Herkenning klaar. Controleer de variant en alle waarden.'
@@ -151,7 +176,10 @@ export class SolarInstallationDialog extends LiteElement {
       this.error = 'Kies welk onderdeel je wilt toevoegen.'
       return
     }
+    const disconnect = (value: string) => value === 'integrated' || value === 'external' ? value : undefined
     const panels: SolarPanelArray = {
+      ...(values.pvCable?.trim() ? { pvCable: values.pvCable.trim() } : {}),
+      ...(kind === 'installation' && values.pvDisconnect ? { pvDisconnect: disconnect(values.pvDisconnect) } : {}),
       panel: { manufacturer: values.manufacturer?.trim() ?? '', model: values.model?.trim() ?? '', powerWp: Number(values.powerWp),
         ...Object.fromEntries(solarPanelFields.slice(1).filter(({ key }) => values[key]?.trim())
           .map(({ key }) => [key, Number(values[key].replace(',', '.'))])) },
@@ -159,12 +187,20 @@ export class SolarInstallationDialog extends LiteElement {
       panelsPerString: this.stringPanels.map(Number)
     }
     const inverter: SolarInverter = {
+      ...(values.inverterSerial?.trim() ? { inverterSerial: values.inverterSerial.trim() } : {}),
+      ...(values.maxAcKva ? { maxAcKva: Number(values.maxAcKva) } : {}),
+      ...(values.acVoltageV ? { acVoltageV: Number(values.acVoltageV) } : {}),
       inverterManufacturer: values.inverterManufacturer?.trim() ?? '', inverterModel: values.inverterModel?.trim() ?? '',
       inverterPowerW: Number(values.inverterPowerW), phases: values.phases === '3' ? 3 : 1,
       breakerCurrentA: Number(values.breakerCurrentA),
       ...(values.maxDcVoltageV?.trim() ? { maxDcVoltageV: Number(values.maxDcVoltageV) } : {}),
       ...(values.mpptCount?.trim() ? { mpptCount: Number(values.mpptCount) } : {}),
       ...(values.batteryEnabled === 'true' ? { battery: {
+        ...(values.batteryCable?.trim() ? { dcCable: values.batteryCable.trim() } : {}),
+        ...(values.batteryDisconnect ? { disconnect: disconnect(values.batteryDisconnect) } : {}),
+        ...(values.chargeKW ? { chargeKW: Number(values.chargeKW) } : {}),
+        ...(values.dischargeKW ? { dischargeKW: Number(values.dischargeKW) } : {}),
+        ...(values.nominalVoltageV ? { nominalVoltageV: Number(values.nominalVoltageV) } : {}),
         ...(values.batteryManufacturer?.trim() ? { manufacturer: values.batteryManufacturer.trim() } : {}),
         ...(values.batteryModel?.trim() ? { model: values.batteryModel.trim() } : {}),
         ...(values.batteryCapacityKWh?.trim() ? { capacityKWh: Number(values.batteryCapacityKWh.replace(',', '.')) } : {})
@@ -189,22 +225,33 @@ export class SolarInstallationDialog extends LiteElement {
       }} /></label>`
   }
 
+  #disconnect(key: string, label: string) {
+    return html`<label><span>${label}</span><select aria-label=${label}
+      @change=${(event: Event) => { this.values = { ...this.values, [key]: (event.target as HTMLSelectElement).value } }}>
+      <option value="" .selected=${!this.values[key]}>Niet opgegeven</option>
+      <option value="integrated" .selected=${this.values[key] === 'integrated'}>Geïntegreerd</option>
+      <option value="external" .selected=${this.values[key] === 'external'}>Extern</option>
+    </select></label>`
+  }
+
   #datasheet(kind: DatasheetKind) {
     const panel = kind === 'panels'
-    const label = panel ? 'paneelfiche' : 'omvormerfiche'
+    const label = panel ? 'paneelfiche' : kind === 'battery' ? 'batterijfiche' : 'omvormerfiche'
     return html`
       <label><span>PDF of afbeelding van ${label}</span>
         <input aria-label=${`PDF of afbeelding van ${label}`} type="file" accept="application/pdf,.pdf,image/*"
           @change=${(event: Event) => this.#readFile(event, kind)} /></label>
       <small>Herkenning gebeurt lokaal, zonder upload. ${panel
-        ? 'Alleen STC-waarden worden overgenomen.' : 'Nominaal AC-uitgangsvermogen is niet hetzelfde als aanbevolen DC-paneelvermogen.'}
+        ? 'Alleen STC-waarden worden overgenomen.' : kind === 'battery'
+          ? 'Controleer capaciteit, vermogens en spanning. Kabel en scheider blijven handmatig ingesteld.'
+          : 'Nominaal AC-uitgangsvermogen is niet hetzelfde als aanbevolen DC-paneelvermogen.'}
         PDF-tekst wordt rechtstreeks gelezen; scans via tekstherkenning. Kies bij meerdere kolommen altijd je eigen variant.</small>
       <details><summary>Herkende tekst controleren of tekst plakken</summary>
         <textarea data-datasheet=${kind} aria-label=${`Tekst van ${label}`} rows="5" .value=${this.datasheetTexts[kind]}
           @input=${(event: Event) => { this.datasheetTexts = { ...this.datasheetTexts, [kind]: (event.target as HTMLTextAreaElement).value } }}></textarea>
         <button type="button" @click=${() => this.#parse(
           this.shadowRoot!.querySelector<HTMLTextAreaElement>(`textarea[data-datasheet="${kind}"]`)!.value, kind)}>
-          ${panel ? 'Paneeltekst verwerken' : 'Omvormertekst verwerken'}</button>
+          ${panel ? 'Paneeltekst verwerken' : kind === 'battery' ? 'Batterijtekst verwerken' : 'Omvormertekst verwerken'}</button>
       </details>
       ${this.warnings[kind].length ? html`<ul class="warnings">${this.warnings[kind].map((warning) => html`<li>${warning}</li>`)}</ul>` : ''}`
   }
@@ -218,7 +265,7 @@ export class SolarInstallationDialog extends LiteElement {
         const file = [...(event.clipboardData?.files ?? [])].find((file) => file.type.startsWith('image/') || file.type === 'application/pdf')
         const target = event.target instanceof Element ? event.target.closest('[data-equipment]')?.getAttribute('data-equipment') : undefined
         if (file) { event.preventDefault(); void this.#recognizeDatasheet(file,
-          target === 'inverter' || (!target && this.values.kind === 'inverter') ? 'inverter' : 'panels') }
+          target === 'battery' ? 'battery' : target === 'inverter' || (!target && this.values.kind === 'inverter') ? 'inverter' : 'panels') }
       }}
       @keydown=${(event: KeyboardEvent) => {
         event.stopPropagation()
@@ -247,6 +294,8 @@ export class SolarInstallationDialog extends LiteElement {
         ${solarPanelFields.map(({ key, label }) => this.#field(key, label, true, key === 'powerWp'))}
         ${this.#field('panelCount', 'Aantal panelen', true, true, true)}
         ${this.#field('stringCount', 'Aantal strings', true, true, true)}
+        ${this.#field('pvCable', 'DC-kabel per string (type en sectie in mm²)')}
+        ${this.values.kind === 'installation' ? this.#disconnect('pvDisconnect', 'DC-scheider per string') : ''}
       </div>
       <div class="fields">${this.stringPanels.map((count, index) => html`
         <label><span>String ${index + 1} – aantal panelen</span>
@@ -275,6 +324,9 @@ export class SolarInstallationDialog extends LiteElement {
         <div class="fields">
         ${this.#field('inverterManufacturer', 'Merk omvormer')}
         ${this.#field('inverterModel', 'Omvormermodel', false, true)}
+        ${this.#field('inverterSerial', 'Serienummer omvormer')}
+        ${this.#field('maxAcKva', 'Maximaal AC-vermogen (kVA)', true)}
+        ${this.#field('acVoltageV', 'AC-spanning (V)', true)}
         ${this.#field('inverterPowerW', 'Nominaal AC-vermogen omvormer (W)', true, true)}
         ${this.#field('maxDcVoltageV', 'Maximale DC-spanning (V)', true)}
         ${this.#field('mpptCount', 'Aantal MPPT-trackers', true, false, true)}
@@ -290,10 +342,27 @@ export class SolarInstallationDialog extends LiteElement {
       </div>
       <label class="battery-option"><input type="checkbox" aria-label="Batterij toevoegen" .checked=${this.values.batteryEnabled === 'true'}
         @change=${(event: Event) => { this.values = { ...this.values, batteryEnabled: (event.target as HTMLInputElement).checked ? 'true' : 'false' } }}> Batterij toevoegen</label>
-      ${this.values.batteryEnabled === 'true' ? html`<div class="fields">
+      ${this.values.batteryEnabled === 'true' ? html`<div data-equipment="battery">
+        ${this.#datasheet('battery')}
+        ${this.batteries.length > 1 ? html`<label><span>Batterijvariant</span>
+          <select aria-label="Batterijvariant" required @change=${(event: Event) => {
+            const index = (event.target as HTMLSelectElement).value
+            this.values = { ...this.values, batteryVariant: index }
+            if (index !== '') this.#chooseBattery(this.batteries[Number(index)])
+          }}><option value="" .selected=${!this.values.batteryVariant}>Kies de juiste kolom</option>
+          ${this.batteries.map((battery, i) => html`<option value=${String(i)}
+            .selected=${this.values.batteryVariant === String(i)}>${battery.model || `Variant ${i+1}`} · ${battery.capacityKWh ?? '?'} kWh</option>`)}
+          </select></label>` : ''}
+        <div class="fields">
         ${this.#field('batteryManufacturer', 'Merk batterij')}
         ${this.#field('batteryModel', 'Batterijmodel')}
         ${this.#field('batteryCapacityKWh', 'Batterijcapaciteit (kWh)', true)}
+        ${this.#field('chargeKW', 'Maximaal laadvermogen (kW)', true)}
+        ${this.#field('dischargeKW', 'Maximaal ontlaadvermogen (kW)', true)}
+        ${this.#field('nominalVoltageV', 'Nominale batterijspanning (V DC)', true)}
+        ${this.#field('batteryCable', 'DC-kabel batterij (type en sectie in mm²)')}
+        ${this.#disconnect('batteryDisconnect', 'DC-scheider batterij')}
+        </div>
       </div><small>De batterij wordt schematisch op een afzonderlijke DC-batterijaansluiting van de omvormer getekend, niet in serie met de panelen. Controleer of de omvormer en batterij compatibel zijn en welke beveiliging en bedrading nodig zijn.</small>` : ''}
       <small>Controleer de beveiliging, kabels, DC-schakeling en omvormercompatibiliteit zelf; dit is geen dimensioneringscontrole.</small></fieldset>` : ''}
       ${this.status ? html`<p role="status">${this.status}</p>` : ''}

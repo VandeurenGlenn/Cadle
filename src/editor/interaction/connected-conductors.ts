@@ -1,7 +1,7 @@
 import type { LineShape, Point, Shape } from '../model/types.js'
 import { connectionSegments } from '../model/electrical-connection.js'
 import { oneWireSymbolConnectionAnchors } from '../layout/onewire-connections.js'
-import { oneWireSymbolNodeInfo, oneWireSymbolTerminalInfo } from '../layout/onewire-symbol-nodes.js'
+import { ONE_WIRE_PROTECTION_RAIL_GAP, oneWireSymbolNodeInfo, oneWireSymbolTerminalInfo } from '../layout/onewire-symbol-nodes.js'
 import { isOneWireRailShape } from '../layout/onewire-regeneration.js'
 import { defaultRcdTypeForDevice } from '../model/electrical.js'
 
@@ -10,6 +10,34 @@ export const isOneWireDistributionProtection = (shape: Shape): boolean =>
   Boolean(defaultRcdTypeForDevice(shape.name, shape.path))
 
 const same = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.01
+
+/** Recognize only the old straight, 20-unit rail taps. Keep custom placements intact. */
+export const alignLegacyRailProtections = (shapes: Shape[]): Shape[] => {
+  const rails = new Map(shapes.flatMap(s => s.kind === 'line' && isOneWireRailShape(s) && !s.hidden
+    ? [[s.id, s] as const] : []))
+  const moved = new Set<string>()
+  const aligned = shapes.map(shape => {
+    if (shape.kind !== 'symbol' || !shape.oneWireRailId || shape.generationKey || shape.hidden ||
+      shape.locked || shape.rotation || shape.flipY || !/\/(?:automaat|residual-current circuit breaker)\.svg$/i.test(shape.path)) return shape
+    const rail = rails.get(shape.oneWireRailId)
+    if (!rail || Math.abs(rail.start.y - rail.end.y) > 0.01) return shape
+    const ports = oneWireSymbolConnectionAnchors(shape)
+    const direction = shape.position.y < rail.start.y ? -1 : 1
+    const contact = ports.find(p => p.side === (direction < 0 ? 'bottom' : 'top'))?.point
+    if (!contact || Math.abs(contact.y - rail.start.y - direction * 20) > 0.01) return shape
+    const wires = shapes.filter((s): s is LineShape => s.kind === 'line' &&
+      ports.some(p => same(s.start, p.point) || same(s.end, p.point)))
+    if (wires.some(s => s.locked || s.hidden)) return shape
+    const feeder = wires.find(s => s.oneWireRailId === rail.id && same(s.end, contact) &&
+      !s.connection?.via?.length && Math.abs(s.start.x - contact.x) < 0.01 &&
+      Math.abs(s.start.y - rail.start.y) <= (rail.strokeWidth ?? 4) / 2 + 0.01 &&
+      (s.sourceLink?.role === 'connector' || (shape.groupId && shape.groupId === s.groupId)))
+    if (!feeder) return shape
+    moved.add(shape.id)
+    return { ...shape, position: { ...shape.position, y: shape.position.y + direction * (ONE_WIRE_PROTECTION_RAIL_GAP - 20) } }
+  })
+  return moved.size ? followConnectedConductors(shapes, aligned, moved) : shapes
+}
 const key = (point: Point) => `${Math.round(point.x * 1000)},${Math.round(point.y * 1000)}`
 const fraction = (point: Point, start: Point, end: Point): number | null => {
   const dx = end.x - start.x, dy = end.y - start.y, squared = dx * dx + dy * dy

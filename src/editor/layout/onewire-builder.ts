@@ -1,6 +1,6 @@
 import { ONE_WIRE_SOCKET_SYMBOL_PATH, type OneWirePresetConfig } from '../constants.js'
 import type { LineShape, Point, Shape, TextShape, SymbolShape } from '../model/types.js'
-import { oneWireSymbolBounds, oneWireSymbolScaleFor, oneWireSymbolStrokeWidthFor } from './onewire-symbol-nodes.js'
+import { ONE_WIRE_PROTECTION_RAIL_GAP, oneWireSymbolBounds, oneWireSymbolScaleFor, oneWireSymbolStrokeWidthFor } from './onewire-symbol-nodes.js'
 import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors, positionOneWireSymbolForConnection } from './onewire-connections.js'
 import { circuitDefaults } from '../circuit-defaults.js'
 import { electricalMetadataFromCatalog, phaseConfigurationLabel } from '../model/electrical.js'
@@ -58,7 +58,7 @@ export const buildOneWireCircuit = (
         phase: phaseConfigurationLabel(defaults.phaseConfiguration, electrical.neutralPosition),
         'rated-current': `${defaults.breakerCurve}${amps}A`
       } } : {})
-    }, from, 'top', host, index === 1 ? cableSpan + 48 : 24)
+    }, from, 'top', host, index === 0 ? ONE_WIRE_PROTECTION_RAIL_GAP : index === 1 ? cableSpan + 48 : 24)
     const wire: LineShape = {
       id: nextId(), kind: 'line', start: { ...from }, end: placed.connection,
       stroke: '#000000', strokeWidth: 2, bindingId, groupId,

@@ -1,6 +1,27 @@
 import type { ElectricalConnection } from '../model/electrical-connection.js'
 import { cableLabelText, withCableFireClass } from '../model/cable-designation.js'
-import type { Shape } from '../model/types.js'
+import type { Shape, TextShape } from '../model/types.js'
+import { PAPER_WORLD_UNITS_PER_MM } from '../constants.js'
+
+/** Match upward RCD feeds to the nearest circuit caption on their own rail. */
+export const alignDifferentialCableLabels = (shapes: readonly Shape[]): Shape[] => {
+  const captions = shapes.filter((s): s is TextShape => s.kind === 'text' && !s.hidden &&
+    s.sourceLink?.role === 'cable-section' && s.rotation === -90 && s.textAnchor !== 'middle')
+  return shapes.map(shape => {
+    if (shape.kind !== 'line' || !shape.connection || shape.connection.labelOwner) return shape
+    const role = shape.sourceLink?.role ?? ''
+    if (role !== 'differential-wire' && !/^additional-differential-.*-outgoing$/.test(role)) return shape
+    const next = shape.connection.via?.[0] ?? shape.end
+    if (next.y >= shape.start.y || Math.abs(next.x - shape.start.x) > Math.abs(next.y - shape.start.y)) return shape
+    const x = shape.start.x + 36
+    const nearest = captions.reduce<TextShape | undefined>((best, caption) => {
+      if (!shape.oneWireRailId || caption.oneWireRailId !== shape.oneWireRailId ||
+        Math.abs(caption.position.y - shape.start.y) > 3 * PAPER_WORLD_UNITS_PER_MM) return best
+      return !best || Math.abs(caption.position.x - x) < Math.abs(best.position.x - x) ? caption : best
+    }, undefined)
+    return { ...shape, cableLabelPosition: { x, y: nearest?.position.y ?? shape.start.y } }
+  })
+}
 
 export const meterCableLabel = (
   cable?: Pick<ElectricalConnection, 'conductors' | 'sectionMm2' | 'cableType' | 'fireClass'>

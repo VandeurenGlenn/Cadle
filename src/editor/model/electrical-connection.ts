@@ -119,7 +119,7 @@ export const connectionSegments = (shape: Pick<LineShape, 'start' | 'end' | 'con
   return points.slice(1).map((end, index) => ({ start: points[index], end }))
 }
 
-export const connectionTextLayout = (shape: LineShape) => {
+export const connectionMarkerLayout = (shape: LineShape) => {
   const points = connectionPoints(shape)
   const segments = points.slice(1).map((end, index) => ({ start: points[index], end }))
   const { start, end } = segments.reduce((longest, segment) =>
@@ -134,6 +134,9 @@ export const connectionTextLayout = (shape: LineShape) => {
     y: (start.y + end.y) / 2 - (vertical ? 0 : 16), angle }
 }
 
+export const connectionTextLayout = (shape: LineShape, marker = connectionMarkerLayout(shape)) =>
+  shape.cableLabelPosition ? { ...shape.cableLabelPosition, angle: -90 } : marker
+
 export const connectionBounds = (shape: LineShape) => {
   const points = connectionPoints(shape).map((point) => ({ ...point }))
   const label = shape.connection && !shape.connection.labelOwner && connectionLabel(shape.connection)
@@ -141,7 +144,8 @@ export const connectionBounds = (shape: LineShape) => {
     const text = connectionTextLayout(shape), radians = text.angle * Math.PI / 180
     const lines = wrapPaperText(label, 20)
     const halfWidth = Math.max(...lines.map((line) => paperTextWidth(line, 20))) / 2
-    for (const x of [-halfWidth, halfWidth]) for (const y of [-20, (lines.length - 1) * paperTextLineHeight(20) + 4]) points.push({
+    const left = shape.cableLabelPosition ? 0 : -halfWidth
+    for (const x of [left, left + 2 * halfWidth]) for (const y of [-20, (lines.length - 1) * paperTextLineHeight(20) + 4]) points.push({
       x: text.x + x * Math.cos(radians) - y * Math.sin(radians),
       y: text.y + x * Math.sin(radians) + y * Math.cos(radians)
     })

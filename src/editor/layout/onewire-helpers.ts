@@ -15,6 +15,7 @@ import {
 import { translateShape } from '../interaction/shape-transforms.js'
 import { phaseConfigurationLabel, phaseConfigurationLabelForPoles, neutralPositionForManufacturer, shouldShowPhaseLabel } from '../model/electrical.js'
 import {
+  ONE_WIRE_PROTECTION_RAIL_GAP,
   oneWireSymbolBounds,
   oneWireSymbolNodeInfo,
   oneWireSymbolRotationFor,
@@ -130,7 +131,6 @@ const ONE_WIRE_LABEL_SCALE = paperTextScale(2.75)
 const ONE_WIRE_TECHNICAL_LABEL_SCALE = PROTECTION_TEXT_SIZE / 18
 const ONE_WIRE_LABEL_WEIGHT = 500
 const ONE_WIRE_TECHNICAL_LABEL_WEIGHT = PROTECTION_TEXT_WEIGHT
-const ONE_WIRE_BREAKER_RAIL_GAP = 40
 export const ONE_WIRE_ROW_COMPONENT_SCALE = 0.85
 
 export const oneWirePhaseLabelText = (
@@ -238,7 +238,7 @@ export const buildOneWireBreakerSection = (
   const terminals = oneWireSymbolTerminalInfo(component.path, scale)
 
   const bottomTerminal = terminals?.bottom ?? nodeInfo?.offset ?? { x: 0, y: 0 }
-  const breakerBottomY = railY - ONE_WIRE_BREAKER_RAIL_GAP
+  const breakerBottomY = railY - ONE_WIRE_PROTECTION_RAIL_GAP
   // Place the symbol from its electrical node, not from its visual bounds.
   // The breaker terminal must remain exactly collinear with the feeder.
   const center: Point = { x: x - bottomTerminal.x, y: breakerBottomY - bottomTerminal.y }

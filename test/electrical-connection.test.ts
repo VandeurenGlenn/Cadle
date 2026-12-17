@@ -6,7 +6,7 @@ import { updateSelectionProperties } from '../src/editor/interaction/selection-p
 import { electricalConnectionMarkup } from '../src/editor/electrical-connection-markup.ts'
 import { shapeMarkup } from '../src/editor/export/svg-export.ts'
 import { reconcileGeneratedOneWire } from '../src/editor/layout/onewire-regeneration.ts'
-import { presentConnectionLabels } from '../src/editor/layout/connection-label-presentation.ts'
+import { alignDifferentialCableLabels, presentConnectionLabels } from '../src/editor/layout/connection-label-presentation.ts'
 import type { LineShape, Shape, TextShape } from '../src/editor/model/types.ts'
 import { buildOneWireTopology } from '../src/editor/layout/onewire-topology.ts'
 
@@ -55,6 +55,24 @@ test('PV cable captions follow the connection and survive topology regeneration'
 
 const cable = (): LineShape => ({ id: 'cable', kind: 'line', start: { x: 100, y: 200 }, end: { x: 500, y: 200 },
   stroke: '#000000', strokeWidth: 2, connection: connectionDefaults('cable') })
+
+test('upward differential labels start level with the breaker on their rail without moving the cable marker', () => {
+  const feed: LineShape = { ...cable(), end: { x: 100, y: 20 }, oneWireRailId: 'rail',
+    sourceLink: { kind: 'circuit', id: 'diff', role: 'differential-wire' } }
+  const caption: TextShape = { id: 'caption', kind: 'text', text: '3G2.5 mm² VOB', rotation: -90,
+    textAnchor: 'start', position: { x: 320, y: 198 }, oneWireRailId: 'rail',
+    sourceLink: { kind: 'board', id: 'B', role: 'cable-section' } }
+  const other = { ...caption, id: 'other', oneWireRailId: 'other', position: { x: 150, y: 215 } }
+  const [aligned] = alignDifferentialCableLabels([feed, other, caption])
+  assert.ok(aligned.kind === 'line')
+  const markup = electricalConnectionMarkup(aligned, false)
+  assert.match(markup, /connection-label" x="136" y="198" transform="rotate\(-90 136 198\)" text-anchor="start"/)
+  assert.match(markup, /translate\(100 110\)/)
+  assert.equal(shapeMarkup(aligned, false), markup)
+  assert.equal(feed.cableLabelPosition, undefined)
+  const down = { ...feed, end: { x: 100, y: 380 } }
+  assert.equal(alignDifferentialCableLabels([down, caption])[0], down)
+})
 
 test('connections retain their properties through editing, cloning, resizing and persistence', () => {
   const source = cable()

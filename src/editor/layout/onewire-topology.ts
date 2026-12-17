@@ -2,7 +2,7 @@ import { cableLabelText } from '../model/cable-designation.js'
 import { ONE_WIRE_DIFFERENTIAL_CABLE_DEFAULTS } from '../model/electrical-connection.js'
 import type { OneWireTopologyPlan } from '../../types.js'
 import type { LineShape, Shape, SymbolShape, TextShape } from '../model/types.js'
-import { ONE_WIRE_BREAKER_SCALE, ONE_WIRE_RCD_SCALE, ONE_WIRE_RENDERED_STROKE_WIDTH, ONE_WIRE_BUS_STROKE_WIDTH, oneWireSymbolStrokeWidthFor, oneWireSymbolScaleFor, oneWireSymbolTerminalInfo } from './onewire-symbol-nodes.js'
+import { ONE_WIRE_PROTECTION_RAIL_GAP, ONE_WIRE_BREAKER_SCALE, ONE_WIRE_RCD_SCALE, ONE_WIRE_RENDERED_STROKE_WIDTH, ONE_WIRE_BUS_STROKE_WIDTH, oneWireSymbolStrokeWidthFor, oneWireSymbolScaleFor, oneWireSymbolTerminalInfo } from './onewire-symbol-nodes.js'
 import { paperTextScale } from './page-layout.js'
 import { protectionDescriptionLayout } from './protection-label-layout.js'
 import { setProtectionDescription } from './protection-descriptions.js'
@@ -219,7 +219,7 @@ export const buildOneWireTopology = (
 
   const additional = orderedOneWireDifferentials(plan)
   const mainTap = busTap(0.5)
-  const mainTop = { x: mainTap.x, y: mainTap.y + 40 }
+  const mainTop = { x: mainTap.x, y: mainTap.y + ONE_WIRE_PROTECTION_RAIL_GAP }
   const mainDifferential = symbolAtTerminal(
     'main-differential',
     'Main differential',
@@ -383,7 +383,7 @@ export const buildOneWireTopology = (
 
   if (plan.residualBreaker) {
     const feederTap = busTap(0.16)
-    const breakerBottom = { x: feederTap.x, y: feederTap.y - 40 }
+    const breakerBottom = { x: feederTap.x, y: feederTap.y - ONE_WIRE_PROTECTION_RAIL_GAP }
     const breaker = symbolAtTerminal(
       'residual-breaker',
       'Distribution breaker',
@@ -466,8 +466,7 @@ export const buildOneWireTopology = (
               ? 'VERBRUIKERS'
               : 'OVERIG'
     const ratedCurrentA = item.ratedCurrentA ?? plan.mainDifferential?.ratedCurrentA
-    // Leave room for Type A and the phase label in the same right-hand column.
-    const branchBottom = { x: branchTap.x, y: branchTap.y - (options.descriptionsByRole?.[role] ? 96 : 68) }
+    const branchBottom = { x: branchTap.x, y: branchTap.y - ONE_WIRE_PROTECTION_RAIL_GAP }
     const differential = symbolAtTerminal(role, 'Additional differential', RCD_PATH, RCD_SCALE, 'bottom', branchBottom)
     protectionValues(differential, ratedCurrentA, item.sensitivityMa, item)
     if (differential.electrical) {
@@ -536,7 +535,7 @@ export const buildOneWireTopology = (
 
   if (plan.solar) {
     const solarTap = busTap(0.84)
-    const breakerBottom = { x: solarTap.x, y: solarTap.y - 40 }
+    const breakerBottom = { x: solarTap.x, y: solarTap.y - ONE_WIRE_PROTECTION_RAIL_GAP }
     const solarBreaker = symbolAtTerminal(
       'solar-breaker',
       'PV breaker',

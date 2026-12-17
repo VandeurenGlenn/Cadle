@@ -5,13 +5,34 @@ import {
   getProjectTitleBlockBounds
 } from '../src/editor/layout/project-title-block.ts'
 import { oneWireDestinationPageNumber, projectPageNumber } from '../src/editor/layout/page-numbering.ts'
+import { batteryLegendMarkup } from '../src/editor/svg-templates.ts'
+import { buildSvgDocument } from '../src/editor/export/svg-export.ts'
+import { PAPER_PRESETS } from '../src/editor/constants.ts'
+import type { Shape } from '../src/editor/model/types.ts'
 
-test('defines the battery symbol on sheets where it is visible', () => {
-  const markup = (hidden: boolean) => buildProjectTitleBlockMarkup(null, 'Plan', 1680, 2376, '', 1, 0, 0, 10, 100,
-    [{ id: 'bat', kind: 'symbol', name: 'Batterij', position: { x: 100, y: 120 }, scale: 2, hidden,
-      path: 'symbols/Photovoltaic devices (≠AREI)/Battery bank.svg' }])
-  assert.match(markup(false), /LEGENDE[\s\S]*Batterij/)
-  assert.doesNotMatch(markup(true), /battery-legend/)
+test('battery legend uses free drawing space once and stays outside the title block in exports', () => {
+  const battery: Shape = { id: 'bat', kind: 'symbol', name: 'Batterij', position: { x: 200, y: 200 },
+    scale: 2, path: 'symbols/Photovoltaic devices (≠AREI)/Battery bank.svg' }
+  const legend = (shapes: Shape[]) => batteryLegendMarkup(shapes, 2376, 1680, 10)
+  assert.equal(legend([]), '')
+  assert.equal(legend([{ ...battery, hidden: true }]), '')
+  assert.match(legend([battery]), /translate\(2024 1336\)/)
+  const obstacle: Shape = { id: 'wire', kind: 'line', start: { x: 2200, y: 100 }, end: { x: 2200, y: 1460 } }
+  const shapes = [battery, { ...battery, id: 'second' }, obstacle]
+  const placed = legend(shapes)
+  assert.match(placed, /translate\(1928 1336\)/)
+  const exported = buildSvgDocument({ shapes, selectedShape: null, paper: PAPER_PRESETS['a4-landscape'],
+    worldWidth: 2376, worldHeight: 1680, printMargin: 10 })
+  assert.ok(exported.includes(placed))
+  assert.equal(exported.match(/class="battery-legend"/g)?.length, 1)
+  assert.equal(legend([battery, { id: 'full', kind: 'rect', start: { x: 0, y: 0 }, end: { x: 2376, y: 1680 } }]), '')
+})
+
+test('uses the entire drawing field for title and scale without a battery legend', () => {
+  const markup = buildProjectTitleBlockMarkup(null, 'Plan', 1680, 2376, '', 1, 0, 0, 10, 100)
+  assert.doesNotMatch(markup, /battery-legend|LEGENDE|Batterij/)
+  assert.match(markup, /data-title-field="drawing"[^>]*data-field-width="410\.4[0-9]*"/)
+  assert.match(markup, /Schaal 1:100/)
 })
 
 test('reserves a compact 14 mm details strip within 10 mm A4 margins', () => {

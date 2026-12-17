@@ -73,6 +73,8 @@ export type LineShape = GeneratedShapeMetadata & {
   energyFlow?: 'forward' | 'reverse' | 'bidirectional'
   energySource?: 'default' | 'generator' | 'mixed'
   connection?: ElectricalConnection
+  /** Derived for display and export only. */
+  cableLabelPosition?: Point
   bindingId?: string
   groupId?: string
   bindingLabelOffset?: { x: number; y: number }

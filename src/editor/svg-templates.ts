@@ -6,7 +6,7 @@ import { lineMetrics, shapeBounds, slidingDoorGeometry, slidingWindowGeometry } 
 import { renderedSymbolScale } from './model/symbol-scale.js'
 import { heatingMarkup, type HeatingObstacle } from './heating-plan.js'
 import { DEFAULT_DRAW_STROKE, DEFAULT_DRAW_STROKE_WIDTH } from './constants.js'
-import { PAPER_BINDING_LABEL_FONT_SIZE, PAPER_LABEL_FONT_SIZE } from './layout/page-layout.js'
+import { pageLayout, PAPER_BINDING_LABEL_FONT_SIZE, PAPER_LABEL_FONT_SIZE } from './layout/page-layout.js'
 import { applySymbolTextOverrides, getCachedSymbolSvg } from './symbol-svg-cache.js'
 import { symbolTextPresentation } from './symbol-metadata.js'
 import { electricalConnectionMarkup } from './electrical-connection-markup.js'
@@ -24,7 +24,7 @@ import { isRoomLabel } from './room-labels.js'
 import { DEFAULT_SYMBOL_STROKE_WIDTH, symbolStrokeWidthForViewBox } from '../preferences/symbol-stroke-width.js'
 import { isSocketSymbol, socketCopyOffsets, socketCount } from './socket-multiplicity.js'
 import { oneWireSocketConnector } from './layout/onewire-symbol-nodes.js'
-import { oneWireSymbolConnectionAnchors } from './layout/onewire-connections.js'
+import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors } from './layout/onewire-connections.js'
 import { isOneWireRailShape } from './layout/onewire-regeneration.js'
 import { isOneWireDistributionProtection } from './interaction/connected-conductors.js'
 import { DEFAULT_ROOF_FILL, DEFAULT_ROOF_STROKE, roofGeometry, roofPathData, roofPatternPathData } from './roof-geometry.js'
@@ -783,6 +783,53 @@ export const drivewayOutlinesMarkup = (shapes: readonly Shape[], monochrome = fa
         stroke="${monochrome ? '#333333' : '#625d56'}" stroke-width="${shape.drivewayClosed ? 2 : geometry.width + 2}"
         stroke-linecap="butt" stroke-linejoin="round"></path>`
     }).join('')}</g>`
+
+export const batteryLegendMarkup = (shapes: Shape[], width: number, height: number, margin?: number): string => {
+  if (!shapes.some(s => !s.hidden && s.kind === 'symbol' && /\/photovoltaic devices[^/]*\/battery bank\.svg$/i.test(s.path))) return ''
+  const area = pageLayout(width, height, margin).content
+  const mm = PAPER_WORLD_UNITS_PER_MM
+  const w = 32 * mm, h = 14 * mm, gap = 2 * mm
+  const visible = shapes.filter(s => !s.hidden)
+  const occupied = visible.map(shape => {
+    const box = oneWireLayoutBounds(shape)
+    if (!shape.rotation || (shape.kind !== 'image' && shape.kind !== 'rect')) return box
+    const angle = shape.rotation * Math.PI / 180
+    const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle))
+    const width = box.width * cos + box.height * sin, height = box.height * cos + box.width * sin
+    return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height }
+  })
+  for (const label of resolveBindingLabelPlacements(visible)) {
+    const size = label.oneWire ? PAPER_LABEL_FONT_SIZE : PAPER_BINDING_LABEL_FONT_SIZE
+    const width = Math.max(1, label.bindingId.length) * size
+    occupied.push({ x: label.x - width / 2, y: label.y - size, width, height: 2 * size })
+  }
+  for (const room of namedRoomRegions(visible)) {
+    const width = room.name.length * PAPER_LABEL_FONT_SIZE
+    occupied.push({ x: room.x + (room.width - width) / 2, y: room.y + room.height / 2 - PAPER_LABEL_FONT_SIZE,
+      width, height: 2 * PAPER_LABEL_FONT_SIZE })
+  }
+  // Sweep from the bottom right. New gaps can open only above an obstacle.
+  const right = area.x + area.width - gap, bottom = area.y + area.height - gap
+  const obstacles = occupied.map(b => ({ left: b.x - gap, right: b.x + b.width + gap,
+    top: b.y - gap, bottom: b.y + b.height + gap })).sort((a, b) => b.right - a.right)
+  const levels = new Set([bottom, ...obstacles.map(b => b.top).filter(y => y < bottom)])
+  for (const y of [...levels].sort((a, b) => b - a)) {
+    if (y - h < area.y + gap) break
+    let x = right
+    for (const box of obstacles) {
+      if (box.right <= x - w) break
+      if (box.left < x && box.top < y && box.bottom > y - h) x = box.left
+    }
+    if (x - w < area.x + gap) continue
+    return `<g class="battery-legend" pointer-events="none" transform="translate(${x - w} ${y - h})" font-family="Segoe UI,Arial,sans-serif" fill="#111">
+      <rect width="${w}" height="${h}" stroke="#777" stroke-width="1" fill="white"/>
+      <text x="16" y="30" font-size="16" font-weight="600">LEGENDE</text>
+      <path transform="translate(12 45) scale(.8)" fill="none" stroke="#111" stroke-width="2.5" d="M8 36h34 M42 10v52 M54 23v26 M66 10v52 M78 23v26 M78 36h34 M16 16h14 M23 9v14 M90 16h14"/>
+      <text x="122" y="81" font-size="21">Batterij</text>
+    </g>`
+  }
+  return ''
+}
 
 export const stairReadabilityMaskMarkup = (shapes: Shape[]): string => {
   const visible = shapes.filter((shape) => !shape.hidden)

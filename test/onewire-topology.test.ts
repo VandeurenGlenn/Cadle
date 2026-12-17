@@ -371,6 +371,7 @@ test('places one consumer differential as an outgoing branch on the distribution
   assert.ok(consumerDifferential?.kind === 'symbol')
   assert.ok(branch?.kind === 'line')
   assert.equal(branch.start.y, 700)
+  assert.equal(branch.end.y, 660)
   assert.equal(consumerDifferential.electrical?.rcdSensitivityMa, 30)
   assert.equal(consumerDifferential.symbolTextOverrides?.['residual-current'], '30mA')
   assert.ok(shapes.some((shape) => shape.kind === 'text' && shape.text === 'NAAR RIJ 1'))

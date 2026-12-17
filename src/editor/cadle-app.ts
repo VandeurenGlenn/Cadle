@@ -108,6 +108,7 @@ import { buildCabinetLayoutPages } from './export/cabinet-layout-page.js'
 import { buildCableEstimatePages } from './export/cable-estimate-page.js'
 import {
   bindingLabelsTemplate,
+  batteryLegendMarkup,
   drivewayOutlinesMarkup,
   stairReadabilityMaskMarkup,
   hasWallOpeningMask,
@@ -122,7 +123,7 @@ import {
   wallMaskTemplate
 } from './svg-templates.js'
 import { translateShape } from './interaction/shape-transforms.js'
-import { connectedOneWireBranchOwners, followConnectedConductors, isOneWireDistributionProtection, removeRedundantRailAttachments } from './interaction/connected-conductors.js'
+import { alignLegacyRailProtections, connectedOneWireBranchOwners, followConnectedConductors, isOneWireDistributionProtection, removeRedundantRailAttachments } from './interaction/connected-conductors.js'
 import { createOneWireSourceResolver, oneWireBoardIdForShape, oneWireCircuitBoardShapes, oneWireSourceSignature } from './layout/onewire-source-sync.js'
 import { findConnectionIssues, type ConnectionIssue } from './layout/connection-issues.js'
 import { paginateOneWireCircuits } from './layout/onewire-overflow.js'
@@ -153,13 +154,14 @@ import { migrateOneWireBreakerPhaseLabels, migrateOneWireCableLabels, placeOneWi
 import { buildSolarInstallation, preserveSolarBreakerSettings, preserveSolarTextPositions, solarInstallationPlacement, updateSolarInstallationCable } from './layout/solar-installation-layout.js'
 import { placeOneWireIncomingCable, spaceOneWireTopologyAnnotations } from './layout/onewire-topology-annotations.js'
 import { presentInheritedPhaseLabels } from './layout/inherited-phase-labels.js'
-import { presentConnectionLabels } from './layout/connection-label-presentation.js'
+import { alignDifferentialCableLabels, presentConnectionLabels } from './layout/connection-label-presentation.js'
 import { insertOneWireInlinePlacement, planOneWireInlinePlacement, type OneWireInlinePlacement } from './interaction/onewire-inline-placement.js'
 import { resizedSymbolStrokeWidth } from './model/symbol-scale.js'
 import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors, positionOneWireSymbolForConnection, repairGeneratedOneWireContacts } from './layout/onewire-connections.js'
 import { assessOneWireCapacity } from './onewire-capacity.js'
 import {
   ONE_WIRE_BUS_STROKE_WIDTH,
+  ONE_WIRE_PROTECTION_RAIL_GAP,
   oneWireSymbolNodeInfo,
   oneWireSymbolRotationFor,
   oneWireSymbolScaleFor,
@@ -1640,7 +1642,7 @@ export class CadleApp extends LiteElement {
       const incomingCable = placeOneWireIncomingCable(withoutReferences)
       let migratedShapes = removedReferences
         ? alignOneWireContent(incomingCable.shapes, this.#safeAreaRect()).shapes : incomingCable.shapes
-      const withDifferentialWires = this.#ensureManualDifferentialWires(migratedShapes)
+      const withDifferentialWires = this.#ensureManualDifferentialWires(alignLegacyRailProtections(migratedShapes))
       const addedDifferentialWires = withDifferentialWires !== migratedShapes
       if (removedReferences || incomingCable.changed || addedDifferentialWires) {
         this.#document.shapes = withDifferentialWires
@@ -3222,12 +3224,12 @@ export class CadleApp extends LiteElement {
 
   #manualBreakerRailSnap(point: Point, symbol: SymbolShape): { point: Point; railId: string; railPoint: Point } | null {
     if (this.#symbolPlacementContext() !== 'onewire' ||
-      !/\/protection devices\/automaat\.svg$/i.test(symbol.path)) return null
+      !/\/protection devices\/(?:automaat|residual-current circuit breaker)\.svg$/i.test(symbol.path)) return null
     const nearest = this.#nearestKamrail(point)
     if (!nearest || nearest.rail.hidden || nearest.rail.locked) return null
     const bottom = this.#symbolConnectionAnchors(symbol).find((anchor) => anchor.side === 'bottom')
     if (!bottom) return null
-    const contact = { x: nearest.point.x, y: nearest.point.y - KAMRAIL_ATTACH_OFFSET }
+    const contact = { x: nearest.point.x, y: nearest.point.y - ONE_WIRE_PROTECTION_RAIL_GAP }
     return {
       point: { x: symbol.position.x + contact.x - bottom.point.x, y: symbol.position.y + contact.y - bottom.point.y },
       railId: nearest.rail.id,
@@ -3250,7 +3252,7 @@ export class CadleApp extends LiteElement {
   #alignManualBreakerWithRail(symbol: SymbolShape, railPoint: Point): SymbolShape {
     const terminal = this.#manualBreakerTerminalPoint(symbol)
     if (!terminal) return symbol
-    const contact = { x: railPoint.x, y: railPoint.y - KAMRAIL_ATTACH_OFFSET }
+    const contact = { x: railPoint.x, y: railPoint.y - ONE_WIRE_PROTECTION_RAIL_GAP }
     return {
       ...symbol,
       position: { x: symbol.position.x + contact.x - terminal.x, y: symbol.position.y + contact.y - terminal.y }
@@ -4713,9 +4715,10 @@ export class CadleApp extends LiteElement {
       this.#oneWireComposeKind === 'breaker' || this.#oneWireComposeKind === 'differential'
         ? oneWireSymbolTerminalInfo(component.path, scale)?.[placeBelowRail ? 'top' : 'bottom'] : undefined
     const attachmentOffset = breakerTerminal ?? node?.offset
+    const gap = breakerTerminal ? ONE_WIRE_PROTECTION_RAIL_GAP : KAMRAIL_ATTACH_OFFSET
     const targetNode: Point = {
       x: railAnchor.point.x,
-      y: railAnchor.point.y + (placeBelowRail ? KAMRAIL_ATTACH_OFFSET : -KAMRAIL_ATTACH_OFFSET)
+      y: railAnchor.point.y + (placeBelowRail ? gap : -gap)
     }
 
     const differential = this.#oneWireComposeKind === 'differential'
@@ -5248,8 +5251,7 @@ export class CadleApp extends LiteElement {
         0,
         0,
         this.#printMargin,
-        this.#project?.pages?.[this.#pageKey]?.pageType === 'groundplan' ? this.#drawingScale : undefined,
-        this.#document.shapes
+        this.#project?.pages?.[this.#pageKey]?.pageType === 'groundplan' ? this.#drawingScale : undefined
       )
     )
   }
@@ -5894,7 +5896,7 @@ export class CadleApp extends LiteElement {
     const shapes = presentHeatingTables(presentConnectionLabels(this.#document.shapes), (key) =>
       key === this.#pageKey ? this.#document.shapes : this.#nativeStateForPage(key as UUID)?.shapes, shapeBounds)
     return this.#project?.pages?.[this.#pageKey]?.pageType === 'onewire'
-      ? presentInheritedPhaseLabels(shapes, this.#project)
+      ? alignDifferentialCableLabels(presentInheritedPhaseLabels(shapes, this.#project))
       : shapes
   }
 
@@ -6031,6 +6033,7 @@ export class CadleApp extends LiteElement {
       ${this.#connectionIssuesTemplate()}
       ${roomLabelsTemplate(this.#document.shapes)}
       ${this.#bindingLabelsTemplate()}
+      ${unsafeSVG(batteryLegendMarkup(displayShapes, this.#worldWidth, this.#worldHeight, this.#printMargin))}
       ${this.#projectTitleBlockTemplate()}
       ${this.#selectedOutlineTemplate(selectedShapes.length ? selectedShapes : selectedShape)}
     `

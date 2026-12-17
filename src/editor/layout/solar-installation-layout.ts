@@ -1,7 +1,7 @@
 import { defaultPvCableForBreaker, solarStringPanelCounts, type SolarInstallation, type SolarPanel } from '../solar-installation.js'
 import type { LineShape, Point, Shape, SymbolShape, TextShape } from '../model/types.js'
 import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors, positionOneWireSymbolForConnection } from './onewire-connections.js'
-import { oneWireSymbolScaleFor, oneWireSymbolStrokeWidthFor } from './onewire-symbol-nodes.js'
+import { ONE_WIRE_PROTECTION_RAIL_GAP, oneWireSymbolScaleFor, oneWireSymbolStrokeWidthFor } from './onewire-symbol-nodes.js'
 import { paperTextScale } from './page-layout.js'
 import { ONE_WIRE_CONDUCTOR_STROKE_WIDTH } from '../constants.js'
 import { isOneWireRailShape } from './onewire-regeneration.js'
@@ -74,7 +74,7 @@ export const buildSolarInstallation = (
     }
     if (name === 'PV automaat') solarBreakerId = shape.id
     const placed = positionOneWireSymbolForConnection(shape, connection, direction, undefined,
-      name === 'Omvormer' ? 300 : name === 'Zonnepanelen' && installation.kind !== 'inverter' && installation.pvDisconnect ? 240 : 48)
+      name === 'PV automaat' ? ONE_WIRE_PROTECTION_RAIL_GAP : name === 'Omvormer' ? 300 : name === 'Zonnepanelen' && installation.kind !== 'inverter' && installation.pvDisconnect ? 240 : 48)
     shape = placed.symbol
     const body = oneWireLayoutBounds(shape)
     const row: (SymbolShape | TextShape)[] = [shape]

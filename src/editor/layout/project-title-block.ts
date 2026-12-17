@@ -1,6 +1,5 @@
 import { drawingScaleLabel } from './drawing-scale.js'
 import type { Project } from '../../types.js'
-import type { Shape } from '../model/types.js'
 import { PAPER_WORLD_UNITS_PER_MM } from '../constants.js'
 import { pageLayout } from './page-layout.js'
 import { orderedProjectPages, projectPageNumber } from './page-numbering.js'
@@ -85,8 +84,7 @@ export const buildProjectTitleBlockMarkup = (
   originX = 0,
   originY = 0,
   marginMm?: number,
-  drawingScale?: number | null,
-  shapes: readonly Shape[] = []
+  drawingScale?: number | null
 ): string => {
   const mm = PAPER_WORLD_UNITS_PER_MM * layoutScale
   const bounds = getProjectTitleBlockBounds(worldWidth, worldHeight, layoutScale, originX, originY, marginMm)
@@ -127,9 +125,6 @@ export const buildProjectTitleBlockMarkup = (
     : drawingScale === null || pageType === 'groundplan' ? 'Schaal niet ingesteld' : pageType === 'onewire' ? 'Schematisch' : ''
   const addressLabel = missingRequiredFields.length ? 'Installatieadres · aanvullen' : 'Installatieadres'
   const metaAvailable = metaWidth - pad * 2
-  const battery = shapes.some(shape => shape.kind === 'symbol' && !shape.hidden &&
-    /\/photovoltaic devices[^/]*\/battery bank\.svg$/i.test(shape.path))
-  const legendWidth = battery ? 29 * mm : 0
   return `<g class="project-title-block" data-project-title-block="true" font-family="Segoe UI, Arial, sans-serif" fill="#111111">
     <rect x="${bounds.x}" y="${bounds.y}" width="${bounds.width}" height="${bounds.height}" fill="white" stroke="#555555" stroke-width="${0.18 * mm}"/>
     <path d="M ${bounds.x} ${bounds.y} h ${bounds.width}" fill="none" stroke="#111111" stroke-width="${0.3 * mm}"/>
@@ -137,12 +132,7 @@ export const buildProjectTitleBlockMarkup = (
     ${field('client', bounds.x, clientWidth, rows[0].label, [rows[0].value])}
     ${field('address', addressX, addressWidth, addressLabel, [rows[1].value, rows[1].subValue ?? '—'])}
     <g class="project-page-section" data-project-page-section="true">
-      ${field('drawing', pageX, pageWidth - legendWidth, 'Tekening', [displayValue(pageName)], 600, scaleCaption)}
-      ${battery ? `<g class="battery-legend" transform="translate(${metaX - legendWidth} ${bounds.y})">
-        ${text(0, 3 * mm, 'LEGENDE', legendWidth, 1.8, 600, 'start', true)}
-        <path transform="translate(0 ${6 * mm}) scale(${mm / 12})" fill="none" stroke="#111111" stroke-width="2.5" d="M8 36h34 M42 10v52 M54 23v26 M66 10v52 M78 23v26 M78 36h34 M16 16h14 M23 9v14 M90 16h14"/>
-        ${text(11 * mm, 10 * mm, 'Batterij', 15 * mm)}
-      </g>` : ''}
+      ${field('drawing', pageX, pageWidth, 'Tekening', [displayValue(pageName)], 600, scaleCaption)}
     </g>
     <g data-title-field="metadata" data-field-x="${metaX}" data-field-width="${metaWidth}">
       ${text(metaX + pad, bounds.y + 4.5 * mm, 'DATUM', metaAvailable * 0.3, 1.8, 600, 'start', true)}

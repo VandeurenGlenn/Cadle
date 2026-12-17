@@ -25,6 +25,7 @@ export const ONE_WIRE_METER_SCALE = (8 * PAPER_WORLD_UNITS_PER_MM) / 24
 export const ONE_WIRE_RCD_SCALE = (PROTECTION_HEIGHT_MM * PAPER_WORLD_UNITS_PER_MM * 38.5625) / (24 * 29.8893)
 export const ONE_WIRE_RENDERED_STROKE_WIDTH = 2
 export const ONE_WIRE_BUS_STROKE_WIDTH = 4
+export const ONE_WIRE_PROTECTION_RAIL_GAP = 5 * PAPER_WORLD_UNITS_PER_MM
 
 // Trikker-style wire connection metadata for the built-in one-wire symbols.
 // node — not the bounding box — lands on the wire axis, and defines how wide

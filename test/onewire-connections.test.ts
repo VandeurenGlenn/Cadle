@@ -3,7 +3,7 @@ import test from 'node:test'
 import type { LineShape, Shape, SymbolShape } from '../src/editor/model/types.js'
 import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors, positionOneWireSymbolForConnection, repairGeneratedOneWireContacts } from '../src/editor/layout/onewire-connections.js'
 import { findConnectionIssues } from '../src/editor/layout/connection-issues.js'
-import { removeRedundantRailAttachments } from '../src/editor/interaction/connected-conductors.js'
+import { alignLegacyRailProtections, removeRedundantRailAttachments } from '../src/editor/interaction/connected-conductors.js'
 import { oneWireSymbolBounds, oneWireSymbolNodeInfo, oneWireSymbolTerminalInfo } from '../src/editor/layout/onewire-symbol-nodes.js'
 import { buildOneWireCircuit } from '../src/editor/layout/onewire-builder.js'
 import { ONE_WIRE_PRESETS } from '../src/editor/constants.js'
@@ -348,6 +348,32 @@ test('placed devices connect exactly in every direction and at different scales'
   }
 })
 
+test('legacy rail taps align breakers and RCDs while keeping both leads connected', () => {
+  const rail: LineShape = { id: 'rail', kind: 'line', groupId: 'onewire-kamrail-main',
+    start: { x: 0, y: 600 }, end: { x: 800, y: 600 }, strokeWidth: 4 }
+  for (const name of ['Automaat', 'Residual-current circuit breaker']) {
+    const path = `symbols/Protection devices/${name}.svg`
+    const device = symbol(path, { oneWireRailId: rail.id, scale: 5, groupId: 'onewire-test' })
+    const { top, bottom } = oneWireSymbolTerminalInfo(path, device.scale)!
+    device.position = { x: 300 - bottom!.x, y: 580 - bottom!.y }
+    const feed: LineShape = { id: 'feed', kind: 'line', oneWireRailId: rail.id, groupId: device.groupId,
+      start: { x: 300, y: 600 }, end: { x: 300, y: 580 }, connection: { kind: 'wire' } }
+    const outgoing: LineShape = { id: 'out', kind: 'line', start: { x: 300, y: device.position.y + top!.y },
+      end: { x: 300, y: 100 }, connection: { kind: 'cable' } }
+    const original = [rail, device, feed, outgoing]
+    const aligned = alignLegacyRailProtections(original)
+    const [, moved, incoming, cable] = aligned
+    assert.ok(moved.kind === 'symbol' && incoming.kind === 'line' && cable.kind === 'line')
+    assert.equal(incoming.end.y, 560)
+    assert.equal(moved.position.y + bottom!.y, incoming.end.y)
+    assert.equal(moved.position.y + top!.y, cable.start.y)
+    assert.deepEqual(cable.end, outgoing.end)
+    assert.equal(alignLegacyRailProtections(aligned), aligned)
+    const locked = [rail, device, feed, { ...outgoing, locked: true }]
+    assert.equal(alignLegacyRailProtections(locked), locked)
+  }
+})
+
 test('manual presets form continuous columns from the bus through every component', () => {
   for (const preset of Object.values(ONE_WIRE_PRESETS)) {
     let id = 0
@@ -358,6 +384,7 @@ test('manual presets form continuous columns from the bus through every componen
     assert.equal(wires.length, 3)
     assert.equal(symbols.length, 3)
     assert.deepEqual(wires[0].start, start)
+    assert.equal(wires[0].end.y, start.y - 40)
     for (const [index, wire] of wires.entries()) {
       assert.ok(Math.abs(wire.start.x - start.x) < 1e-8)
       assert.ok(Math.abs(wire.end.x - start.x) < 1e-8)

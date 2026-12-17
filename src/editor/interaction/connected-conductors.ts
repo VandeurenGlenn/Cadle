@@ -52,8 +52,8 @@ export const removeRedundantRailAttachments = (shapes: readonly Shape[]): Shape[
       connectionSegments(rail).some((segment) =>
         fraction(start, segment.start, segment.end) !== null && fraction(end, segment.start, segment.end) !== null))
     if (contained) return false
-    // Generated feeders with a detached end are stale movement artifacts, not reserved circuits.
-    return [shape.start, shape.end].every((point) => shapes.some((other) => {
+    // An open feeder can still be attached at one end. Only discard fully detached remnants.
+    return [shape.start, shape.end].some((point) => shapes.some((other) => {
       if (other.id === shape.id || other.hidden) return false
       return other.kind === 'line'
         ? connectionSegments(other).some((segment) => fraction(point, segment.start, segment.end) !== null)

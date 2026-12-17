@@ -76,6 +76,10 @@ test('recognizes appliance contacts and keeps their wires attached when moved', 
     const issues = findConnectionIssues([appliance, nearMiss])
     assert.equal(issues.length, 1)
     assert.deepEqual(issues[0].nearby, contact)
+    const reversed = { ...nearMiss, start: nearMiss.end, end: nearMiss.start, sourceLink: undefined }
+    assert.deepEqual(findConnectionIssues([appliance, reversed]).find(issue => issue.endpoint === 'end')?.nearby, contact)
+    const side = oneWireSymbolConnectionAnchors(appliance).find(anchor => anchor.side === 'right')!.point
+    assert.deepEqual(findConnectionIssues([appliance, { ...feed, start: side }]), [], name)
 
     const moved = { ...appliance, position: { x: 240, y: 120 } }
     const result = followConnectedConductors([appliance, feed], [moved, feed], new Set([appliance.id]))
@@ -185,7 +189,8 @@ test('cleans only identified attachments coincident with a rail, not manual wire
   const redundant = { ...wire('bus-attachment-legacy', bus.start, { x: 150, y: bus.start.y }), oneWireRailId: bus.id }
   const manual = { ...redundant, id: 'manual-wire' }
   const feeder = { ...redundant, id: 'bus-attachment-feeder', end: { x: 150, y: bus.start.y - 60 } }
-  assert.deepEqual(removeRedundantRailAttachments([bus, redundant, manual, feeder]), [bus, manual, feeder])
+  const reversed = { ...feeder, id: 'bus-attachment-reversed', start: { x: 300, y: 1120 }, end: { x: 300, y: 1200 } }
+  assert.deepEqual(removeRedundantRailAttachments([bus, redundant, manual, feeder, reversed]), [bus, manual, feeder, reversed])
 })
 
 test('pagination retains empty manually placed busbars', () => {

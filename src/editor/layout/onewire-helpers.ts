@@ -357,7 +357,7 @@ export const buildOneWireBreakerSection = (
   const cableSectionLabel: TextShape = {
     id: deps.nextShapeId(),
     kind: 'text',
-    position: { x: x + 36, y: breakerContentTopY - 24 },
+    position: { x: x + 36, y: labels?.cableY ?? breakerContentTopY - 24 },
     text: cableDesignation,
     fill: '#000000',
     stroke: 'none',
@@ -813,44 +813,32 @@ export const buildKamrailCircuitBundle = (
   const columnCount = Math.max(1, Math.ceil(drawableRows.length / maximumRowsPerColumn))
   const baseRowsPerColumn = Math.floor(drawableRows.length / columnCount)
   const columnsWithExtraRow = drawableRows.length % columnCount
-  const balancedRowCounts = Array.from(
+  const rowCounts = Array.from(
     { length: columnCount },
     (_, index) => baseRowsPerColumn + (index < columnsWithExtraRow ? 1 : 0)
   )
-  const layoutColumns = (rowCounts: number[]) => {
-    let rowOffset = 0
-    const columns = rowCounts.map((rowCount, index) => {
-      const sections = drawableRows.slice(rowOffset, rowOffset + rowCount).map((row, rowIndex) =>
-        buildOneWireRowSection(rowIndex, row, railY, startX, deps, compactSingleCircuit, ONE_WIRE_ROW_SPACING_Y, firstRowOffsetY))
-      rowOffset += rowCount
-      const topY = railY - firstRowOffsetY - Math.max(0, rowCount - 1) * ONE_WIRE_ROW_SPACING_Y
-      const ink = sections.flatMap((section) => section.shapes.map(oneWireLayoutBounds))
-      ink.push({ x: startX - 1, y: topY, width: 2, height: railY - topY })
-      return { family: String(index), anchorX: startX, minX: Math.min(...ink.map((box) => box.x)),
-        maxX: Math.max(...ink.map((box) => box.x + box.width)), ink, sections }
-    })
-    const packed = packOneWireFamilyBounds(columns, 0)
-    const columnXs = [startX]
-    for (let index = 1; index < columns.length; index++) {
-      const distance = packed.familyXs.get(String(index))! - packed.familyXs.get(String(index - 1))!
-      columnXs.push(columnXs[index - 1] + Math.ceil(distance / GRID_SIZE) * GRID_SIZE)
-    }
-    const rowSections = columns.flatMap((column, index) => column.sections.map((section) => ({
-      ...section, shapes: columnXs[index] === startX ? section.shapes
-        : section.shapes.map((shape) => translateShape(shape, columnXs[index] - startX, 0))
-    })))
-    const left = Math.min(...columns.map((column, index) => column.minX + columnXs[index] - startX))
-    const right = Math.max(...columns.map((column, index) => column.maxX + columnXs[index] - startX))
-    return { rowCounts, columnXs, rowSections, width: right - left }
+  // Pack horizontally only after balancing the rows, so a narrower layout cannot orphan the last point.
+  let rowOffset = 0
+  const columns = rowCounts.map((rowCount, index) => {
+    const sections = drawableRows.slice(rowOffset, rowOffset + rowCount).map((row, rowIndex) =>
+      buildOneWireRowSection(rowIndex, row, railY, startX, deps, compactSingleCircuit, ONE_WIRE_ROW_SPACING_Y, firstRowOffsetY))
+    rowOffset += rowCount
+    const topY = railY - firstRowOffsetY - Math.max(0, rowCount - 1) * ONE_WIRE_ROW_SPACING_Y
+    const ink = sections.flatMap((section) => section.shapes.map(oneWireLayoutBounds))
+    ink.push({ x: startX - 1, y: topY, width: 2, height: railY - topY })
+    return { family: String(index), anchorX: startX, minX: Math.min(...ink.map((box) => box.x)),
+      maxX: Math.max(...ink.map((box) => box.x + box.width)), ink, sections }
+  })
+  const packed = packOneWireFamilyBounds(columns, 0)
+  const columnXs = [startX]
+  for (let index = 1; index < columns.length; index++) {
+    const distance = packed.familyXs.get(String(index))! - packed.familyXs.get(String(index - 1))!
+    columnXs.push(columnXs[index - 1] + Math.ceil(distance / GRID_SIZE) * GRID_SIZE)
   }
-  let columnLayout = layoutColumns(balancedRowCounts)
-  if (columnCount > 1) {
-    const filledRowCounts = Array.from({ length: columnCount }, (_, index) =>
-      Math.min(maximumRowsPerColumn, drawableRows.length - index * maximumRowsPerColumn))
-    const filled = layoutColumns(filledRowCounts)
-    if (filled.width < columnLayout.width) columnLayout = filled
-  }
-  const { rowCounts, columnXs, rowSections } = columnLayout
+  const rowSections = columns.flatMap((column, index) => column.sections.map((section) => ({
+    ...section, shapes: columnXs[index] === startX ? section.shapes
+      : section.shapes.map((shape) => translateShape(shape, columnXs[index] - startX, 0))
+  })))
   const createdIds: string[] = []
   const shapes: Shape[] = []
 

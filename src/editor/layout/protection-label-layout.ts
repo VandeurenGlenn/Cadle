@@ -113,9 +113,11 @@ export const protectionAnnotationLayout = (shape: SymbolShape, railY?: number) =
   const poles = { x: layout.leftX + 6, y: layout.centerY + 15 }
   const value = breakingCapacityLabel(shape)
   const height = paperTextWidth(value, PROTECTION_TEXT_SIZE) + 8
+  const capacity = value ? { value, x: layout.rightX, y: layout.centerY - height / 2, width: CAPACITY_WIDTH, height } : null
   return {
     poles,
-    capacity: value ? { value, x: layout.rightX, y: layout.centerY - height / 2, width: CAPACITY_WIDTH, height } : null,
+    capacity,
+    cableY: capacity ? capacity.y - PAPER_WORLD_UNITS_PER_MM : undefined,
     current: residual
       ? { x: layout.rightX, y: layout.centerY + 12 }
       : breakerCurrentPosition(shape, layout),

@@ -4,7 +4,7 @@ import { buildKamrailCircuitBundle, buildOneWireRowSection } from '../src/editor
 import { migrateOneWireBreakerPhaseLabels, placeOneWireCountLabels, spaceOneWireCircuitAnnotations } from '../src/editor/layout/onewire-annotation-layout.ts'
 import { applyOneWireCircuitPresentation } from '../src/editor/layout/onewire-circuit-presentation.ts'
 import { oneWireLayoutBounds } from '../src/editor/layout/onewire-connections.ts'
-import { protectionLabelLayout } from '../src/editor/layout/protection-label-layout.ts'
+import { protectionAnnotationLayout, protectionLabelLayout } from '../src/editor/layout/protection-label-layout.ts'
 import { oneWireSymbolBounds, oneWireSymbolScaleFor, oneWireSymbolTerminalInfo } from '../src/editor/layout/onewire-symbol-nodes.ts'
 import type { Shape, TextShape } from '../src/editor/model/types.ts'
 import { migrateOneWireCableLabels } from '../src/editor/layout/onewire-annotation-layout.ts'
@@ -127,7 +127,7 @@ const checkClearance = (shapes: Shape[]) => {
   const trunk = shapes.find((shape) => shape.kind === 'line' && shape.sourceLink?.role === 'trunk')!
   assert.ok(cable.kind === 'text' && trunk.kind === 'line')
   assert.equal(cable.textAnchor, 'start')
-  assert.equal(cable.position.y, trunk.start.y - 24)
+  assert.equal(cable.position.y, protectionAnnotationLayout(breaker)!.capacity!.y - 8)
   const cableBox = oneWireLayoutBounds(cable)
   assert.ok(cableBox.x >= axisX + 12)
   const current = shapes.find((shape) => shape.kind === 'text' && shape.sourceLink?.role === 'breaker-current')!
@@ -206,6 +206,9 @@ test('recovers the stored fire class on old centred captions, preserving manual 
   const shapes = circuit(true)
   const trunk = shapes.find(s => s.sourceLink?.role === 'trunk')
   assert.ok(trunk?.kind === 'line')
+  const previous = shapes.map((s): Shape => s.kind === 'text' && s.sourceLink?.role === 'cable-section'
+    ? { ...s, position: { ...s.position, y: trunk.start.y - 24 } } : s)
+  assert.deepEqual(migrateOneWireCableLabels(previous), shapes)
   const legacy = shapes.map((s): Shape => s.kind === 'text' && s.sourceLink?.role === 'cable-section'
     ? { ...s, textAnchor: 'middle', position: { x: s.position.x, y: (trunk.start.y + trunk.end.y) / 2 } } : s)
   const updated = migrateOneWireCableLabels(legacy, { 'CIRCUIT:main:C': { cableFireClass: 'LSOH' } })
@@ -248,8 +251,8 @@ const checkEmptyClearance = (shapes: Shape[]) => {
   assert.deepEqual(trunk.start, { x: breaker.position.x + top.x, y: breaker.position.y + top.y })
   const bounds = oneWireLayoutBounds(cable)
   assert.ok(bounds.y >= trunk.end.y + 24 - 1e-8)
-  assert.ok(bounds.y + bounds.height <= trunk.start.y - 24 + 1e-8)
-  assert.equal(cable.position.y, trunk.start.y - 24)
+  assert.ok(bounds.y + bounds.height < protectionAnnotationLayout(breaker)!.capacity!.y)
+  assert.equal(cable.position.y, protectionAnnotationLayout(breaker)!.capacity!.y - 8)
   assert.equal(cable.textAnchor, 'start')
   assert.equal(trunk.connection?.labelOwner, 'circuit')
   assert.ok(!shapes.some((shape) => ['load', 'switch', 'number-label'].includes(shape.sourceLink?.role ?? '')))

@@ -376,7 +376,7 @@ test('anchors readable breaker annotations to the conductor like the reference d
   const terminals = oneWireSymbolTerminalInfo(breaker.path, breaker.scale)!
   assert.ok(terminals.bottom!.y - terminals.top!.y > 35)
   assert.equal(cable.position.x, 436)
-  assert.equal(cable.position.y, section.breakerContentTopY - 24)
+  assert.ok(cable.position.y > section.breakerContentTopY)
   assert.equal(cable.rotation, -90)
   assert.equal(18 * cable.scale! / 8, 2.5)
   assert.equal(cable.fontWeight, 400)
@@ -1122,7 +1122,13 @@ test('wraps a 22-point manually inserted family into readable columns', () => {
     assert.ok(ys.every((rowY, index) => index === 0 || rowY - ys[index - 1] === 96))
   }
   const columnSizes = [...columns.values()].map((rows) => rows.length)
-  assert.ok(Math.max(...columnSizes) - Math.min(...columnSizes) <= 1)
+  assert.deepEqual(columnSizes, [6, 6, 5, 5])
+  for (const [x, rows] of columns) {
+    const trunk = result.shapes.find(shape => shape.kind === 'line' && shape.start.x === x &&
+      /^trunk(?:-\d+)?$/.test(shape.sourceLink?.role ?? ''))
+    assert.ok(trunk?.kind === 'line')
+    assert.equal(trunk.end.y, Math.min(...rows.map(row => row.y)))
+  }
   assert.ok(Math.max(...trunkXs) - Math.min(...trunkXs) < 600)
   assert.ok(
     result.shapes.some(

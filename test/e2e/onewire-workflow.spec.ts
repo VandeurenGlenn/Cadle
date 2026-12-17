@@ -168,6 +168,7 @@ test('places a differential above or below the rail according to the pointer pos
     const wire = shapes.find((shape) => shape.kind === 'line' && shape.sourceLink?.role === 'differential-wire' &&
       shape.sourceLink.id === symbol.sourceLink?.id)
     if (connector?.kind !== 'line' || wire?.kind !== 'line') throw new Error('Differential wiring not found')
+    for (const part of [symbol, connector, wire]) expect(part.bindingId).toBeUndefined()
     expect(side === 'top' ? symbol.position.y < 900 : symbol.position.y > 900).toBe(true)
     expect(connector.start.y).toBe(900)
     expect(connector.end.x).toBeCloseTo(incoming.x, 5)

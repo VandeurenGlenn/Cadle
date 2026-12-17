@@ -7,6 +7,9 @@ import { oneWireLayoutBounds } from '../src/editor/layout/onewire-connections.ts
 import { protectionLabelLayout } from '../src/editor/layout/protection-label-layout.ts'
 import { oneWireSymbolBounds, oneWireSymbolScaleFor, oneWireSymbolTerminalInfo } from '../src/editor/layout/onewire-symbol-nodes.ts'
 import type { Shape, TextShape } from '../src/editor/model/types.ts'
+import { migrateOneWireCableLabels } from '../src/editor/layout/onewire-annotation-layout.ts'
+import { presentConnectionLabels } from '../src/editor/layout/connection-label-presentation.ts'
+import { oneWireCircuitBoardShapes } from '../src/editor/layout/onewire-source-sync.ts'
 
 test('collapses identical push buttons per point and positions each count above its symbol', () => {
   for (const compact of [false, true]) {
@@ -123,13 +126,8 @@ const checkClearance = (shapes: Shape[]) => {
   const cable = shapes.find((shape) => shape.sourceLink?.role === 'cable-section')!
   const trunk = shapes.find((shape) => shape.kind === 'line' && shape.sourceLink?.role === 'trunk')!
   assert.ok(cable.kind === 'text' && trunk.kind === 'line')
-  const firstRowY = Math.max(...shapes.flatMap((shape) =>
-    shape.kind === 'line' && shape.sourceLink?.role === 'row-wire' && shape.start.x === trunk.start.x
-      ? [shape.start.y]
-      : []
-  ))
-  assert.equal(cable.textAnchor, 'middle')
-  assert.equal(cable.position.y, (trunk.start.y + firstRowY) / 2)
+  assert.equal(cable.textAnchor, 'start')
+  assert.equal(cable.position.y, trunk.start.y - 24)
   const cableBox = oneWireLayoutBounds(cable)
   assert.ok(cableBox.x >= axisX + 12)
   const current = shapes.find((shape) => shape.kind === 'text' && shape.sourceLink?.role === 'breaker-current')!
@@ -137,7 +135,7 @@ const checkClearance = (shapes: Shape[]) => {
   assert.ok(current.kind === 'text' && phase.kind === 'text')
   assert.equal(current.textAnchor, 'start')
   assert.equal(phase.position.x, current.position.x)
-  assert.equal(phase.position.y - current.position.y, 26)
+  assert.equal(phase.position.y, 1100 - 12)
   const currentBox = oneWireLayoutBounds(current)
   const phaseBox = oneWireLayoutBounds(phase)
   const poles = oneWireLayoutBounds(shapes.find((shape) => shape.sourceLink?.role === 'breaker-poles')!)
@@ -157,7 +155,7 @@ const checkClearance = (shapes: Shape[]) => {
   assert.ok(wires.some((wire) => wire.kind === 'line' && wire.start.x === trunk.end.x && wire.start.y === trunk.end.y))
 }
 
-test('moves only default legacy phase labels below their own current, preserving manual positions', () => {
+test('moves both legacy phase positions just above the busbar, preserving manual positions', () => {
   const shapes = circuit()
   const breaker = shapes.find((shape) => shape.kind === 'symbol' && shape.sourceLink?.role === 'breaker')!
   const current = shapes.find((shape) => shape.kind === 'text' && shape.sourceLink?.role === 'breaker-current')!
@@ -171,7 +169,10 @@ test('moves only default legacy phase labels below their own current, preserving
   const changedPhase = updated.find((shape) => shape.id === phase.id)!
   assert.ok(changedPhase.kind === 'text')
   assert.equal(changedPhase.position.x, current.position.x + 12)
-  assert.equal(changedPhase.position.y, current.position.y + 5 + 26)
+  assert.equal(changedPhase.position.y, 1100 - 12)
+  const belowRating = shapes.map(shape => shape === phase
+    ? { ...phase, position: { x: current.position.x, y: current.position.y + 26 } } : shape)
+  assert.deepEqual(migrateOneWireBreakerPhaseLabels(belowRating), shapes)
   assert.ok(updated.every((shape, index) => shape.id === phase.id || shape === legacy[index]))
   assert.deepEqual(migrateOneWireBreakerPhaseLabels(updated), updated)
   const custom = legacy.map((shape) => shape.id === phase.id && shape.kind === 'text'
@@ -179,6 +180,42 @@ test('moves only default legacy phase labels below their own current, preserving
   assert.deepEqual(migrateOneWireBreakerPhaseLabels(custom), custom)
   const locked = legacy.map((shape) => shape.id === phase.id ? { ...shape, locked: true } : shape)
   assert.deepEqual(migrateOneWireBreakerPhaseLabels(locked), locked)
+})
+
+test('B, C and D retain LSOH and start at the same height on wire and cable trunks', () => {
+  const y = new Set<number>()
+  for (const [family, conductors, section] of [['B', 5, 10], ['C', 5, 2.5], ['D', 3, 1.5]] as const) {
+    const shapes = circuit(family === 'B').map((s): Shape => ({
+      ...s, bindingId: s.bindingId?.replace(/^C/, family),
+      sourceLink: s.sourceLink && { ...s.sourceLink, id: s.sourceLink.id.replace(/^C/, family) },
+      ...(s.kind === 'line' && s.connection?.labelOwner === 'circuit' ?
+        { connection: { ...s.connection, kind: family === 'C' ? 'cable' : 'wire' } } : {})
+    }))
+    const result = applyOneWireCircuitPresentation({ shapes: oneWireCircuitBoardShapes(shapes, family, 'main', true),
+      circuitKey: family, stored: { cableType: 'VOB', cableFireClass: 'LSOH', cableConductors: conductors, cableSectionMm2: section } })
+    const label = presentConnectionLabels(result.shapes).find(s => s.sourceLink?.role === 'cable-section')
+    assert.ok(label?.kind === 'text')
+    assert.equal(label.text, `${conductors}G${section} mm² VOB LSOH`)
+    assert.equal(label.textAnchor, 'start')
+    y.add(label.position.y)
+  }
+  assert.equal(y.size, 1)
+})
+
+test('recovers the stored fire class on old centred captions, preserving manual positions', () => {
+  const shapes = circuit(true)
+  const trunk = shapes.find(s => s.sourceLink?.role === 'trunk')
+  assert.ok(trunk?.kind === 'line')
+  const legacy = shapes.map((s): Shape => s.kind === 'text' && s.sourceLink?.role === 'cable-section'
+    ? { ...s, textAnchor: 'middle', position: { x: s.position.x, y: (trunk.start.y + trunk.end.y) / 2 } } : s)
+  const updated = migrateOneWireCableLabels(legacy, { 'CIRCUIT:main:C': { cableFireClass: 'LSOH' } })
+  const caption = updated.find(s => s.sourceLink?.role === 'cable-section')
+  assert.ok(caption?.kind === 'text' && caption.text.endsWith('VOB LSOH'))
+  checkEmptyClearance(updated)
+  assert.deepEqual(migrateOneWireCableLabels(updated), updated)
+  const moved = legacy.map(s => s.kind === 'text' && s.id === caption.id
+    ? { ...s, position: { ...s.position, y: s.position.y + 40 } } : s)
+  assert.deepEqual(migrateOneWireCableLabels(moved), moved)
 })
 
 test('cable text has its own clear conductor section and protection values clear the breaker', () => {
@@ -212,8 +249,8 @@ const checkEmptyClearance = (shapes: Shape[]) => {
   const bounds = oneWireLayoutBounds(cable)
   assert.ok(bounds.y >= trunk.end.y + 24 - 1e-8)
   assert.ok(bounds.y + bounds.height <= trunk.start.y - 24 + 1e-8)
-  assert.equal(cable.position.y, (trunk.start.y + trunk.end.y) / 2)
-  assert.equal(cable.textAnchor, 'middle')
+  assert.equal(cable.position.y, trunk.start.y - 24)
+  assert.equal(cable.textAnchor, 'start')
   assert.equal(trunk.connection?.labelOwner, 'circuit')
   assert.ok(!shapes.some((shape) => ['load', 'switch', 'number-label'].includes(shape.sourceLink?.role ?? '')))
 }

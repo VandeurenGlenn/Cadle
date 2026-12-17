@@ -234,6 +234,30 @@ test('recognizes generated fallback appliance contacts and removes only stale au
     ['rail', appliance.id, linked.id, manual.id])
 })
 
+test('kWh meter row wires connect on either side while real gaps stay flagged', () => {
+  const meter = symbol('symbols/Consumption appliances/kWh meter.svg', {
+    scale: 8 / 3, bindingId: 'A1', generationKey: 'device:meter'
+  })
+  const anchors = oneWireSymbolConnectionAnchors(meter)
+  assert.deepEqual(anchors.map(({ side }) => side), ['top', 'bottom', 'left', 'right'])
+  for (const sign of [-1, 1]) {
+    const side = sign < 0 ? 'left' : 'right'
+    const point = anchors.find(anchor => anchor.side === side)!.point
+    const edge = sign < 0 ? 0.312756 : 17.320656
+    assert.ok(Math.abs(point.x - (68 + edge * 64 / 17.5861)) < 1e-8)
+    assert.equal(point.y, 200)
+    const wire: LineShape = { id: 'wire', kind: 'line', start: { x: 100 + sign * 90, y: 200 },
+      end: { x: 100 + sign * 32, y: 200 }, bindingId: 'A1', generationKey: 'row:1',
+      sourceLink: { kind: 'circuit', id: 'A1', role: 'row-wire' }, connection: { kind: 'wire' } }
+    const repaired = repairGeneratedOneWireContacts([meter, wire])
+    assert.deepEqual((repaired[1] as LineShape).end, point)
+    assert.deepEqual(findConnectionIssues(repaired).map(issue => issue.endpoint), ['start'])
+    const gap = { ...wire, end: { x: point.x + sign * 3, y: 200 } }
+    assert.deepEqual(findConnectionIssues(repairGeneratedOneWireContacts([meter, gap])).map(issue => issue.endpoint),
+      ['start', 'end'])
+  }
+})
+
 test('uses only the real conductor terminals as anchors', () => {
   const shape = symbol('symbols/Photovoltaic devices (≠AREI)/Solar panel.svg')
   const terminal = oneWireSymbolTerminalInfo(shape.path, shape.scale)?.bottom

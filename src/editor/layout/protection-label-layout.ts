@@ -49,13 +49,15 @@ const breakerCurrentPosition = (shape: SymbolShape, layout: NonNullable<ReturnTy
     y: layout.centerY + 15 + paperTextLineHeight(PROTECTION_TEXT_SIZE) }
 }
 
-export const protectionPhaseLabelLayout = (shape: SymbolShape) => {
+export const protectionPhaseLabelLayout = (shape: SymbolShape, railY?: number) => {
   const layout = protectionLabelLayout(shape)
   if (!layout) return null
   const residual = /residual-current circuit breaker\.svg$/i.test(shape.path)
   if (!residual) {
     const current = breakerCurrentPosition(shape, layout)
-    return { x: current.x, y: current.y + paperTextLineHeight(PROTECTION_TEXT_SIZE) }
+    const belowCurrent = current.y + paperTextLineHeight(PROTECTION_TEXT_SIZE)
+    const baseline = railY === undefined ? belowCurrent : railY - 1.5 * PAPER_WORLD_UNITS_PER_MM
+    return { x: current.x, y: Math.max(belowCurrent, baseline) }
   }
   const description = shape.symbolTextOverrides?.description ? protectionDescriptionLayout(shape) : null
   return {
@@ -104,7 +106,7 @@ export const protectionAnnotationBounds = (shape: SymbolShape) => {
     height: Math.max(...transformed.map((point) => point.y)) - y }
 }
 
-export const protectionAnnotationLayout = (shape: SymbolShape) => {
+export const protectionAnnotationLayout = (shape: SymbolShape, railY?: number) => {
   const layout = protectionLabelLayout(shape)
   if (!layout) return null
   const residual = /residual-current circuit breaker\.svg$/i.test(shape.path)
@@ -119,7 +121,7 @@ export const protectionAnnotationLayout = (shape: SymbolShape) => {
       : breakerCurrentPosition(shape, layout),
     residual: { x: layout.rightX, y: layout.centerY - 12 },
     type: { x: layout.rightX, y: layout.centerY + 12 },
-    phase: protectionPhaseLabelLayout(shape)!,
+    phase: protectionPhaseLabelLayout(shape, railY)!,
     description: protectionDescriptionLayout(shape)!
   }
 }

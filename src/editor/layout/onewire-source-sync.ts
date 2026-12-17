@@ -12,6 +12,17 @@ export const oneWireBoardIdForShape = (shape: Shape, shapes: readonly Shape[]): 
   return shape.kind === 'symbol' ? shape.electrical?.boardId : undefined
 }
 
+/** Older drawings may identify the board only on the breaker or only in the circuit schedule. */
+export const oneWireCircuitBoardShapes = (shapes: Shape[], family: string, board: string, unique: boolean) => {
+  const rails = new Set(shapes.flatMap((shape) =>
+    shape.sourceLink?.role === 'breaker' && shape.sourceLink.id === family &&
+    oneWireBoardIdForShape(shape, shapes) === board ? [shape.oneWireRailId] : []))
+  return shapes.filter((shape) => {
+    const owner = oneWireBoardIdForShape(shape, shapes)
+    return owner ? owner === board : unique || (Boolean(shape.oneWireRailId) && rails.has(shape.oneWireRailId))
+  })
+}
+
 export const oneWireSourceSignature = (components: Components): string => JSON.stringify(
   [...components].sort((a, b) => a.bindingId.localeCompare(b.bindingId, undefined, { numeric: true }) ||
     (a.sourceShapeId ?? '').localeCompare(b.sourceShapeId ?? ''))

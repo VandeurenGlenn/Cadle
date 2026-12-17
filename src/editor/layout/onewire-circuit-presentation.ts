@@ -256,7 +256,8 @@ export const applyOneWireCircuitPresentation = ({
     }
 
     if (!linkedBoardShape) return shape
-    if (shape.kind === 'line' && shape.connection?.kind === 'cable') {
+    if (shape.kind === 'line' && (shape.connection?.kind === 'cable' ||
+      (shape.connection?.kind === 'wire' && shape.connection.labelOwner === 'circuit'))) {
       changed = true
       return { ...shape, connection: { ...shape.connection, conductors: specification.cableConductors,
         sectionMm2: specification.cableSectionMm2, fireClass: specification.cableFireClass, cableType: specification.cableType,

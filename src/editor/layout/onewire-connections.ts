@@ -141,6 +141,14 @@ export const repairGeneratedOneWireContacts = (shapes: readonly Shape[]): Shape[
           { x: bounds.x + bounds.width, y: bounds.y + bounds.height / 2 },
           { x: bounds.x + bounds.width / 2, y: bounds.y },
           { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height }]
+        // Old meter rows used symmetric cuts, or the full box before SVG metrics loaded.
+        if (/consumption appliances\/kwh meter\.svg$/i.test(symbol.path) && !symbol.rotation && !symbol.flipX) {
+          const half = 12 * renderedSymbolScale(symbol.path, symbol.scale)
+          const left = oneWireSymbolTerminalInfo(symbol.path, symbol.scale)!.left!
+          for (const x of [symbol.position.x - half, symbol.position.x + half, symbol.position.x - left.x]) {
+            legacy.push({ x, y: symbol.position.y })
+          }
+        }
         if (!legacy.some((old) => Math.hypot(old.x - point.x, old.y - point.y) < 0.01)) return []
         const port = oneWireSymbolConnectionAnchors(symbol).find((anchor) => anchor.side === side)
         return port ? [port.point] : []

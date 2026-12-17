@@ -603,10 +603,17 @@ const resolveBindingLabelPlacements = (shapes: Shape[]) => {
     }
     return undefined
   }
+  // Older manual RCDs copied the pending circuit number onto both conductors.
+  const differentialKey = (shape: Shape) => JSON.stringify([shape.oneWireRailId, shape.sourceLink?.id])
+  const differentials = new Set(shapes.flatMap(shape =>
+    shape.kind === 'symbol' && shape.sourceLink?.role === 'differential' ? [differentialKey(shape)] : []))
   const labeledShapes = new Map<string, Shape[]>()
   for (const shape of shapes) {
     const bindingId = 'bindingId' in shape ? normalizeBindingId(shape.bindingId) : undefined
     if (!bindingId) continue
+    const role = shape.sourceLink?.role
+    if (role === 'differential' || role === 'differential-wire' ||
+      (role === 'connector' && differentials.has(differentialKey(shape)))) continue
     // Generated circuits render their own text labels. A manually placed
     // breaker may instead only have a binding on the symbol itself.
     if (typeof shape.groupId === 'string' && shape.groupId.startsWith('onewire-') &&

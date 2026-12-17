@@ -18,10 +18,47 @@ import { placeOneWireFamilyLabels } from '../src/editor/layout/onewire-annotatio
 import { updateSelectionProperties } from '../src/editor/interaction/selection-properties.ts'
 import { reconcileGeneratedOneWire } from '../src/editor/layout/onewire-regeneration.ts'
 import { bindingLabelsMarkup } from '../src/editor/svg-templates.ts'
+import { createSymbolShape, withDifferentialDefaults } from '../src/editor/interaction/pointer-down-builders.ts'
+
+test('manual RCDs show the pole count without placeholder or phase labels', () => {
+  const device = { name: 'Differentieel', path: 'symbols/Protection devices/Residual-current circuit breaker.svg' }
+  const diff = createSymbolShape('diff', { x: 0, y: 0 }, device, 'onewire')
+  const legacy = { ...diff, electrical: undefined, symbolTextOverrides: { poles: 'nP', phase: 'n' } }
+  for (const shape of [diff, withDifferentialDefaults(legacy, { phaseConfiguration: 'L1+L2+L3+N' })]) {
+    const markup = symbolTextPresentation(shape).annotations
+    assert.match(markup, />4P</)
+    assert.doesNotMatch(markup, />(nP|n|3F\+N|L1-L2-L3-N)</)
+    assert.equal(shape.electrical?.showPhaseLabel, false)
+    assert.equal(withDifferentialDefaults(shape), shape)
+    const edited = updateSelectionProperties([shape], { electrical: { poles: 2 } },
+      { selectedId: shape.id, selectedIds: new Set([shape.id]), groupedSelection: false })![0]
+    assert.ok(edited.kind === 'symbol')
+    const labels = symbolTextPresentation(edited).annotations
+    for (const value of ['2P', '40A', '300mA']) assert.ok(labels.includes(`>${value}<`))
+  }
+  const single = withDifferentialDefaults(legacy, { phaseConfiguration: 'L1+N' })
+  assert.equal(single.symbolTextOverrides?.poles, '2P')
+  assert.equal(withDifferentialDefaults(single, { defaultPoles: 4 }).electrical?.poles, 2)
+})
 
 const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`)
 const wire = (id: string, start: { x: number; y: number }, end: { x: number; y: number }): LineShape =>
   ({ id, kind: 'line', start, end, connection: { kind: 'wire', showLabel: false }, strokeWidth: 2 })
+
+test('legacy differential and both leads omit A1 without hiding a real A1 on another rail', () => {
+  const link = (role: string) => ({ bindingId: 'A1', oneWireRailId: 'rail',
+    sourceLink: { kind: 'circuit' as const, id: 'A1', role } })
+  const diff: SymbolShape = { id: 'diff', kind: 'symbol', name: 'Differentieel',
+    path: 'symbols/Protection devices/Residual-current circuit breaker.svg',
+    position: { x: 100, y: 200 }, scale: 2, ...link('differential') }
+  const incoming = { ...wire('in', { x: 100, y: 300 }, { x: 100, y: 224 }), ...link('connector') }
+  const outgoing = { ...wire('out', { x: 100, y: 176 }, { x: 100, y: 0 }), ...link('differential-wire') }
+  const shapes = [diff, incoming, outgoing]
+  assert.equal(bindingLabelsMarkup(shapes), '')
+  const markup = bindingLabelsMarkup([...shapes, { ...incoming, id: 'real', oneWireRailId: 'other' }])
+  assert.match(markup, /data-shape-id="real"/)
+  assert.equal(markup.match(/>A1<\/text>/g)?.length, 1)
+})
 
 const familyLabelFixture = () => {
   const breaker: SymbolShape = { id: 'breaker', kind: 'symbol', name: 'Automaat',

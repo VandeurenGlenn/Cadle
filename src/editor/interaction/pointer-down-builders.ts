@@ -1,4 +1,5 @@
 import { inferSymbolScale } from '../../editor/model/model.js'
+import type { ElectricalProjectProfile } from '../../types.js'
 import type { DraftShape, NativeCatalogPick, Point, SymbolShape, TextShape, Tool } from '../../editor/model/types.js'
 import { electricalMetadataFromCatalog } from '../../editor/model/electrical.js'
 import { paperTextScale } from '../layout/page-layout.js'
@@ -77,7 +78,26 @@ export const createTextShape = (id: string, position: Point, text: string): Text
   fill: '#000000'
 })
 
-export const createSymbolShape = (id: string, point: Point, symbol: NativeCatalogPick, context: SymbolPlacementContext = 'groundplan'): SymbolShape => {
+export const withDifferentialDefaults = (shape: SymbolShape, profile?: Partial<ElectricalProjectProfile>): SymbolShape => {
+  if (!/\/residual-current circuit breaker\.svg$/i.test(shape.path) || shape.generationKey?.startsWith('board:main:topology:')) return shape
+  const values = shape.symbolTextOverrides ?? {}
+  const poleText = values.poles ?? values['desc:nP']
+  const phaseText = values.phase ?? values['desc:n']
+  const e = shape.electrical
+  const phaseConfiguration = e?.phaseConfiguration ?? profile?.phaseConfiguration
+  const poles = e?.poles ?? (Number(/^(\d+)P$/i.exec(poleText ?? '')?.[1]) ||
+    (phaseConfiguration === 'L1+L2+L3+N' ? 4 : phaseConfiguration === 'three-phase' ? 3 :
+      phaseConfiguration ? 2 : profile?.defaultPoles ?? 4))
+  const showPhaseLabel = e?.showPhaseLabel ?? Boolean(phaseText && phaseText !== 'n')
+  const phase = showPhaseLabel && phaseText && phaseText !== 'n' ? phaseText : ''
+  const label = poleText === undefined || poleText === 'nP' ? `${poles}P` : poleText
+  if (e?.poles === poles && e.showPhaseLabel === showPhaseLabel && values.poles === label && values.phase === phase) return shape
+  return { ...shape, electrical: { role: 'protection', oneWireEligible: true, ...e, poles, phaseConfiguration, showPhaseLabel },
+    symbolTextOverrides: { ...values, poles: label, phase } }
+}
+
+export const createSymbolShape = (id: string, point: Point, symbol: NativeCatalogPick, context: SymbolPlacementContext = 'groundplan',
+  profile?: ElectricalProjectProfile): SymbolShape => {
   const defaults = resolveSymbolStyleDefaults(symbol)
   const shape: SymbolShape = {
     id,
@@ -99,7 +119,7 @@ export const createSymbolShape = (id: string, point: Point, symbol: NativeCatalo
   if (Array.isArray(symbol.shapes) && symbol.shapes.length > 0) {
     shape.catalogShapes = symbol.shapes
   }
-  return shape
+  return context === 'onewire' ? withDifferentialDefaults(shape, profile) : shape
 }
 
 export const createDraftShape = (

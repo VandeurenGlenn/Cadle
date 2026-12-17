@@ -123,7 +123,7 @@ import {
 } from './svg-templates.js'
 import { translateShape } from './interaction/shape-transforms.js'
 import { connectedOneWireBranchOwners, followConnectedConductors, isOneWireDistributionProtection, removeRedundantRailAttachments } from './interaction/connected-conductors.js'
-import { createOneWireSourceResolver, oneWireBoardIdForShape, oneWireSourceSignature } from './layout/onewire-source-sync.js'
+import { createOneWireSourceResolver, oneWireBoardIdForShape, oneWireCircuitBoardShapes, oneWireSourceSignature } from './layout/onewire-source-sync.js'
 import { findConnectionIssues, type ConnectionIssue } from './layout/connection-issues.js'
 import { paginateOneWireCircuits } from './layout/onewire-overflow.js'
 import {
@@ -149,7 +149,7 @@ import {
   oneWireRailYForRows
 } from './layout/onewire-layout-plan.js'
 import { alignOneWireContent, fitLegacyGroundPlanToPrintArea, fitShapesToContentArea, scaleShapesBetweenPages } from './layout/page-scaling.js'
-import { migrateOneWireBreakerPhaseLabels, placeOneWireCountLabels, placeOneWireFamilyLabels, spaceOneWireCircuitAnnotations } from './layout/onewire-annotation-layout.js'
+import { migrateOneWireBreakerPhaseLabels, migrateOneWireCableLabels, placeOneWireCountLabels, placeOneWireFamilyLabels, spaceOneWireCircuitAnnotations } from './layout/onewire-annotation-layout.js'
 import { buildSolarInstallation, preserveSolarBreakerSettings, preserveSolarTextPositions, solarInstallationPlacement, updateSolarInstallationCable } from './layout/solar-installation-layout.js'
 import { placeOneWireIncomingCable, spaceOneWireTopologyAnnotations } from './layout/onewire-topology-annotations.js'
 import { presentInheritedPhaseLabels } from './layout/inherited-phase-labels.js'
@@ -192,6 +192,7 @@ import { bindOpeningToNearestWall } from './interaction/opening-wall.js'
 import {
   createDraftShape,
   createSymbolShape,
+  withDifferentialDefaults,
   createTextShape,
   resolveCatalogSymbolScale
 } from './interaction/pointer-down-builders.js'
@@ -1029,7 +1030,16 @@ export class CadleApp extends LiteElement {
         const circuitKey = circuitGroup?.circuitKey ??
           (selectedShape.sourceLink.kind === 'board' ? selectedShape.sourceLink.id : circuitKeyForShape(selectedShape))
         if (circuitKey) {
-          this.#circuitUpdatePromise = this.#updateCircuitProperties(circuitKey, update).catch((error) => console.error('Failed to update cable properties', error))
+          const targets = new Set([circuitKey])
+          if (multipleSelection && 'fireClass' in payload.connection && Object.keys(payload.connection).length === 1) {
+            for (const shape of nextShapes) {
+              if (!this.#document.selectedIds.has(shape.id) || shape.kind !== 'line' ||
+                shape.connection?.labelOwner !== 'circuit') continue
+              const key = this.#circuitGroupForShape(shape)?.circuitKey ?? circuitKeyForShape(shape)
+              if (key) targets.add(key)
+            }
+          }
+          this.#circuitUpdatePromise = this.#updateCircuitProperties([...targets], update).catch((error) => console.error('Failed to update cable properties', error))
           return
         }
       }
@@ -1530,7 +1540,11 @@ export class CadleApp extends LiteElement {
     }
     const pageType = this.#pageKey ? this.#project?.pages?.[this.#pageKey]?.pageType : undefined
     if (pageType === 'onewire') {
-      const migrated = migrateOneWireBreakerPhaseLabels(this.#document.shapes)
+      const profile = this.#activeElectricalProfile()
+      const protections = this.#document.shapes.map(shape =>
+        shape.kind === 'symbol' && !shape.generationKey ? withDifferentialDefaults(shape, profile) : shape)
+      const migrated = migrateOneWireCableLabels(migrateOneWireBreakerPhaseLabels(protections),
+        this.#activeCircuitSpecifications())
       if (migrated.some((shape, index) => shape !== this.#document.shapes[index])) {
         this.#document.shapes = migrated
         this.#documentSizeMigrated = true
@@ -3257,7 +3271,7 @@ export class CadleApp extends LiteElement {
     const symbolScale = this.#pendingCatalogSymbol ? resolveCatalogSymbolScale(this.#pendingCatalogSymbol, this.#symbolPlacementContext()) : 1
     const symbolHalfExtent = (24 * Math.max(0.4, symbolScale)) / 2
     const previewShape = this.#pendingCatalogSymbol
-      ? createSymbolShape('symbol-preview', rawPoint, this.#pendingCatalogSymbol, this.#symbolPlacementContext())
+      ? createSymbolShape('symbol-preview', rawPoint, this.#pendingCatalogSymbol, this.#symbolPlacementContext(), this.#activeElectricalProfile())
       : null
     if (previewShape && this.#symbolPlacementContext() === 'onewire') {
       const inline = planOneWireInlinePlacement(this.#document.shapes, previewShape, rawPoint)
@@ -4644,7 +4658,6 @@ export class CadleApp extends LiteElement {
       stroke: ONEWIRE_BRANCH_STROKE,
       strokeWidth: ONE_WIRE_CONDUCTOR_STROKE_WIDTH,
       connection: { ...ONE_WIRE_DIFFERENTIAL_CABLE_DEFAULTS },
-      bindingId: symbol.bindingId,
       oneWireRailId: symbol.oneWireRailId,
       sourceLink: { kind: 'circuit', id: symbol.sourceLink.id, role: 'differential-wire' }
     }
@@ -4705,10 +4718,11 @@ export class CadleApp extends LiteElement {
       y: railAnchor.point.y + (placeBelowRail ? KAMRAIL_ATTACH_OFFSET : -KAMRAIL_ATTACH_OFFSET)
     }
 
-    const bindingId = this.#oneWireBindingId
-    const groupId = this.#oneWireComposeKind === 'differential' ? undefined : `onewire-${nextShapeId()}`
+    const differential = this.#oneWireComposeKind === 'differential'
+    const bindingId = differential ? undefined : this.#oneWireBindingId
+    const groupId = differential ? undefined : `onewire-${nextShapeId()}`
 
-    const symbol: SymbolShape = {
+    const symbol = withDifferentialDefaults({
       id: nextShapeId(),
       kind: 'symbol',
       position: attachmentOffset
@@ -4720,9 +4734,11 @@ export class CadleApp extends LiteElement {
       bindingId,
       groupId,
       oneWireRailId: rail.id
-    }
+    }, this.#activeElectricalProfile())
     if (typeof rotation === 'number') symbol.rotation = rotation
-    symbol.sourceLink = { kind: 'circuit', id: bindingId, role: this.#oneWireComposeKind }
+    // A distribution RCD owns its two wires without consuming a circuit number.
+    const linkId = bindingId ?? symbol.id
+    symbol.sourceLink = { kind: 'circuit', id: linkId, role: this.#oneWireComposeKind }
     const contentBounds = symbolContentBounds(symbol)
 
     const cutHalfWidth = node?.cutHalfWidth
@@ -4750,10 +4766,10 @@ export class CadleApp extends LiteElement {
       bindingId,
       groupId,
       oneWireRailId: rail.id,
-      sourceLink: { kind: 'circuit', id: bindingId, role: 'connector' }
+      sourceLink: { kind: 'circuit', id: linkId, role: 'connector' }
     }
 
-    const labelText = bindingId
+    const labelText = bindingId ?? ''
     const label: TextShape = {
       ...createTextShape(
         nextShapeId(),
@@ -4769,7 +4785,7 @@ export class CadleApp extends LiteElement {
       bindingId,
       groupId,
       oneWireRailId: rail.id,
-      sourceLink: { kind: 'circuit', id: bindingId, role: 'label' }
+      sourceLink: { kind: 'circuit', id: linkId, role: 'label' }
     }
 
     const differentialWire = this.#oneWireComposeKind === 'differential'
@@ -4779,7 +4795,7 @@ export class CadleApp extends LiteElement {
     this.#document.selectedId = symbol.id
     this.#document.selectedIds = new Set(this.#oneWireComposeKind === 'differential'
       ? [symbol.id] : [connector.id, symbol.id, label.id])
-    this.#oneWireBindingId = this.#nextOneWireBindingId()
+    if (!differential) this.#oneWireBindingId = this.#nextOneWireBindingId()
     return true
   }
 
@@ -4816,10 +4832,12 @@ export class CadleApp extends LiteElement {
     const hasFixedTerminals = Boolean(oneWireSymbolTerminalInfo(anchor.hostSymbol.path, anchor.hostSymbol.scale))
     const attachAnchor = hasFixedTerminals ? null : hostAnchors.find((a) => a.side === side) ?? hostAnchors[0]
     const attachPoint = attachAnchor?.point ?? anchor.point
-    const bindingId = anchor.hostSymbol.bindingId ?? this.#oneWireBindingId
+    const bindingId = this.#oneWireComposeKind === 'differential' ? undefined :
+      anchor.hostSymbol.bindingId ?? this.#oneWireBindingId
     const groupId = anchor.hostSymbol.groupId ?? `onewire-${nextShapeId()}`
+    const symbolId = nextShapeId()
     const placed = positionOneWireSymbolForConnection({
-      id: nextShapeId(),
+      id: symbolId,
       kind: 'symbol',
       position: { x: 0, y: 0 },
       name: component.name,
@@ -4830,9 +4848,9 @@ export class CadleApp extends LiteElement {
       bindingId,
       groupId,
       oneWireRailId: anchor.hostSymbol.oneWireRailId,
-      sourceLink: { kind: 'circuit', id: bindingId, role: this.#oneWireComposeKind }
+      sourceLink: { kind: 'circuit', id: bindingId ?? symbolId, role: this.#oneWireComposeKind }
     }, attachPoint, side, anchor.hostSymbol)
-    const newSymbol = placed.symbol
+    const newSymbol = withDifferentialDefaults(placed.symbol, this.#activeElectricalProfile())
     const connectorEnd = placed.connection
     const connector: LineShape = {
       id: nextShapeId(),
@@ -5005,14 +5023,17 @@ export class CadleApp extends LiteElement {
   #updateOneWireCircuitPresentation(circuitKey: string, persist = true, recordHistory = true, clearBreakingCapacity = false): boolean {
     const family = circuitFamilyFromKey(circuitKey)
     const analysis = this.analyzeBindings()
+    const groups = family !== circuitKey && !analysis.groups.some(entry => entry.circuitKey === circuitKey)
+      ? this.#circuitScheduleAnalysis().groups : analysis.groups
     const group = family === circuitKey ? this.#oneWireGroupOnPage(family, analysis)
-      : analysis.groups.find((entry) => entry.circuitKey === circuitKey) ??
-        this.#circuitScheduleAnalysis().groups.find((entry) => entry.circuitKey === circuitKey)
+      : groups.find((entry) => entry.circuitKey === circuitKey)
     if (family !== circuitKey && !group) return false
     const shapes = this.#document.shapes
     const board = group?.specification.boardId ?? 'main'
     const scoped = family !== circuitKey && group
-    const inputs = scoped ? shapes.filter((shape) => oneWireBoardIdForShape(shape, shapes) === board) : shapes
+    const inputs = scoped ? oneWireCircuitBoardShapes(shapes, family, board,
+      !groups.some((entry) => entry.family === family &&
+        (entry.specification.boardId ?? 'main') !== board)) : shapes
     if (scoped && !inputs.length) return false
     const result = applyOneWireCircuitPresentation({
       shapes: inputs,
@@ -5102,7 +5123,7 @@ export class CadleApp extends LiteElement {
         ? isTopologyProtection
           ? (selectedShape.electrical ??
             electricalMetadataFromCatalog(undefined, selectedShape.name, selectedShape.path))
-          : isSolarProtection
+          : isSolarProtection || isOneWireDistributionProtection(selectedShape)
             ? selectedShape.electrical
           : circuitGroup
             ? effectiveCircuitElectrical(selectedShape, circuitGroup)
@@ -6018,7 +6039,7 @@ export class CadleApp extends LiteElement {
   #previewTemplate() {
     let symbolPreviewShape: SymbolShape | null = null
     if (this.#tools.current === 'symbol' && this.#pendingCatalogSymbol && this.#symbolPreviewPoint) {
-      symbolPreviewShape = createSymbolShape('__symbol-preview__', this.#symbolPreviewPoint, this.#pendingCatalogSymbol, this.#symbolPlacementContext())
+      symbolPreviewShape = createSymbolShape('__symbol-preview__', this.#symbolPreviewPoint, this.#pendingCatalogSymbol, this.#symbolPlacementContext(), this.#activeElectricalProfile())
       if (this.#symbolPlacement?.rotation) symbolPreviewShape.rotation = this.#symbolPlacement.rotation
       if (this.#symbolPlacement?.oneWireRail) {
         symbolPreviewShape = this.#alignManualBreakerWithRail(symbolPreviewShape, this.#symbolPlacement.oneWireRail.point)
@@ -7060,7 +7081,7 @@ export class CadleApp extends LiteElement {
     if (this.#tools.current === 'symbol' && event.button === 0 && this.#pendingCatalogSymbol) {
       const inline = this.#symbolPlacementContext() === 'onewire'
         ? planOneWireInlinePlacement(this.#document.shapes,
-          createSymbolShape('__inline__', rawPoint, this.#pendingCatalogSymbol, 'onewire'), rawPoint) : null
+          createSymbolShape('__inline__', rawPoint, this.#pendingCatalogSymbol, 'onewire', this.#activeElectricalProfile()), rawPoint) : null
       if (inline && 'error' in inline) {
         globalThis.alert(inline.error)
         return
@@ -7089,7 +7110,7 @@ export class CadleApp extends LiteElement {
       if (clickedShape?.kind === 'line' && !clickedShapeIsKamrail && this.#oneWireComposeKind !== 'kamrail') {
         const component = this.#oneWireComponentSymbol(this.#oneWireComposeKind)
         const inline = planOneWireInlinePlacement(this.#document.shapes,
-          createSymbolShape('__inline__', rawPoint, component, 'onewire'), rawPoint)
+          createSymbolShape('__inline__', rawPoint, component, 'onewire', this.#activeElectricalProfile()), rawPoint)
         if (inline && 'error' in inline) {
           globalThis.alert(inline.error)
           return
@@ -7644,7 +7665,7 @@ export class CadleApp extends LiteElement {
           this.#document.shapes = inserted.shapes
           shape = inserted.symbol
         } else {
-          shape = createSymbolShape(nextShapeId(), placement.anchor, this.#pendingCatalogSymbol, this.#symbolPlacementContext())
+          shape = createSymbolShape(nextShapeId(), placement.anchor, this.#pendingCatalogSymbol, this.#symbolPlacementContext(), this.#activeElectricalProfile())
           if (placement.rotation) shape.rotation = placement.rotation
           const rail = placement.oneWireRail && this.#document.shapes.find((candidate): candidate is LineShape =>
             candidate.id === placement.oneWireRail!.railId && this.#isKamrailShape(candidate) &&

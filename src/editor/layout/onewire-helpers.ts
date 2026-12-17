@@ -298,7 +298,7 @@ export const buildOneWireBreakerSection = (
 
   const breakerBounds = deps.symbolContentBounds(symbol)
   const breakerContentTopY = terminals?.top ? center.y + terminals.top.y : breakerBounds.y
-  const labels = protectionAnnotationLayout(symbol)
+  const labels = protectionAnnotationLayout(symbol, railY)
   const polesLabel: TextShape = {
     id: deps.nextShapeId(),
     kind: 'text',
@@ -654,8 +654,9 @@ export const buildOneWireRowSection = (
       const leftReach = Math.max(0, slotX - bounds.x)
       const rightReach = Math.max(0, bounds.x + bounds.width - slotX)
       const centeredHalfWidth = Math.max(2, Math.min(leftReach, rightReach))
-      const from = slotX - centeredHalfWidth
-      const to = slotX + centeredHalfWidth
+      const terminals = oneWireSymbolTerminalInfo(symbol.path, symbol.scale)
+      const from = slotX + (terminals?.left?.x ?? -centeredHalfWidth)
+      const to = slotX + (terminals?.right?.x ?? centeredHalfWidth)
       if (from > cursor + 0.5) wireSegments.push({ from: cursor, to: from })
       cursor = Math.max(cursor, to)
       wireEndX = Math.max(wireEndX, cursor)

@@ -462,14 +462,17 @@ const applyProperties = (
           : '',
         'rated-current':
           isResidualBreaker
-            ? typeof electrical.breakerCurrentA === 'number' ? `${electrical.breakerCurrentA}A` : ''
+            ? typeof electrical.breakerCurrentA === 'number' ? `${electrical.breakerCurrentA}A` :
+              'breakerCurrentA' in payload.electrical ? '' : currentLabel
             : 'breakerCurrentA' in payload.electrical && typeof electrical.breakerCurrentA !== 'number'
               ? ''
               : breakerCurrentLabel(electrical.breakerCurrentA ?? currentLabel, electrical.breakerCurve),
         ...(isResidualBreaker
           ? {
               'residual-current':
-                typeof electrical.rcdSensitivityMa === 'number' ? `${electrical.rcdSensitivityMa}mA` : '',
+                typeof electrical.rcdSensitivityMa === 'number' ? `${electrical.rcdSensitivityMa}mA` :
+                  'rcdSensitivityMa' in payload.electrical ? '' :
+                    updated.symbolTextOverrides?.['residual-current'] ?? updated.symbolTextOverrides?.['desc:300mA'] ?? '300mA',
               'rcd-type': rcdTypeLabel(electrical.rcdType)
             }
           : {})

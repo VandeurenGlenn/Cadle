@@ -516,6 +516,7 @@ type TerminalSpec = {
   viewBox: { width: number; height: number }
   oneWireScale?: number
   onlyWithBattery?: boolean
+  sidePortsOnlyWithBattery?: boolean
   top?: Point
   bottom?: Point
   left?: Point
@@ -540,7 +541,9 @@ const TERMINAL_SPECS: Array<{ match: RegExp; spec: TerminalSpec }> = [
       viewBox: { width: 17.5861, height: 17.2479 },
       oneWireScale: ONE_WIRE_METER_SCALE,
       top: { x: 8.8167, y: 0.12 },
-      bottom: { x: 8.8167, y: 17.1279 }
+      bottom: { x: 8.8167, y: 17.1279 },
+      left: { x: 0.312756, y: 8.62395 },
+      right: { x: 17.320656, y: 8.62395 }
     }
   },
   {
@@ -563,6 +566,7 @@ const TERMINAL_SPECS: Array<{ match: RegExp; spec: TerminalSpec }> = [
     match: /photovoltaic devices \(≠arei\)\/(?:(?:bidirectional )?inverter|dc converter)\.svg$/i,
     spec: {
       viewBox: { width: 17.7579, height: 17.2579 },
+      sidePortsOnlyWithBattery: true,
       top: { x: 8.87895, y: 0.125 },
       bottom: { x: 8.87895, y: 17.1329 },
       left: { x: 0.375, y: 8.62895 },
@@ -692,10 +696,10 @@ export const oneWireSymbolPortInfo = (path: string, scale: number, axis?: Symbol
 export const oneWireSymbolUsesExplicitPorts = (path: string): boolean =>
   findSpec(path)?.connectionPortsOnly === true
 
-export const oneWireSymbolTerminalInfo = (path: string, scale: number, includeSidePorts = false): OneWireTerminalInfo | null => {
+export const oneWireSymbolTerminalInfo = (path: string, scale: number, hasBattery = false): OneWireTerminalInfo | null => {
   const spec = TERMINAL_SPECS.find(({ match }) => match.test(path))?.spec
-  if (!spec || (spec.onlyWithBattery && !includeSidePorts)) return null
-  if (!spec.top && !spec.bottom) includeSidePorts = true
+  if (!spec || (spec.onlyWithBattery && !hasBattery)) return null
+  const includeSidePorts = !spec.sidePortsOnlyWithBattery || hasBattery
   return {
     ...(spec.top ? { top: pointOffset(spec.viewBox, spec.top, renderedSymbolScale(path, scale)) } : {}),
     ...(spec.bottom ? { bottom: pointOffset(spec.viewBox, spec.bottom, renderedSymbolScale(path, scale)) } : {}),

@@ -7,6 +7,10 @@ import { paperTextBounds, paperTextLineHeight } from './paper-text-layout.js'
 import type { BindingLabelSide } from './symbol-layout.js'
 import { nextShapeId } from '../model/model.js'
 import { ONE_WIRE_CONDUCTOR_STROKE_WIDTH } from '../constants.js'
+import { boardCircuitKey } from '../circuit-analysis.js'
+import { oneWireBoardIdForShape } from './onewire-source-sync.js'
+import { presentConnectionLabels } from './connection-label-presentation.js'
+import type { ProjectCircuitSpecification } from '../../types.js'
 
 export const isOneWireFamilyLabel = (shape: Shape): shape is TextShape =>
   shape.kind === 'text' && shape.sourceLink?.role === 'label' &&
@@ -15,8 +19,10 @@ export const isOneWireFamilyLabel = (shape: Shape): shape is TextShape =>
 export const migrateOneWireBreakerPhaseLabels = (shapes: readonly Shape[]): Shape[] => {
   const key = (shape: Shape) => JSON.stringify([shape.groupId, shape.oneWireRailId, shape.sourceLink?.kind, shape.sourceLink?.id])
   const groups = new Map<string, { breakers: SymbolShape[]; currents: TextShape[] }>()
+  const feeds = new Map<string, number>()
   for (const shape of shapes) {
     if (!shape.groupId || !shape.sourceLink) continue
+    if (shape.kind === 'line' && shape.sourceLink.role === 'breaker-feed') feeds.set(key(shape), shape.start.y)
     const isBreaker = shape.kind === 'symbol' && shape.sourceLink.role === 'breaker'
     const isCurrent = shape.kind === 'text' && shape.sourceLink.role === 'breaker-current'
     if (!isBreaker && !isCurrent) continue
@@ -40,9 +46,14 @@ export const migrateOneWireBreakerPhaseLabels = (shapes: readonly Shape[]): Shap
     const description = breaker.symbolTextOverrides?.description ? protectionDescriptionLayout(breaker) : null
     const oldY = Math.max(layout.centerY + 33, description
       ? description.y + Math.max(0, description.lines.length - 1) * description.lineHeight + 28 : 0)
-    if (Math.abs(shape.position.x - layout.rightX) > 0.01 || Math.abs(shape.position.y - oldY) > 0.01) return shape
-    return { ...shape, position: { x: current.position.x,
-      y: current.position.y + paperTextLineHeight(18 * (current.scale ?? 1)) } }
+    const belowCurrent = current.position.y + paperTextLineHeight(18 * (current.scale ?? 1))
+    const besideBreaker = Math.abs(shape.position.x - layout.rightX) < 0.01 && Math.abs(shape.position.y - oldY) < 0.01
+    const belowRating = Math.abs(shape.position.x - current.position.x) < 0.01 && Math.abs(shape.position.y - belowCurrent) < 0.01
+    if (!besideBreaker && !belowRating) return shape
+    const phase = protectionAnnotationLayout(breaker, feeds.get(key(shape)))!.phase
+    const y = Math.max(belowCurrent, phase.y)
+    if (belowRating && Math.abs(shape.position.y - y) < 0.01) return shape
+    return { ...shape, position: { x: current.position.x, y } }
   })
 }
 
@@ -139,6 +150,42 @@ export const placeOneWireFamilyLabels = (
   })
 }
 
+/** Upgrade generated, previously centred captions without resetting manually moved labels. */
+export const migrateOneWireCableLabels = (shapes: Shape[], specs: Record<string, ProjectCircuitSpecification> = {}) => {
+  let next = shapes
+  for (const label of shapes) {
+    if (label.kind !== 'text' || !label.generationKey || label.locked || label.textAnchor !== 'middle' ||
+      label.sourceLink?.role !== 'cable-section' || label.rotation !== -90) continue
+    const family = label.sourceLink.id
+    const belongs = (s: Shape) => s.oneWireRailId === label.oneWireRailId && s.sourceLink?.kind === 'board' &&
+      s.sourceLink.id === family
+    const trunk = next.find((s): s is LineShape => s.kind === 'line' && belongs(s) && s.sourceLink?.role === 'trunk')
+    if (!trunk || Math.abs(label.position.x - trunk.start.x - 36) > 0.01) continue
+    const rows = next.flatMap((s) => s.kind === 'line' && s.sourceLink?.role === 'row-wire' &&
+      s.oneWireRailId === label.oneWireRailId && s.bindingId?.replace(/\d+$/, '') === family
+      ? [s.start, s.end].filter(p => Math.abs(p.x - trunk.start.x) < 0.01).map(p => p.y) : [])
+    if (Math.abs(label.position.y - (trunk.start.y + (rows.length ? Math.max(...rows) : trunk.end.y)) / 2) > 0.01) continue
+    const breaker = next.find((s): s is SymbolShape => s.kind === 'symbol' && belongs(s) && s.sourceLink?.role === 'breaker')
+    if (!breaker) continue
+    const board = oneWireBoardIdForShape(breaker, next)
+    const scopedKeys = board ? [boardCircuitKey(board, family)] :
+      Object.keys(specs).filter(key => key.startsWith('CIRCUIT:') && key.endsWith(`:${family}`))
+    const stored = scopedKeys.length === 1 ? specs[scopedKeys[0]] : undefined
+    const base = specs[family]
+    const fireClass = stored?.cableFireClass ?? (!base?.boardId || base.boardId === board ? base?.cableFireClass : undefined)
+      ?? trunk.connection?.fireClass ?? breaker.electrical?.cableFireClass
+    const group = next.filter(s => s.oneWireRailId === label.oneWireRailId &&
+      (belongs(s) || s.bindingId?.replace(/\d+$/, '') === family))
+    const captions = presentConnectionLabels(group.map(s => s === trunk && s.connection && fireClass !== undefined
+      ? { ...s, connection: { ...s.connection, fireClass } } : s))
+    const updated = new Map(spaceOneWireCircuitAnnotations(captions, family).shapes.map(s => [s.id, s]))
+    next = next.map(s => s.sourceLink?.kind === 'board' && s !== label && s !== trunk &&
+      !/^trunk-\d+$/.test(s.sourceLink.role ?? '') && s.sourceLink.role !== 'description'
+      ? s : updated.get(s.id) ?? s)
+  }
+  return next
+}
+
 // Compact protection values beside the drawn body; 3 mm around cable text.
 export const spaceOneWireCircuitAnnotations = (
   shapes: readonly Shape[],
@@ -161,16 +208,6 @@ export const spaceOneWireCircuitAnnotations = (
     const allRows = next.filter((shape) => belongs(shape) && shape.sourceLink?.kind !== 'board')
     const rows = allRows.filter((shape) => !shape.hidden)
     if (emptyOnly && allRows.length) continue
-    const cableCenterY = (items: readonly Shape[], trunk: LineShape): number => {
-      const junctionYs = items.flatMap((candidate) => {
-        if (candidate.kind !== 'line' || !belongs(candidate) || candidate.sourceLink?.role !== 'row-wire') return []
-        return [candidate.start, candidate.end]
-          .filter((point) => Math.abs(point.x - trunk.start.x) < 1e-8)
-          .map((point) => point.y)
-      })
-      const nearestRowY = junctionYs.length ? Math.max(...junctionYs) : trunk.end.y
-      return (trunk.start.y + nearestRowY) / 2
-    }
     const axisX = breaker.position.x + terminals.bottom.x
     const topY = breaker.position.y + terminals.top.y
     let trunk = next.find((shape): shape is LineShape =>
@@ -195,7 +232,9 @@ export const spaceOneWireCircuitAnnotations = (
       next.push(trunk)
       changed = true
     }
-    const labels = protectionAnnotationLayout(breaker)!
+    const feed = next.find((shape): shape is LineShape =>
+      shape.kind === 'line' && belongs(shape) && shape.sourceLink?.role === 'breaker-feed')
+    const labels = protectionAnnotationLayout(breaker, feed?.start.y)!
     const positionLabel = (shape: TextShape, x: number, y: number): TextShape => {
       if (Math.abs(shape.position.x - x) < 1e-8 && Math.abs(shape.position.y - y) < 1e-8) return shape
       changed = true
@@ -223,13 +262,10 @@ export const spaceOneWireCircuitAnnotations = (
         // The rotated letters extend left of their baseline. Keep them wholly
         // to the right of the conductor rather than printing across it.
         case 'cable-section': {
-          const trunk = next.find((candidate): candidate is LineShape =>
-            candidate.kind === 'line' && belongs(candidate) && /^trunk(?:-\d+)?$/.test(candidate.sourceLink?.role ?? '')
-          )
-          const cable = positionLabel(shape, axisX + 36, trunk ? cableCenterY(next, trunk) : topY - 24)
-          if (cable.textAnchor === 'middle') return cable
+          const cable = positionLabel(shape, axisX + 36, topY - 24)
+          if (cable.textAnchor === 'start') return cable
           changed = true
-          return { ...cable, textAnchor: 'middle' }
+          return { ...cable, textAnchor: 'start' }
         }
         default: return shape
       }
@@ -240,7 +276,7 @@ export const spaceOneWireCircuitAnnotations = (
       const box = oneWireLayoutBounds(shape)
       return box.y + box.height
     })) : trunk!.end.y
-    const delta = Math.min(0, 2 * (oneWireLayoutBounds(cable).y - 24 - bottom))
+    const delta = Math.min(0, oneWireLayoutBounds(cable).y - 24 - bottom)
     if (delta > -1e-8) continue
     changed = true
     next = next.map((shape): Shape => {
@@ -252,19 +288,6 @@ export const spaceOneWireCircuitAnnotations = (
       if ('position' in shape) return { ...shape, position: { ...shape.position, y: shape.position.y + delta } }
       return { ...shape, start: { ...shape.start, y: shape.start.y + delta }, end: { ...shape.end, y: shape.end.y + delta } }
     })
-    const shiftedTrunk = next.find((candidate): candidate is LineShape =>
-      candidate.kind === 'line' && belongs(candidate) && /^trunk(?:-\d+)?$/.test(candidate.sourceLink?.role ?? '')
-    )
-    const shiftedCable = next.find((candidate): candidate is TextShape =>
-      candidate.kind === 'text' && belongs(candidate) && candidate.sourceLink?.role === 'cable-section'
-    )
-    if (shiftedTrunk && shiftedCable) {
-      const y = cableCenterY(next, shiftedTrunk)
-      if (shiftedCable.position.y !== y || shiftedCable.textAnchor !== 'middle') {
-        next = next.map((candidate) => candidate === shiftedCable
-          ? { ...candidate, position: { ...candidate.position, y }, textAnchor: 'middle' } : candidate)
-      }
-    }
   }
   return { shapes: next, changed }
 }

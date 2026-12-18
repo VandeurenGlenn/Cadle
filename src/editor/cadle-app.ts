@@ -5237,7 +5237,8 @@ export class CadleApp extends LiteElement {
     monochrome = false,
     pageName?: string,
     pageKey?: string,
-    paperOverride?: PaperPresetConfig
+    paperOverride?: PaperPresetConfig,
+    showEnergyFlow = false
   ) {
     const exportPaper = paperOverride ?? this.#paperMeta()
     const exportFactor = viewBox ? viewBox.width / (exportPaper.widthMm * PAPER_WORLD_UNITS_PER_MM) : 1
@@ -5256,6 +5257,7 @@ export class CadleApp extends LiteElement {
       viewBox,
       symbolStrokeWidth: this.#symbolStrokeWidth,
       monochrome,
+      showEnergyFlow,
       pageName,
       pageKey
     }
@@ -5419,7 +5421,7 @@ export class CadleApp extends LiteElement {
         await this.#ensureSymbolMarkupReady()
 
         const exportViewBox = this.#exportViewBox(this.#worldWidth >= this.#worldHeight ? 'landscape' : 'portrait')
-        const svgString = this.#buildSvgDocument(exportViewBox ?? undefined, false, page.name, pageKey)
+        const svgString = this.#buildSvgDocument(exportViewBox ?? undefined, false, page.name, pageKey, undefined, true)
         const orientation: 'landscape' | 'portrait' = this.#worldWidth >= this.#worldHeight ? 'landscape' : 'portrait'
         const dataUrl = await rasterizePageSvgToPng(svgString, orientation, `Failed to render page ${page.name}`)
 

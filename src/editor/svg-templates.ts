@@ -784,8 +784,10 @@ export const drivewayOutlinesMarkup = (shapes: readonly Shape[], monochrome = fa
 
 const legendGap = 2 * PAPER_WORLD_UNITS_PER_MM
 
-const legendLayout = (shapes: readonly Shape[], availableHeight: number) => {
-  const entries = symbolLegendEntries(shapes)
+type ArrowLegend = readonly { caption: string; arrowPath: string }[]
+
+const legendLayout = (shapes: readonly Shape[], availableHeight: number, arrows: ArrowLegend = []) => {
+  const entries = [...symbolLegendEntries(shapes), ...arrows]
   const width = Math.max(256, Math.min(420, 96 + 14 * Math.max(0, ...entries.map(e => e.caption.length))))
   let x = 0, y = 40, height = 0
   const rows = entries.map(entry => {
@@ -800,34 +802,36 @@ const legendLayout = (shapes: readonly Shape[], availableHeight: number) => {
   return { rows, width: x + width, height }
 }
 
-export const clampLegendPosition = (point: Point, width: number, height: number, margin: number, shapes: readonly Shape[]): Point => {
+export const clampLegendPosition = (point: Point, width: number, height: number, margin: number, shapes: readonly Shape[], arrows: ArrowLegend = []): Point => {
   const area = pageLayout(width, height, margin).content
-  const size = legendLayout(shapes, area.height - 2 * legendGap)
+  const size = legendLayout(shapes, area.height - 2 * legendGap, arrows)
   return {
     x: Math.max(area.x + legendGap, Math.min(point.x, area.x + area.width - legendGap - size.width)),
     y: Math.max(area.y + legendGap, Math.min(point.y, area.y + area.height - legendGap - size.height))
   }
 }
 
-export const symbolLegendMarkup = (shapes: Shape[], width: number, height: number, margin?: number, position?: Point, editable = false): string => {
+export const symbolLegendMarkup = (shapes: Shape[], width: number, height: number, margin?: number, position?: Point, editable = false, arrows: ArrowLegend = []): string => {
   const area = pageLayout(width, height, margin).content
   const gap = legendGap
-  const { rows, width: w, height: h } = legendLayout(shapes, area.height - 2 * gap)
+  const { rows, width: w, height: h } = legendLayout(shapes, area.height - 2 * gap, arrows)
   if (!rows.length) return ''
   const render = ({ x, y }: Point) => `<g class="battery-legend" ${editable ? 'style="cursor:move" pointer-events="all"' : 'pointer-events="none"'} transform="translate(${x} ${y})" font-family="Segoe UI,Arial,sans-serif" fill="#111">
       <rect width="${w}" height="${h}" stroke="#777" stroke-width="1" fill="white"/>
       <text x="16" y="30" font-size="16" font-weight="600">LEGENDE</text>
       ${rows.map(row => {
-        const icon = getCachedSymbolSvg(row.path)
+        const icon = 'path' in row && getCachedSymbolSvg(row.path)
         const box = 'x="12" y="-28" width="56" height="56"'
-        const image = icon
+        const image = 'arrowPath' in row
+          ? `<g transform="translate(40 0)"><path d="M-26 0 H26" stroke="#111" stroke-width="2"/><path d="${row.arrowPath}" fill="#111"/></g>`
+          : icon
           ? `<svg ${box} viewBox="${escapeBindingLabelText(icon.viewBox).replaceAll('"', '&quot;')}">${icon.inner}</svg>`
           : `<image ${box} href="${escapeBindingLabelText(row.path).replaceAll('"', '&quot;')}"/>`
         return `<g class="legend-entry" transform="translate(${row.x} ${row.y})">${image}${row.lines.map((line, i) =>
           `<text x="82" y="${7 + 24 * (i - (row.lines.length - 1) / 2)}" font-size="20">${escapeBindingLabelText(line)}</text>`).join('')}</g>`
       }).join('')}
     </g>`
-  if (position) return render(clampLegendPosition(position, width, height, margin, shapes))
+  if (position) return render(clampLegendPosition(position, width, height, margin, shapes, arrows))
   const visible = shapes.filter(s => !s.hidden)
   const occupied = visible.map(shape => {
     const box = oneWireLayoutBounds(shape)

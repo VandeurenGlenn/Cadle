@@ -1,3 +1,4 @@
+import { energyFlowArrows } from './energy-flow-arrows.js'
 import { wallJunctionMarkup } from '../layout/wall-junctions.js'
 import { escapeHtml, lineMetrics, shapeBounds, slidingDoorGeometry, slidingWindowGeometry } from '../../editor/model/model.js'
 import { renderedSymbolScale } from '../../editor/model/symbol-scale.js'
@@ -574,6 +575,7 @@ export const buildSvgDocument = (options: {
   symbolStrokeWidth?: number
   viewBox?: { x: number; y: number; width: number; height: number }
   monochrome?: boolean
+  showEnergyFlow?: boolean
 }): string => {
   const groupedMarkup = (shapes: Shape[]) => {
     const heatingScale = options.drawingScale ?? options.shapes.find((shape) => shape.heating?.kind === 'zone')?.heating?.drawingScale
@@ -621,8 +623,6 @@ export const buildSvgDocument = (options: {
       !(shape.kind === 'rect' && (isStairVariant(shape.variant) || shape.variant === 'driveway-route')))
   )
   const symbolMarkup = groupedMarkup(options.shapes.filter((shape) => shape.kind === 'symbol'))
-  const labelMarkup = roomLabelsMarkup(options.shapes) + bindingLabelsMarkup(options.shapes) +
-    symbolLegendMarkup(options.shapes, options.worldWidth, options.worldHeight, options.printMargin, options.legendPosition)
   const shell =
     typeof window !== 'undefined'
       ? (window as unknown as {
@@ -633,6 +633,10 @@ export const buildSvgDocument = (options: {
   const project = options.project ?? shell.cadleShell?.project ?? null
   const pageName = options.pageName ?? shell.cadleShell?.currentPageName ?? ''
   const pageKey = options.pageKey ?? shell.cadleShell?.loadedPage ?? ''
+  const arrows = options.showEnergyFlow && project?.pages?.[pageKey]?.pageType === 'onewire'
+    ? energyFlowArrows(options.shapes) : undefined
+  const labelMarkup = roomLabelsMarkup(options.shapes) + bindingLabelsMarkup(options.shapes) +
+    symbolLegendMarkup(options.shapes, options.worldWidth, options.worldHeight, options.printMargin, options.legendPosition, false, arrows?.legend)
   const titleBlockMarkup = buildProjectTitleBlockMarkup(
     project,
     pageName,
@@ -645,7 +649,7 @@ export const buildSvgDocument = (options: {
     options.printMargin,
     options.drawingScale
   )
-  const markup = `${drivewayMarkup}${wallMarkup}${wallOpeningCuts}${stairMarkup}${nonSymbolMarkup}${symbolMarkup}${labelMarkup}${titleBlockMarkup}`
+  const markup = `${drivewayMarkup}${wallMarkup}${wallOpeningCuts}${stairMarkup}${nonSymbolMarkup}${arrows?.markup ?? ''}${symbolMarkup}${labelMarkup}${titleBlockMarkup}`
   const exportStyle = options.monochrome ? EXPORT_STYLE_BLOCK_MONO : EXPORT_STYLE_BLOCK
   const defs = `<style><![CDATA[${exportStyle}]]></style>${drivewayPatterns(options.monochrome)}${stairReadabilityMaskMarkup(options.shapes)}`
   return `

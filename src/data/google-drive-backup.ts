@@ -1,3 +1,4 @@
+import { checkDriveProjects, finishRevision, pendingRevision } from './project-safety.js'
 import {
   BACKUP_FILE_NAME,
   createProjectBackup,
@@ -44,7 +45,8 @@ let scriptPromise: Promise<void> | undefined
 let accessToken = ''
 let accessTokenExpiresAt = 0
 let exitBackupInstalled = false
-let exitBackupStarted = false
+let timer: number | undefined
+let upload: Promise<ProjectBackup> | undefined
 
 const notifyAuthRequired = () => {
   if (
@@ -71,8 +73,10 @@ export const readGoogleDriveRetention = (): GoogleDriveRetention => {
 export const writeGoogleDriveRetention = (value: GoogleDriveRetention) =>
   localStorage.setItem(GOOGLE_DRIVE_RETENTION_KEY, String(value))
 export const readGoogleDriveExitBackup = () => localStorage.getItem(GOOGLE_DRIVE_EXIT_BACKUP_KEY) !== 'false'
-export const writeGoogleDriveExitBackup = (enabled: boolean) =>
+export const writeGoogleDriveExitBackup = (enabled: boolean) => {
   localStorage.setItem(GOOGLE_DRIVE_EXIT_BACKUP_KEY, String(enabled))
+  if (enabled) scheduleBackup()
+}
 
 const loadIdentityServices = (): Promise<void> => {
   if (window.google?.accounts.oauth2) return Promise.resolve()
@@ -204,10 +208,13 @@ const multipartBody = (backup: ProjectBackup, boundary: string, folderId: string
 
 export const connectGoogleDrive = async (): Promise<void> => {
   await requestAccessToken(true)
+  scheduleBackup()
 }
 
-export const backupToGoogleDrive = async (): Promise<ProjectBackup> => {
+const uploadProjects = async (): Promise<ProjectBackup> => {
+  const revision = pendingRevision()
   const backup = await createProjectBackup()
+  checkDriveProjects(backup.projects.map(entry => entry.projectKey))
   const folder = await ensureBackupFolder()
   const boundary = `cadle_${crypto.randomUUID()}`
   await driveFetch(`${DRIVE_UPLOAD_API}?uploadType=multipart`, {
@@ -217,7 +224,15 @@ export const backupToGoogleDrive = async (): Promise<ProjectBackup> => {
   })
   await pruneDriveBackups(folder.id, readGoogleDriveRetention())
   markBackupCompleted(backup.createdAt)
+  finishRevision(revision)
   return backup
+}
+
+export const backupToGoogleDrive = () => {
+  if (!upload) {
+    upload = uploadProjects().finally(() => { upload = undefined })
+  }
+  return upload
 }
 
 export const readBackupFromGoogleDrive = async (): Promise<ProjectBackup> => {
@@ -243,30 +258,45 @@ export const disconnectGoogleDrive = async (): Promise<void> => {
   localStorage.removeItem(GOOGLE_DRIVE_CONNECTED_KEY)
 }
 
-const tryExitBackup = () => {
-  if (
-    exitBackupStarted ||
-    !readGoogleDriveExitBackup() ||
-    !googleDriveWasConnected() ||
-    !accessToken ||
-    Date.now() >= accessTokenExpiresAt
-  ) return
-  exitBackupStarted = true
-  void backupToGoogleDrive().catch((error) => {
-    console.warn('Drive-back-up bij afsluiten is niet voltooid', error)
+const automaticEnabled = () => readGoogleDriveExitBackup() && googleDriveWasConnected()
+
+const scheduleBackup = () => {
+  if (timer !== undefined || !automaticEnabled() || !pendingRevision()) return
+  // Bound the delay even when the editor saves continuously.
+  timer = window.setTimeout(tryAutomaticBackup, 60_000)
+}
+
+const tryAutomaticBackup = () => {
+  window.clearTimeout(timer)
+  timer = undefined
+  if (!automaticEnabled() || !pendingRevision()) return
+  if (!accessToken || Date.now() >= accessTokenExpiresAt) {
+    notifyAuthRequired()
+    return
+  }
+  if (upload) {
+    scheduleBackup()
+    return
+  }
+  void backupToGoogleDrive().then(scheduleBackup).catch(error => {
+    console.warn('Automatische Drive-back-up mislukt', error)
+    window.dispatchEvent(new Event('cadle-drive-backup-failed'))
   })
 }
 
 export const installGoogleDriveExitBackup = () => {
   if (exitBackupInstalled) return
   exitBackupInstalled = true
+  window.addEventListener('cadle-project-saved', scheduleBackup)
+  window.addEventListener('online', scheduleBackup)
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') tryExitBackup()
+    if (document.visibilityState === 'hidden') tryAutomaticBackup()
     else {
-      exitBackupStarted = false
       notifyAuthRequired()
+      scheduleBackup()
     }
   })
-  window.addEventListener('pagehide', tryExitBackup)
+  window.addEventListener('pagehide', tryAutomaticBackup)
   queueMicrotask(notifyAuthRequired)
+  scheduleBackup()
 }

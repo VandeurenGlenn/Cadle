@@ -1,3 +1,4 @@
+import { forgetProject, projectSaved, rememberProject, requestProjectPersistence } from '../data/project-safety.js'
 import Storage from '@leofcoin/storage'
 import type { PDFImporter } from '../elements/pdf-importer.js'
 import { Project, ProjectInput, type PageType, UUID } from '../types.js'
@@ -12,11 +13,32 @@ export const projectDataStore = new Storage('project-data', 'cadle')
 await projectStore.init()
 await projectDataStore.init()
 
-/** */
+export const projectPersistence = requestProjectPersistence()
+
 export const getProjects = async () => {
+  const files = new Set<string>(await projectDataStore.keys())
   const projects: [string, string][] = []
   for await (const [key, projectName] of await projectStore.iterate()) {
-    projects.push([key, await (await projectName.getFile()).text()])
+    rememberProject(key)
+    if (!files.has(key)) continue
+    try {
+      const name = await (await projectName.getFile()).text()
+      if (!name) continue
+      projects.push([key, name])
+      files.delete(key)
+    } catch (error) {
+      console.warn('Projectnaam niet leesbaar', error)
+    }
+  }
+  // Recover names in memory without modifying any source file during a scan.
+  for (const key of files) {
+    rememberProject(key)
+    try {
+      const project = await getProjectData(key as UUID)
+      if (project.name && project.pages) projects.push([key, project.name])
+    } catch (error) {
+      console.warn('Project niet leesbaar', error)
+    }
   }
   return projects
 }
@@ -26,8 +48,11 @@ export const getProjectData = async (uuid: UUID): Promise<Project> => {
   return project.uuid === uuid ? project : { ...project, uuid }
 }
 
-export const setProjectData = (uuid: UUID, project: Project) =>
-  projectDataStore.put(uuid, JSON.stringify({ ...project, uuid }))
+export const setProjectData = async (uuid: UUID, project: Project) => {
+  const saved = await projectDataStore.put(uuid, JSON.stringify({ ...project, uuid }))
+  projectSaved(uuid)
+  return saved
+}
 
 export const keys = () => projectStore.keys()
 
@@ -36,6 +61,7 @@ export const get = (key) => projectStore.get(key)
 export const del = async (key: string) => {
   await projectStore.delete(key)
   await projectDataStore.delete(key)
+  forgetProject(key)
 }
 
 export const renameProject = async (key: string, nextName: string) => {
@@ -67,6 +93,7 @@ export const create = async (project: ProjectInput, pageName: string) => {
   const _project = { creationTime, ...project, uuid, pages }
   await projectDataStore.put(uuid, JSON.stringify(_project))
   await projectStore.put(uuid, project.name)
+  projectSaved(uuid)
 
   cadleShell.projects = await getProjects()
   cadleShell.project = (await getProjectData(uuid as UUID)) as Project
@@ -119,6 +146,7 @@ export const importProjectPayload = async (payload: Project & { projectKey?: str
   }
   await projectDataStore.put(projectKey, JSON.stringify(project))
   await projectStore.put(projectKey, project.name)
+  projectSaved(projectKey)
   cadleShell.projects = await getProjects()
   return true
 }

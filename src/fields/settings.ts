@@ -173,8 +173,8 @@ export class SettingsField extends LiteElement {
     this.#driveBackupOnExit = (event.target as HTMLInputElement).checked
     writeGoogleDriveExitBackup(this.#driveBackupOnExit)
     this.#message = this.#driveBackupOnExit
-      ? 'Automatische Drive-back-up bij afsluiten is ingeschakeld.'
-      : 'Automatische Drive-back-up bij afsluiten is uitgeschakeld.'
+      ? 'Automatische Drive-back-up is ingeschakeld.'
+      : 'Automatische Drive-back-up is uitgeschakeld.'
     this.#error = false
     this.requestRender()
   }
@@ -215,7 +215,7 @@ export class SettingsField extends LiteElement {
               </select>
             </label>
             <label class="setting-row">
-              <div class="setting-copy"><strong>Back-up bij afsluiten</strong><span>Maakt automatisch een Drive-back-up wanneer Cadle sluit of naar de achtergrond gaat, zolang de Google-sessie actief is.</span></div>
+              <div class="setting-copy"><strong>Automatische Drive-back-up</strong><span>Start één minuut na de eerste wijziging of eerder wanneer Cadle naar de achtergrond gaat. Vereist een actieve Google-sessie.</span></div>
               <input type="checkbox" role="switch" .checked=${this.#driveBackupOnExit} @change=${this.#onDriveExitBackupChange} />
             </label>
             <div class="setting-row">

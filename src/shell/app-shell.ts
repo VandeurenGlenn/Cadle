@@ -1537,6 +1537,7 @@ export class AppShell extends LiteElement {
     }
     if (super.connectedCallback) await super.connectedCallback()
     window.addEventListener('cadle-google-drive-auth-required', this.#onGoogleDriveAuthRequired)
+    window.addEventListener('cadle-drive-backup-failed', this.#onDriveFailure)
     installGoogleDriveExitBackup()
     // const entries = await this.projectStore.entries()
     // for (const [key, value] of entries) {
@@ -1588,6 +1589,7 @@ export class AppShell extends LiteElement {
     this.#broadcastPresence(undefined, true)
     this._presence.disconnect()
     window.removeEventListener('hashchange', this.#onhashchange)
+    window.removeEventListener('cadle-drive-backup-failed', this.#onDriveFailure)
     window.removeEventListener('cadle-google-drive-auth-required', this.#onGoogleDriveAuthRequired)
     window.removeEventListener('focus', this.#checkServiceWorkerUpdate)
     if ('serviceWorker' in navigator) {
@@ -1597,6 +1599,13 @@ export class AppShell extends LiteElement {
     this.#serviceWorkerController = null
     pubsub.unsubscribe('editor.selection.changed', this.#onEditorSelectionChanged)
     if (super.disconnectedCallback) super.disconnectedCallback()
+  }
+
+  @property({ type: Boolean, attribute: false })
+  accessor driveBackupFailed = false
+
+  #onDriveFailure = () => {
+    this.driveBackupFailed = true
   }
 
   #onGoogleDriveAuthRequired = () => {
@@ -1622,7 +1631,7 @@ export class AppShell extends LiteElement {
         <custom-icon icon="cloud_off"></custom-icon>
         <div>
           <strong>Google Drive opnieuw aanmelden</strong
-          ><span>Je sessie is verlopen. Meld opnieuw aan zodat back-ups bij afsluiten blijven werken.</span>
+          ><span>Je sessie is verlopen. Meld opnieuw aan zodat automatische back-ups blijven werken.</span>
         </div>
         <button
           type="button"
@@ -1644,6 +1653,11 @@ export class AppShell extends LiteElement {
     return html`
       <div class="app-notices">
         ${this.#googleDriveAuthNotice()}
+        ${this.driveBackupFailed ? html`<aside class="app-notice drive-auth-notice" role="alert">
+          <div><strong>Drive-back-up mislukt</strong><span>Controleer je projecten en maak een aparte kopie via Instellingen.</span></div>
+          <button type="button" @click=${() => (location.hash = '#!/settings')}>Instellingen</button>
+          <button class="notice-close" type="button" aria-label="Melding sluiten" @click=${() => (this.driveBackupFailed = false)}>×</button>
+        </aside>` : ''}
         ${this._serviceWorkerUpdateReady
           ? html`
               <aside

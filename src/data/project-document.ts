@@ -99,23 +99,16 @@ const firstPageKey = (project: Project): UUID | null => {
   return first ? (first[0] as UUID) : null
 }
 
-const ensureProjectExists = async (projectKey: UUID): Promise<void> => {
+const loadProject = async (key: UUID): Promise<Project> => {
   try {
-    const project = await getProjectData(projectKey)
-    if (Object.keys(project.pages ?? {}).length > 0) return
-
-    project.pages = {
-      [DEFAULT_PAGE_KEY]: createDefaultPage()
-    }
-    await setProjectData(projectKey, project)
-  } catch {
-    const nextProject = createDefaultProject()
-    if (projectKey !== DEFAULT_PROJECT_KEY) {
-      nextProject.uuid = projectKey
-    }
-
-    await projectDataStore.put(projectKey, JSON.stringify(nextProject))
-    await projectStore.put(projectKey, nextProject.name)
+    return await getProjectData(key)
+  } catch (error) {
+    // Only bootstrap the unnamed editor. Never replace a failed read with a blank drawing.
+    if (key !== DEFAULT_PROJECT_KEY || (error as DOMException)?.name !== 'NotFoundError') throw error
+    const project = createDefaultProject()
+    await projectDataStore.put(key, JSON.stringify(project))
+    await projectStore.put(key, project.name)
+    return project
   }
 }
 
@@ -133,8 +126,7 @@ export const loadNativeState = async (overrides?: { projectKey?: UUID; pageKey?:
   const projectKey = overrides?.projectKey ?? hashProjectKey ?? DEFAULT_PROJECT_KEY
   const requestedPageKey = overrides?.pageKey ?? hashPageKey ?? DEFAULT_PAGE_KEY
 
-  await ensureProjectExists(projectKey)
-  const project = await getProjectData(projectKey)
+  const project = await loadProject(projectKey)
   if (Object.keys(project.pages ?? {}).length === 0) {
     project.pages = {
       [requestedPageKey]: createDefaultPage()

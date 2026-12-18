@@ -1,3 +1,4 @@
+import { SAMPLE_KEY } from './project-safety.js'
 import { projectDataStore, projectStore } from '../api/project.js'
 import { ONE_WIRE_SOCKET_SYMBOL_PATH } from '../editor/constants.js'
 import { buildKamrailCircuitBundle } from '../editor/layout/onewire-helpers.js'
@@ -9,7 +10,7 @@ import type { NativeDocumentState } from '../editor/model/document-state.js'
 import type { LineShape, Shape, SymbolShape } from '../editor/model/types.js'
 import type { OneWireTopologyPlan, Project, ProjectCircuitSpecification, UUID } from '../types.js'
 
-export const VISUAL_TEST_PROJECT_KEY = '00000000-0000-4000-8000-000000000101' as UUID
+export const VISUAL_TEST_PROJECT_KEY = SAMPLE_KEY as UUID
 export const VISUAL_TEST_GROUND_PAGE_KEY = '00000000-0000-4000-8000-000000000102' as UUID
 export const VISUAL_TEST_ONEWIRE_PAGE_KEY = '00000000-0000-4000-8000-000000000103' as UUID
 export const VISUAL_TEST_ONEWIRE_CIRCUITS_PAGE_KEY = '00000000-0000-4000-8000-000000000104' as UUID
@@ -565,6 +566,7 @@ export const createVisualTestProject = (): Project => ({
 })
 
 export const ensureVisualTestProject = async (): Promise<void> => {
+  if ((await projectDataStore.keys()).includes(VISUAL_TEST_PROJECT_KEY)) return
   const project = createVisualTestProject()
   await projectDataStore.put(VISUAL_TEST_PROJECT_KEY, JSON.stringify(project))
   await projectStore.put(VISUAL_TEST_PROJECT_KEY, VISUAL_TEST_PROJECT_NAME)

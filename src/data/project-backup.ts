@@ -1,3 +1,4 @@
+import { rememberProject } from './project-safety.js'
 import type { Project, UUID } from '../types.js'
 import { getProjectData, getProjects, projectDataStore, projectStore } from '../api/project.js'
 
@@ -69,6 +70,7 @@ export const restoreProjectBackup = async (backup: ProjectBackup): Promise<numbe
   for (const { projectKey, project } of validated.projects) {
     await projectDataStore.put(projectKey, JSON.stringify(project))
     await projectStore.put(projectKey, project.name)
+    rememberProject(projectKey)
   }
   return validated.projects.length
 }

@@ -9,7 +9,8 @@ import '@vandeurenglenn/lite-elements/list-item.js'
 import '@vandeurenglenn/lite-elements/icon-button.js'
 import '@vandeurenglenn/flex-elements/container.js'
 import { CustomDropdown } from '@vandeurenglenn/lite-elements/dropdown.js'
-import { del, getProjects, renameProject, upload } from '../api/project.js'
+import { missingProjects } from '../data/project-safety.js'
+import { del, getProjects, projectPersistence, renameProject, upload } from '../api/project.js'
 import { ensureVisualTestProject } from '../data/visual-test-project.js'
 import pubsub from '../pubsub.js'
 import { chooseProjectSparkIndex, PROJECT_SPARKS } from './project-sparks.js'
@@ -32,6 +33,9 @@ export class ProjectsField extends LiteElement {
 
   @query('.contextmenu')
   accessor contextmenu!: CustomDropdown
+
+  @property({ attribute: false })
+  accessor storageWarning = ''
 
   _currentSelected
   _transitionEnd?: () => void
@@ -57,10 +61,17 @@ export class ProjectsField extends LiteElement {
     // immediately so shell state emitted while project storage is loading is not lost.
     pubsub.subscribe('shell.reopen-previous-project-prompt', this.#onReopenPreviousProjectPrompt)
     try {
-      await ensureVisualTestProject()
+      await ensureVisualTestProject().catch(error => console.warn('Voorbeeld niet beschikbaar', error))
       this.projects = await getProjects()
+      const missing = missingProjects(this.projects.map(([key]) => key))
+      if (missing.length) {
+        this.storageWarning = 'Er ontbreken lokale projecten. Automatische Drive-back-ups zijn gepauzeerd. Controleer je back-ups in Instellingen.'
+      } else if (!(await projectPersistence)) {
+        this.storageWarning = 'De browser kan lokale projecten opruimen bij ruimtegebrek. Bewaar ook een back-up buiten de browser.'
+      }
     } catch (error) {
       console.error('Failed to load projects', error)
+      this.storageWarning = 'Cadle kan de lokale projectlijst niet lezen. Wis geen sitegegevens.'
       this.projects = []
     } finally {
       this.projectsLoaded = true
@@ -580,7 +591,10 @@ export class ProjectsField extends LiteElement {
         </section>
 
         <div class="projects-panel">
-          ${this.projectsLoaded && this.projects?.length === 0
+          ${this.storageWarning ? html`<section class="welcome-bubble" role="alert">
+            <p>${this.storageWarning}</p><a href="#!/settings" style="color:inherit">Back-ups beheren</a>
+          </section>` : ''}
+          ${!this.storageWarning && this.projectsLoaded && this.projects?.length === 0
             ? html`<section class="welcome-bubble">
                 <h3>Welcome to Cadle</h3>
                 <p>Start by creating a project or uploading an existing one.</p>

@@ -45,7 +45,7 @@ const sigBox = (
   title: string,
   name: string,
   signatureUrl: string,
-  role: 'installer' | 'customer' | 'inspector'
+  role: 'installer' | 'inspector'
 ): string => {
   const signatureMarkup = signatureUrl
     ? `<image data-project-signature="${role}" href="${ea(signatureUrl)}" x="${x + 12}" y="${y + 10}" width="${w - 24}" height="${h - 23}" preserveAspectRatio="xMidYMid meet"/>`
@@ -80,7 +80,6 @@ export const buildIntroPageSvg = (project: Project | null): string => {
     : '—'
   const logoUrl = project?.logoUrl?.trim() ?? ''
   const installerSignatureUrl = project?.installerSignatureUrl?.trim() ?? ''
-  const customerSignatureUrl = project?.customerSignatureUrl?.trim() ?? ''
   const companyBrand = company !== '—' ? company.replace(/\s+BV$/i, '') : 'CADLE'
   const dimacLogo = /^DIMAC(?:\s|$)/i.test(project?.company?.trim() ?? '')
     ? getCachedSymbolSvg('assets/dimac.svg')
@@ -130,9 +129,7 @@ export const buildIntroPageSvg = (project: Project | null): string => {
   ${field(204, 125, 'AARDING', earthingSystem)}
 
   ${sigBox(8, 144, 137, 48, 'HANDTEKENING INSTALLATEUR', installerName, installerSignatureUrl, 'installer')}
-  ${customerSignatureUrl
-    ? sigBox(152, 144, 137, 48, 'HANDTEKENING EIGENAAR', customerName, customerSignatureUrl, 'customer')
-    : sigBox(152, 144, 137, 48, 'ERKEND ORGANISME', 'DATUM EN HANDTEKENING', '', 'inspector')}
+  ${sigBox(152, 144, 137, 48, 'ERKEND ORGANISME', 'DATUM EN HANDTEKENING', '', 'inspector')}
   ${tx(8, 201, 'Gegenereerd door Cadle', { size: 2.5, fill: colors.muted })}
   ${tx(289, 201, e(project?.name), { size: 2.5, weight: 600, fill: colors.muted, anchor: 'end' })}
 </svg>`

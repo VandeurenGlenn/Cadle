@@ -19,13 +19,14 @@ test('keeps missing technical fields empty and omits the edition block', () => {
   assert.match(svg, /Gegenereerd door Cadle/)
 })
 
-test('places stored installer and customer signatures in their introduction boxes', () => {
+test('keeps the inspection signature box when an owner signature is stored', () => {
   const svg = buildIntroPageSvg({
     installerSignatureUrl: 'data:image/png;base64,aW5zdGFsbGVy',
     customerSignatureUrl: 'data:image/png;base64,Y3VzdG9tZXI='
   } as Project)
 
   assert.match(svg, /data-project-signature="installer"/)
-  assert.match(svg, /data-project-signature="customer"/)
+  assert.match(svg, /ERKEND ORGANISME/)
+  assert.doesNotMatch(svg, /HANDTEKENING EIGENAAR|data-project-signature="customer"|Y3VzdG9tZXI=/)
   assert.match(svg, /preserveAspectRatio="xMidYMid meet"/)
 })

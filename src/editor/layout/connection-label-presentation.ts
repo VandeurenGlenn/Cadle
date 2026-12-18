@@ -1,6 +1,7 @@
 import type { ElectricalConnection } from '../model/electrical-connection.js'
 import { cableLabelText, withCableFireClass } from '../model/cable-designation.js'
 import type { Shape, TextShape } from '../model/types.js'
+import { CABLE_LABEL_LIFT } from './protection-label-layout.js'
 import { PAPER_WORLD_UNITS_PER_MM } from '../constants.js'
 
 /** Match upward RCD feeds to the nearest circuit caption on their own rail. */
@@ -16,10 +17,10 @@ export const alignDifferentialCableLabels = (shapes: readonly Shape[]): Shape[] 
     const x = shape.start.x + 36
     const nearest = captions.reduce<TextShape | undefined>((best, caption) => {
       if (!shape.oneWireRailId || caption.oneWireRailId !== shape.oneWireRailId ||
-        Math.abs(caption.position.y - shape.start.y) > 3 * PAPER_WORLD_UNITS_PER_MM) return best
+        Math.abs(caption.position.y - shape.start.y) > 3 * PAPER_WORLD_UNITS_PER_MM + CABLE_LABEL_LIFT) return best
       return !best || Math.abs(caption.position.x - x) < Math.abs(best.position.x - x) ? caption : best
     }, undefined)
-    return { ...shape, cableLabelPosition: { x, y: nearest?.position.y ?? shape.start.y } }
+    return { ...shape, cableLabelPosition: { x, y: nearest?.position.y ?? shape.start.y - CABLE_LABEL_LIFT } }
   })
 }
 

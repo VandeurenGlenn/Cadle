@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { LineShape, Shape, SymbolShape } from '../src/editor/model/types.js'
 import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors, positionOneWireSymbolForConnection, repairGeneratedOneWireContacts } from '../src/editor/layout/onewire-connections.js'
-import { findConnectionIssues } from '../src/editor/layout/connection-issues.js'
+import { findConnectionIssues, repairRoundedDeviceContacts } from '../src/editor/layout/connection-issues.js'
 import { alignLegacyRailProtections, removeRedundantRailAttachments } from '../src/editor/interaction/connected-conductors.js'
 import { oneWireSymbolBounds, oneWireSymbolNodeInfo, oneWireSymbolTerminalInfo } from '../src/editor/layout/onewire-symbol-nodes.js'
 import { buildOneWireCircuit } from '../src/editor/layout/onewire-builder.js'
@@ -432,5 +432,36 @@ test('double pushbutton ports touch the actual circle edges in its source SVG', 
       assert.ok(Math.abs(anchors[index].point.x - (100 + (contact.x - 13.68 / 2) * factor)) < 1e-8)
       assert.ok(Math.abs(anchors[index].point.y - (200 + (contact.y - 8.74394 / 2) * factor)) < 1e-8)
     }
+  }
+})
+
+test('rounded manual meter rows and inverter trunk snap to exact contacts without affecting junctions or real gaps', () => {
+  const meter = symbol('symbols/Consumption appliances/kWh meter.svg', { scale: 2, position: { x: 143.15117, y: 100.22236 } })
+  const wire: LineShape = { id: 'wire', kind: 'line', start: { x: 0, y: 100 }, end: { x: 120, y: 100 }, connection: { kind: 'wire' } }
+  const port = oneWireSymbolConnectionAnchors(meter).find(a => a.side === 'left')!.point
+  const fixed = repairRoundedDeviceContacts([wire, meter])
+  assert.deepEqual(fixed[0], { ...wire, end: port })
+  assert.equal(repairRoundedDeviceContacts(fixed), fixed)
+  assert.deepEqual(findConnectionIssues(fixed).map(i => i.endpoint), ['start'])
+  const junction = { ...wire, id: 'branch', start: wire.end, end: { x: 120, y: 500 } }
+  for (const shapes of [[wire, meter, junction], [{ ...wire, locked: true }, meter],
+    [wire, meter, { ...meter, id: 'duplicate' }], [{ ...wire, end: { x: 117, y: 100 } }, meter]]) {
+    assert.equal(repairRoundedDeviceContacts(shapes), shapes)
+  }
+  const inverter = symbol('symbols/Photovoltaic devices (≠AREI)/Inverter.svg', { scale: 1.8 })
+  const bottom = oneWireSymbolConnectionAnchors(inverter).find(a => a.side === 'bottom')!.point
+  const trunk: LineShape = { ...wire, start: { x: 101, y: 400 }, end: { x: 101, y: bottom.y - 1 },
+    connection: { kind: 'cable' }, sourceLink: { kind: 'board', id: 'A', role: 'trunk' } }
+  assert.deepEqual(repairRoundedDeviceContacts([trunk, inverter])[0], { ...trunk, end: bottom })
+})
+
+test('only a directly labelled outgoing circuit is treated as a sheet reference', () => {
+  const line: LineShape = { id: 'trunk', kind: 'line', start: { x: 100, y: 400 }, end: { x: 100, y: 200 },
+    connection: { kind: 'cable' }, sourceLink: { kind: 'board', id: 'B', role: 'trunk' } }
+  const label = { id: 'ref', kind: 'text' as const, text: 'Kelder (DEEL 4)', position: { x: 36, y: 186 }, scale: 1 }
+  assert.deepEqual(findConnectionIssues([line, label]).map(i => i.endpoint), ['start'])
+  for (const other of [{ ...label, text: 'Kelder' }, { ...label, hidden: true },
+    { ...label, position: { x: 180, y: 186 } }, { ...label, position: { x: 36, y: 120 } }]) {
+    assert.equal(findConnectionIssues([line, other]).length, 2)
   }
 })

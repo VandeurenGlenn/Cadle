@@ -127,7 +127,7 @@ import {
 import { translateShape } from './interaction/shape-transforms.js'
 import { alignLegacyRailProtections, connectedOneWireBranchOwners, followConnectedConductors, isOneWireDistributionProtection, removeRedundantRailAttachments } from './interaction/connected-conductors.js'
 import { createOneWireSourceResolver, oneWireBoardIdForShape, oneWireCircuitBoardShapes, oneWireSourceSignature } from './layout/onewire-source-sync.js'
-import { findConnectionIssues, type ConnectionIssue } from './layout/connection-issues.js'
+import { findConnectionIssues, repairRoundedDeviceContacts, type ConnectionIssue } from './layout/connection-issues.js'
 import { paginateOneWireCircuits } from './layout/onewire-overflow.js'
 import {
   buildKamrailCircuitBundle,
@@ -1461,7 +1461,7 @@ export class CadleApp extends LiteElement {
           synced = result.shapes
           if (result.changed) repairedEmptyFamilies.add(family)
         }
-        const sourceChanged = synced.length !== this.#document.shapes.length ||
+        const sourceChanged = this.#documentSizeMigrated || synced.length !== this.#document.shapes.length ||
           synced.some((shape, index) => shape !== this.#document.shapes[index])
         if (sourceChanged) {
           const previousById = new Map(this.#document.shapes.map((shape) => [shape.id, shape]))
@@ -1651,6 +1651,14 @@ export class CadleApp extends LiteElement {
       const addedDifferentialWires = withDifferentialWires !== migratedShapes
       if (removedReferences || incomingCable.changed || addedDifferentialWires) {
         this.#document.shapes = withDifferentialWires
+        this.#documentSizeMigrated = true
+      }
+    }
+    if (pageType === 'onewire') {
+      // A restored page can skip project sync or already have the current layout version.
+      const repaired = repairRoundedDeviceContacts(this.#document.shapes)
+      if (repaired.some((shape, index) => shape !== this.#document.shapes[index])) {
+        this.#document.shapes = repaired
         this.#documentSizeMigrated = true
       }
     }
@@ -7803,6 +7811,9 @@ export class CadleApp extends LiteElement {
             ? this.#bindOpeningToWall(draftShape)
             : draftShape
         this.#document.shapes.push(committedShape)
+        if (committedShape.kind === 'line' && committedShape.connection && this.#project?.pages[this.#pageKey]?.pageType === 'onewire') {
+          this.#document.shapes = repairRoundedDeviceContacts(this.#document.shapes)
+        }
         this.#document.selectedId = committedShape.id
         this.#document.selectedIds = new Set([committedShape.id])
         this.#pushHistory()

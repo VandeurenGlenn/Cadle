@@ -1,7 +1,7 @@
 import type { LineShape, Shape, SymbolShape, TextShape } from '../model/types.js'
 import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors } from './onewire-connections.js'
 import { oneWireSymbolBounds, oneWireSymbolTerminalInfo } from './onewire-symbol-nodes.js'
-import { protectionAnnotationLayout, protectionDescriptionLayout, protectionLabelLayout } from './protection-label-layout.js'
+import { CABLE_LABEL_LIFT, protectionAnnotationLayout, protectionDescriptionLayout, protectionLabelLayout } from './protection-label-layout.js'
 import { connectionSegments } from '../model/electrical-connection.js'
 import { paperTextBounds, paperTextLineHeight } from './paper-text-layout.js'
 import type { BindingLabelSide } from './symbol-layout.js'
@@ -162,13 +162,17 @@ export const migrateOneWireCableLabels = (shapes: Shape[], specs: Record<string,
     const trunk = next.find((s): s is LineShape => s.kind === 'line' && belongs(s) && s.sourceLink?.role === 'trunk')
     if (!trunk || Math.abs(label.position.x - trunk.start.x - 36) > 0.01) continue
     if (label.textAnchor !== 'middle') {
-      if (label.textAnchor === 'end' || Math.abs(label.position.y - (trunk.start.y - 24)) > 0.01) continue
+      if (label.textAnchor === 'end') continue
       const breaker = next.find((s): s is SymbolShape => s.kind === 'symbol' && belongs(s) && s.sourceLink?.role === 'breaker')
       if (!breaker || breaker.rotation || breaker.flipY) continue
       const y = protectionAnnotationLayout(breaker)?.cableY
       if (y === undefined) continue
-      const target = next.some(s => belongs(s) && s.sourceLink?.role === 'trunk-distribution')
-        ? Math.min(y, trunk.start.y - 8) : y
+      const limit = next.some(s => belongs(s) && s.sourceLink?.role === 'trunk-distribution')
+        ? trunk.start.y - 8 : Infinity
+      const previous = Math.min(y + CABLE_LABEL_LIFT, limit)
+      const target = Math.min(y, limit)
+      if (Math.abs(label.position.y - target) < 0.01 ||
+        (Math.abs(label.position.y - previous) > 0.01 && Math.abs(label.position.y - (trunk.start.y - 24)) > 0.01)) continue
       next = next.map(s => s === label ? { ...label, position: { ...label.position, y: target } } : s)
       continue
     }

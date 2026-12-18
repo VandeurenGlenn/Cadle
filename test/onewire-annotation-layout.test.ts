@@ -127,7 +127,7 @@ const checkClearance = (shapes: Shape[]) => {
   const trunk = shapes.find((shape) => shape.kind === 'line' && shape.sourceLink?.role === 'trunk')!
   assert.ok(cable.kind === 'text' && trunk.kind === 'line')
   assert.equal(cable.textAnchor, 'start')
-  assert.equal(cable.position.y, protectionAnnotationLayout(breaker)!.capacity!.y - 8)
+  assert.equal(cable.position.y, protectionAnnotationLayout(breaker)!.capacity!.y - 8 - 20.4)
   const cableBox = oneWireLayoutBounds(cable)
   assert.ok(cableBox.x >= axisX + 12)
   const current = shapes.find((shape) => shape.kind === 'text' && shape.sourceLink?.role === 'breaker-current')!
@@ -209,6 +209,9 @@ test('recovers the stored fire class on old centred captions, preserving manual 
   const previous = shapes.map((s): Shape => s.kind === 'text' && s.sourceLink?.role === 'cable-section'
     ? { ...s, position: { ...s.position, y: trunk.start.y - 24 } } : s)
   assert.deepEqual(migrateOneWireCableLabels(previous), shapes)
+  const lower = shapes.map((s): Shape => s.kind === 'text' && s.sourceLink?.role === 'cable-section'
+    ? { ...s, position: { ...s.position, y: s.position.y + 20.4 } } : s)
+  assert.deepEqual(migrateOneWireCableLabels(lower), shapes)
   const legacy = shapes.map((s): Shape => s.kind === 'text' && s.sourceLink?.role === 'cable-section'
     ? { ...s, textAnchor: 'middle', position: { x: s.position.x, y: (trunk.start.y + trunk.end.y) / 2 } } : s)
   const updated = migrateOneWireCableLabels(legacy, { 'CIRCUIT:main:C': { cableFireClass: 'LSOH' } })
@@ -252,7 +255,7 @@ const checkEmptyClearance = (shapes: Shape[]) => {
   const bounds = oneWireLayoutBounds(cable)
   assert.ok(bounds.y >= trunk.end.y + 24 - 1e-8)
   assert.ok(bounds.y + bounds.height < protectionAnnotationLayout(breaker)!.capacity!.y)
-  assert.equal(cable.position.y, protectionAnnotationLayout(breaker)!.capacity!.y - 8)
+  assert.equal(cable.position.y, protectionAnnotationLayout(breaker)!.capacity!.y - 8 - 20.4)
   assert.equal(cable.textAnchor, 'start')
   assert.equal(trunk.connection?.labelOwner, 'circuit')
   assert.ok(!shapes.some((shape) => ['load', 'switch', 'number-label'].includes(shape.sourceLink?.role ?? '')))

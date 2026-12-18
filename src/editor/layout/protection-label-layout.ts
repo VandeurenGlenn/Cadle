@@ -5,6 +5,7 @@ import { paperTextLineHeight, paperTextWidth, wrapPaperText } from './paper-text
 import { breakerCapacityA, breakerCurrentLabel } from '../model/electrical.js'
 
 export const PROTECTION_TEXT_SIZE = 2.5 * PAPER_WORLD_UNITS_PER_MM
+export const CABLE_LABEL_LIFT = paperTextWidth('0', PROTECTION_TEXT_SIZE) * 1.5
 export const PROTECTION_TEXT_WEIGHT = 400
 const CAPACITY_WIDTH = paperTextLineHeight(PROTECTION_TEXT_SIZE)
 export const breakingCapacityLabel = (shape: SymbolShape) => {
@@ -117,7 +118,7 @@ export const protectionAnnotationLayout = (shape: SymbolShape, railY?: number) =
   return {
     poles,
     capacity,
-    cableY: capacity ? capacity.y - PAPER_WORLD_UNITS_PER_MM : undefined,
+    cableY: capacity ? capacity.y - PAPER_WORLD_UNITS_PER_MM - CABLE_LABEL_LIFT : undefined,
     current: residual
       ? { x: layout.rightX, y: layout.centerY + 12 }
       : breakerCurrentPosition(shape, layout),

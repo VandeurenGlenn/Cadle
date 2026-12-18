@@ -179,6 +179,7 @@ export type NativeCatalogPick = {
 }
 
 export type Snapshot = {
+  legendPosition?: Point
   circuitSpecifications?: import('../../types.js').Project['circuitSpecifications']
   heatingSchedulePages?: import('../../types.js').Project['pages']
   drawingScale?: import('../layout/drawing-scale.js').DrawingScale | null

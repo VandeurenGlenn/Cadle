@@ -784,11 +784,36 @@ export const drivewayOutlinesMarkup = (shapes: readonly Shape[], monochrome = fa
         stroke-linecap="butt" stroke-linejoin="round"></path>`
     }).join('')}</g>`
 
-export const batteryLegendMarkup = (shapes: Shape[], width: number, height: number, margin?: number): string => {
+const legendWidth = 32 * PAPER_WORLD_UNITS_PER_MM
+const legendHeight = 14 * PAPER_WORLD_UNITS_PER_MM
+const legendGap = 2 * PAPER_WORLD_UNITS_PER_MM
+
+export const clampLegendPosition = (point: Point, width: number, height: number, margin?: number): Point => {
+  const area = pageLayout(width, height, margin).content
+  return {
+    x: Math.max(area.x + legendGap, Math.min(point.x, area.x + area.width - legendGap - legendWidth)),
+    y: Math.max(area.y + legendGap, Math.min(point.y, area.y + area.height - legendGap - legendHeight))
+  }
+}
+
+export const batteryLegendMarkup = (shapes: Shape[], width: number, height: number, margin?: number, position?: Point, editable = false): string => {
   if (!shapes.some(s => !s.hidden && s.kind === 'symbol' && /\/photovoltaic devices[^/]*\/battery bank\.svg$/i.test(s.path))) return ''
   const area = pageLayout(width, height, margin).content
-  const mm = PAPER_WORLD_UNITS_PER_MM
-  const w = 32 * mm, h = 14 * mm, gap = 2 * mm
+  const w = legendWidth, h = legendHeight, gap = legendGap
+  const render = ({ x, y }: Point) => `<g class="battery-legend" ${editable ? 'style="cursor:move" pointer-events="all"' : 'pointer-events="none"'} transform="translate(${x} ${y})" font-family="Segoe UI,Arial,sans-serif" fill="#111">
+      <rect width="${w}" height="${h}" stroke="#777" stroke-width="1" fill="white"/>
+      <text x="16" y="30" font-size="16" font-weight="600">LEGENDE</text>
+      <g transform="translate(12 45) scale(.8)" fill="none">
+  <rect x="8" y="14" width="104" height="44" rx="8" stroke="#111111" stroke-width="4"/>
+  <rect x="30" y="8" width="14" height="8" rx="2" fill="#111111"/>
+  <rect x="76" y="8" width="14" height="8" rx="2" fill="#111111"/>
+  <path d="M34 36h16" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
+  <path d="M42 28v16" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
+  <path d="M68 36h18" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
+      </g>
+      <text x="122" y="81" font-size="21">Batterij</text>
+    </g>`
+  if (position) return render(clampLegendPosition(position, width, height, margin))
   const visible = shapes.filter(s => !s.hidden)
   const occupied = visible.map(shape => {
     const box = oneWireLayoutBounds(shape)
@@ -821,12 +846,7 @@ export const batteryLegendMarkup = (shapes: Shape[], width: number, height: numb
       if (box.left < x && box.top < y && box.bottom > y - h) x = box.left
     }
     if (x - w < area.x + gap) continue
-    return `<g class="battery-legend" pointer-events="none" transform="translate(${x - w} ${y - h})" font-family="Segoe UI,Arial,sans-serif" fill="#111">
-      <rect width="${w}" height="${h}" stroke="#777" stroke-width="1" fill="white"/>
-      <text x="16" y="30" font-size="16" font-weight="600">LEGENDE</text>
-      <path transform="translate(12 45) scale(.8)" fill="none" stroke="#111" stroke-width="2.5" d="M8 36h34 M42 10v52 M54 23v26 M66 10v52 M78 23v26 M78 36h34 M16 16h14 M23 9v14 M90 16h14"/>
-      <text x="122" y="81" font-size="21">Batterij</text>
-    </g>`
+    return render({ x: x - w, y: y - h })
   }
   return ''
 }

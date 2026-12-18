@@ -1,13 +1,14 @@
 import { isDrawingScale, type DrawingScale } from '../layout/drawing-scale.js'
 import type { Project, UUID } from '../../types.js'
-import { sanitizeShapes } from './model.js'
-import type { PaperPreset, Shape } from './types.js'
+import { isPoint, sanitizeShapes } from './model.js'
+import type { PaperPreset, Point, Shape } from './types.js'
 
 export type NativeDocumentState = {
   version: 1 | 2
   oneWireLayoutVersion?: number
   paperLayoutVersion?: number
   drawingScale?: DrawingScale
+  legendPosition?: Point
   shapes: Shape[]
   selectedId: UUID | null
   paperPreset: PaperPreset
@@ -50,6 +51,7 @@ export const asNativeState = (value: unknown): NativeDocumentState | null => {
     ...(typeof oneWireLayoutVersion === 'number' ? { oneWireLayoutVersion } : {}),
     ...(candidate.paperLayoutVersion === 1 ? { paperLayoutVersion: 1 } : {}),
     ...(isDrawingScale(candidate.drawingScale) ? { drawingScale: candidate.drawingScale } : {}),
+    ...(isPoint(candidate.legendPosition) ? { legendPosition: { ...candidate.legendPosition } } : {}),
     shapes: sanitizeShapes(candidate.shapes),
     selectedId: null,
     paperPreset: candidate.paperPreset,

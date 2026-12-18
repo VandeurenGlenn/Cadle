@@ -569,6 +569,7 @@ export const buildSvgDocument = (options: {
   pageName?: string
   pageKey?: string
   printMargin?: number
+  legendPosition?: Point
   drawingScale?: number | null
   symbolStrokeWidth?: number
   viewBox?: { x: number; y: number; width: number; height: number }
@@ -621,7 +622,7 @@ export const buildSvgDocument = (options: {
   )
   const symbolMarkup = groupedMarkup(options.shapes.filter((shape) => shape.kind === 'symbol'))
   const labelMarkup = roomLabelsMarkup(options.shapes) + bindingLabelsMarkup(options.shapes) +
-    batteryLegendMarkup(options.shapes, options.worldWidth, options.worldHeight, options.printMargin)
+    batteryLegendMarkup(options.shapes, options.worldWidth, options.worldHeight, options.printMargin, options.legendPosition)
   const shell =
     typeof window !== 'undefined'
       ? (window as unknown as {

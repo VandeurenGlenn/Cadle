@@ -53,6 +53,7 @@ import {
   cloneShape,
   cloneShapes,
   inferSymbolScale,
+  isPoint,
   nextShapeId,
   samePoint,
   sanitizeShapes,
@@ -109,6 +110,7 @@ import { buildCableEstimatePages } from './export/cable-estimate-page.js'
 import {
   bindingLabelsTemplate,
   batteryLegendMarkup,
+  clampLegendPosition,
   drivewayOutlinesMarkup,
   stairReadabilityMaskMarkup,
   hasWallOpeningMask,
@@ -299,6 +301,8 @@ export class CadleApp extends LiteElement {
   #issueShapes: Shape[] = []
   #issueCache: ConnectionIssue[] = []
   #logoDrag: { pointerStart: Point; initial: Point } | null = null
+  #legendPosition?: Point
+  #legendDrag?: { offset: Point; previous?: Point }
   #labelDrag: {
     shapeId: string
     pointerStart: Point
@@ -1532,6 +1536,7 @@ export class CadleApp extends LiteElement {
     let migrationComplete = true
     let dimensionsChanged = false
     this.#resetPageState()
+    if (isPoint(parsed.legendPosition)) this.#legendPosition = { ...parsed.legendPosition }
     if (Array.isArray(parsed.shapes)) this.#document.shapes = sanitizeShapes(parsed.shapes, this.#project?.pages?.[this.#pageKey]?.pageType === 'groundplan' ? 'groundplan' : 'onewire')
     this.#rebindAllOpeningsToWalls()
     if (parsed.paperPreset && parsed.paperPreset in PAPER_PRESETS) {
@@ -1687,6 +1692,8 @@ export class CadleApp extends LiteElement {
     this.#worldWidth = DEFAULT_WORLD_WIDTH
     this.#worldHeight = DEFAULT_WORLD_HEIGHT
     this.#paperPreset = 'a4-landscape'
+    this.#legendPosition = undefined
+    this.#legendDrag = undefined
     this.#drawingScale = DEFAULT_DRAWING_SCALE
     this.#printMargin = DEFAULT_PRINT_MARGIN_MM
     this.#oneWireAnchor = null
@@ -1751,6 +1758,7 @@ export class CadleApp extends LiteElement {
       {
         shapes: this.#document.shapes,
         drawingScale: this.#drawingScale,
+        legendPosition: this.#legendPosition,
         selectedId: this.#document.selectedId,
         worldWidth: this.#worldWidth,
         worldHeight: this.#worldHeight,
@@ -1768,6 +1776,7 @@ export class CadleApp extends LiteElement {
   }
 
   #restoreSnapshot(snapshot: Snapshot) {
+    this.#legendPosition = snapshot.legendPosition
     this.#drawingScale = snapshot.drawingScale ?? null
     this.#document.shapes = cloneShapes(snapshot.shapes)
     this.#rebindAllOpeningsToWalls()
@@ -2533,6 +2542,14 @@ export class CadleApp extends LiteElement {
   }
 
   #onStageDoubleClick = async (event: MouseEvent) => {
+    if (!this.readOnly && event.target instanceof Element && event.target.closest('.battery-legend')) {
+      if (this.#legendPosition) {
+        this.#legendPosition = undefined
+        this.#pushHistory()
+        this.#render()
+      }
+      return
+    }
     if (this.#tools.current === 'driveway-route') {
       event.preventDefault()
       this.#commitDriveway()
@@ -5169,6 +5186,7 @@ export class CadleApp extends LiteElement {
     return {
       version: 2,
       paperLayoutVersion: 1,
+      ...(this.#legendPosition ? { legendPosition: this.#legendPosition } : {}),
       ...(pageType === 'groundplan' && this.#drawingScale ? { drawingScale: this.#drawingScale } : {}),
       ...(pageType === 'onewire' ? { oneWireLayoutVersion: this.#oneWireController.layoutVersion } : {}),
       shapes: this.#document.shapes,
@@ -5216,6 +5234,7 @@ export class CadleApp extends LiteElement {
     const buildDocument = buildSvgDocument as unknown as (options: Record<string, unknown>) => string
     const exportOptions: Record<string, unknown> = {
       shapes: this.#displayShapes(),
+      legendPosition: this.#legendPosition,
       selectedShape: this.#shapeById(this.#document.selectedId),
       paper: exportPaper,
       drawingScale: this.#project?.pages?.[this.#pageKey]?.pageType === 'groundplan'
@@ -6033,7 +6052,7 @@ export class CadleApp extends LiteElement {
       ${this.#connectionIssuesTemplate()}
       ${roomLabelsTemplate(this.#document.shapes)}
       ${this.#bindingLabelsTemplate()}
-      ${unsafeSVG(batteryLegendMarkup(displayShapes, this.#worldWidth, this.#worldHeight, this.#printMargin))}
+      ${unsafeSVG(batteryLegendMarkup(displayShapes, this.#worldWidth, this.#worldHeight, this.#printMargin, this.#legendPosition, !this.readOnly && this.#tools.current === 'select'))}
       ${this.#projectTitleBlockTemplate()}
       ${this.#selectedOutlineTemplate(selectedShapes.length ? selectedShapes : selectedShape)}
     `
@@ -6877,6 +6896,14 @@ export class CadleApp extends LiteElement {
 
     const rawPoint = this.#pointFromEvent(event)
     if (!rawPoint) return
+    const legend = event.target instanceof Element ? event.target.closest<SVGGElement>('.battery-legend') : null
+    if (legend && !this.readOnly && this.#tools.current === 'select' && event.button === 0) {
+      const matrix = legend.transform.baseVal.getItem(0).matrix
+      this.#legendDrag = { offset: { x: rawPoint.x - matrix.e, y: rawPoint.y - matrix.f }, previous: this.#legendPosition }
+      this.#stagePointerId = event.pointerId
+      legend.setPointerCapture(event.pointerId)
+      return
+    }
     if (this.#tools.current === 'onewire' && this.#pendingSolarPlacement && event.button === 0) {
       this.#placePendingSolarInstallation(rawPoint)
       return
@@ -7405,7 +7432,7 @@ export class CadleApp extends LiteElement {
   #onPointerMove = (event: PointerEvent) => {
     // Recover when a mouse release occurred outside the stage/capture.
     if (event.pointerType === 'mouse' && event.buttons === 0 && this.#stagePointerId === event.pointerId &&
-      (this.#drag || this.#labelDrag || this.#isPanning)) this.#onPointerUp(event)
+      (this.#drag || this.#labelDrag || this.#legendDrag || this.#isPanning)) this.#onPointerUp(event)
     // Space-drag pan
     if (this.#isPanning && this.#panStart && this.#stagePointerId === event.pointerId) {
       const panel = this.shadowRoot?.querySelector<HTMLElement>('.panel')
@@ -7436,6 +7463,15 @@ export class CadleApp extends LiteElement {
       return
     }
 
+    if (this.#legendDrag && this.#stagePointerId === event.pointerId) {
+      const stage = event.currentTarget as SVGSVGElement
+      if (!stage.hasPointerCapture(event.pointerId)) stage.setPointerCapture(event.pointerId)
+      const { offset } = this.#legendDrag
+      this.#legendPosition = clampLegendPosition({ x: rawPoint.x - offset.x, y: rawPoint.y - offset.y },
+        this.#worldWidth, this.#worldHeight, this.#printMargin)
+      this.#render()
+      return
+    }
     if (this.#labelDrag && this.#stagePointerId === event.pointerId) {
       const ld = this.#labelDrag
       const dx = rawPoint.x - ld.pointerStart.x
@@ -7637,6 +7673,17 @@ export class CadleApp extends LiteElement {
     const stage = event.currentTarget as SVGSVGElement
     if (this.#stagePointerId !== event.pointerId) return
 
+    if (this.#legendDrag) {
+      const { previous } = this.#legendDrag
+      this.#legendDrag = undefined
+      this.#stagePointerId = null
+      if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId)
+      if (this.#legendPosition === previous) return
+      if (event.type === 'pointercancel') this.#legendPosition = previous
+      if (this.#legendPosition !== previous) this.#pushHistory()
+      this.#render()
+      return
+    }
     if (this.#labelDrag) {
       this.#labelDrag = null
       this.#stagePointerId = null

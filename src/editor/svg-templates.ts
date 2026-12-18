@@ -10,7 +10,8 @@ import { pageLayout, PAPER_BINDING_LABEL_FONT_SIZE, PAPER_LABEL_FONT_SIZE } from
 import { applySymbolTextOverrides, getCachedSymbolSvg } from './symbol-svg-cache.js'
 import { symbolTextPresentation } from './symbol-metadata.js'
 import { electricalConnectionMarkup } from './electrical-connection-markup.js'
-import { paperTextContentMarkup } from './layout/paper-text-layout.js'
+import { symbolLegendEntries } from './layout/symbol-legend.js'
+import { paperTextContentMarkup, wrapPaperText } from './layout/paper-text-layout.js'
 import type { LineShape, Point, RectShape, Shape } from '../editor/model/types.js'
 import { symbolContentBounds, symbolOpticalMetrics } from './layout/symbol-layout.js'
 import {
@@ -784,36 +785,52 @@ export const drivewayOutlinesMarkup = (shapes: readonly Shape[], monochrome = fa
         stroke-linecap="butt" stroke-linejoin="round"></path>`
     }).join('')}</g>`
 
-const legendWidth = 32 * PAPER_WORLD_UNITS_PER_MM
-const legendHeight = 14 * PAPER_WORLD_UNITS_PER_MM
 const legendGap = 2 * PAPER_WORLD_UNITS_PER_MM
 
-export const clampLegendPosition = (point: Point, width: number, height: number, margin?: number): Point => {
+const legendLayout = (shapes: readonly Shape[], availableHeight: number) => {
+  const entries = symbolLegendEntries(shapes)
+  const width = Math.max(256, Math.min(420, 96 + 14 * Math.max(0, ...entries.map(e => e.caption.length))))
+  let x = 0, y = 40, height = 0
+  const rows = entries.map(entry => {
+    const lines = wrapPaperText(entry.caption, 20, width - 96)
+    const rowHeight = Math.max(72, 24 * lines.length + 12)
+    if (y + rowHeight > availableHeight && y > 40) { x += width; y = 40 }
+    const row = { ...entry, lines, x, y: y + rowHeight / 2 }
+    y += rowHeight
+    height = Math.max(height, y)
+    return row
+  })
+  return { rows, width: x + width, height }
+}
+
+export const clampLegendPosition = (point: Point, width: number, height: number, margin: number, shapes: readonly Shape[]): Point => {
   const area = pageLayout(width, height, margin).content
+  const size = legendLayout(shapes, area.height - 2 * legendGap)
   return {
-    x: Math.max(area.x + legendGap, Math.min(point.x, area.x + area.width - legendGap - legendWidth)),
-    y: Math.max(area.y + legendGap, Math.min(point.y, area.y + area.height - legendGap - legendHeight))
+    x: Math.max(area.x + legendGap, Math.min(point.x, area.x + area.width - legendGap - size.width)),
+    y: Math.max(area.y + legendGap, Math.min(point.y, area.y + area.height - legendGap - size.height))
   }
 }
 
-export const batteryLegendMarkup = (shapes: Shape[], width: number, height: number, margin?: number, position?: Point, editable = false): string => {
-  if (!shapes.some(s => !s.hidden && s.kind === 'symbol' && /\/photovoltaic devices[^/]*\/battery bank\.svg$/i.test(s.path))) return ''
+export const symbolLegendMarkup = (shapes: Shape[], width: number, height: number, margin?: number, position?: Point, editable = false): string => {
   const area = pageLayout(width, height, margin).content
-  const w = legendWidth, h = legendHeight, gap = legendGap
+  const gap = legendGap
+  const { rows, width: w, height: h } = legendLayout(shapes, area.height - 2 * gap)
+  if (!rows.length) return ''
   const render = ({ x, y }: Point) => `<g class="battery-legend" ${editable ? 'style="cursor:move" pointer-events="all"' : 'pointer-events="none"'} transform="translate(${x} ${y})" font-family="Segoe UI,Arial,sans-serif" fill="#111">
       <rect width="${w}" height="${h}" stroke="#777" stroke-width="1" fill="white"/>
       <text x="16" y="30" font-size="16" font-weight="600">LEGENDE</text>
-      <g transform="translate(12 45) scale(.8)" fill="none">
-  <rect x="8" y="14" width="104" height="44" rx="8" stroke="#111111" stroke-width="4"/>
-  <rect x="30" y="8" width="14" height="8" rx="2" fill="#111111"/>
-  <rect x="76" y="8" width="14" height="8" rx="2" fill="#111111"/>
-  <path d="M34 36h16" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-  <path d="M42 28v16" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-  <path d="M68 36h18" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-      </g>
-      <text x="122" y="81" font-size="21">Batterij</text>
+      ${rows.map(row => {
+        const icon = getCachedSymbolSvg(row.path)
+        const box = 'x="12" y="-28" width="56" height="56"'
+        const image = icon
+          ? `<svg ${box} viewBox="${escapeBindingLabelText(icon.viewBox).replaceAll('"', '&quot;')}">${icon.inner}</svg>`
+          : `<image ${box} href="${escapeBindingLabelText(row.path).replaceAll('"', '&quot;')}"/>`
+        return `<g class="legend-entry" transform="translate(${row.x} ${row.y})">${image}${row.lines.map((line, i) =>
+          `<text x="82" y="${7 + 24 * (i - (row.lines.length - 1) / 2)}" font-size="20">${escapeBindingLabelText(line)}</text>`).join('')}</g>`
+      }).join('')}
     </g>`
-  if (position) return render(clampLegendPosition(position, width, height, margin))
+  if (position) return render(clampLegendPosition(position, width, height, margin, shapes))
   const visible = shapes.filter(s => !s.hidden)
   const occupied = visible.map(shape => {
     const box = oneWireLayoutBounds(shape)

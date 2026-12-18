@@ -3,7 +3,7 @@ import type { AppShell } from '../../src/shell/app-shell.ts'
 import type { CadleApp } from '../../src/editor/cadle-app.ts'
 import { ONE_WIRE_LAYOUT_VERSION } from '../../src/editor/layout/onewire-layout-plan.ts'
 
-test('drag battery legend, retain location on reopening and export, reset on double click', async ({ page }) => {
+test('drag multi-symbol legend, retain location on reopening and export, reset on double click', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1100 })
   await page.goto('/?fixture=priority-suite#!/projects')
   await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
@@ -22,12 +22,19 @@ test('drag battery legend, retain location on reopening and export, reset on dou
     buffer: Buffer.from(JSON.stringify({
       version: 2, paperLayoutVersion: 1, oneWireLayoutVersion: ONE_WIRE_LAYOUT_VERSION,
       shapes: [{ id: 'bat', kind: 'symbol', name: 'Batterij', position: { x: 200, y: 200 },
-        scale: 2, path: 'symbols/Photovoltaic devices (≠AREI)/Battery bank.svg' }],
+        scale: 2, path: 'symbols/Photovoltaic devices (≠AREI)/Battery bank.svg' },
+        { id: 'ac', kind: 'symbol', name: 'Airco', position: { x: 400, y: 200 },
+          scale: 2, path: 'symbols/Consumption appliances/Heat pump indoor unit air-air.svg' },
+        { id: 'video', kind: 'symbol', name: 'Videofoon', position: { x: 600, y: 200 },
+          scale: 2, path: 'symbols/Consumption appliances/Videofoon touchscreen.svg' }],
       selectedId: null, paperPreset: 'a4-landscape', printMargin: 10, worldWidth: 2376, worldHeight: 1680
     }))
   })
   const legend = app.locator('svg.stage .battery-legend')
   await expect(legend).toBeVisible()
+  await expect(legend.locator('.legend-entry svg')).toHaveCount(3)
+  await expect(legend).toContainText('Videofoon')
+  await expect(legend).toContainText('Airco (lucht-lucht)')
   const initial = await legend.getAttribute('transform')
   await legend.hover()
   const box = (await legend.boundingBox())!
@@ -40,7 +47,9 @@ test('drag battery legend, retain location on reopening and export, reset on dou
   await load(floor)
   await load(schematic)
   await expect(legend).toHaveAttribute('transform', moved!)
-  expect(await app.evaluate(el => (el as CadleApp).toSVG())).toContain(moved)
+  const exported = await app.evaluate(el => (el as CadleApp).toSVG())
+  expect(exported).toContain(moved)
+  expect(exported.match(/class="legend-entry"/g)).toHaveLength(3)
   await legend.dblclick()
   await expect(legend).toHaveAttribute('transform', initial!)
 })

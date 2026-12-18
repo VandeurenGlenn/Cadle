@@ -106,10 +106,11 @@ import {
   type CircuitScheduleEditorItem
 } from './circuit-schedule-page.js'
 import { buildCabinetLayoutPages } from './export/cabinet-layout-page.js'
+import type { DossierSection } from './export/dossier-page-svg.js'
 import { buildCableEstimatePages } from './export/cable-estimate-page.js'
 import {
   bindingLabelsTemplate,
-  batteryLegendMarkup,
+  symbolLegendMarkup,
   clampLegendPosition,
   drivewayOutlinesMarkup,
   stairReadabilityMaskMarkup,
@@ -5329,7 +5330,7 @@ export class CadleApp extends LiteElement {
     return rasterizePageSvgToPng(svgString, orientation, 'Unable to render intro page SVG')
   }
 
-  async exportProjectPdf(filename = `cadle-${this.#paperPreset}.pdf`) {
+  async exportProjectPdf(filename = `cadle-${this.#paperPreset}.pdf`, excluded: DossierSection[] = []) {
     await this.flushPendingCircuitUpdates()
     await this.flushPendingSave()
     await this.#ensureSymbolMarkupReady()
@@ -5379,6 +5380,7 @@ export class CadleApp extends LiteElement {
       pageIndex = 1
 
       for (const sectionPage of this.#dossierCircuitPages()) {
+        if (excluded.includes(sectionPage.type)) continue
         const pageDataUrl = await rasterizePageSvgToPng(sectionPage.render(), 'portrait', `Failed to render page ${sectionPage.name}`)
         pdf.addPage('a4', 'portrait')
         const pageWidth = pdf.internal.pageSize.getWidth()
@@ -6060,7 +6062,7 @@ export class CadleApp extends LiteElement {
       ${this.#connectionIssuesTemplate()}
       ${roomLabelsTemplate(this.#document.shapes)}
       ${this.#bindingLabelsTemplate()}
-      ${unsafeSVG(batteryLegendMarkup(displayShapes, this.#worldWidth, this.#worldHeight, this.#printMargin, this.#legendPosition, !this.readOnly && this.#tools.current === 'select'))}
+      ${unsafeSVG(symbolLegendMarkup(displayShapes, this.#worldWidth, this.#worldHeight, this.#printMargin, this.#legendPosition, !this.readOnly && this.#tools.current === 'select'))}
       ${this.#projectTitleBlockTemplate()}
       ${this.#selectedOutlineTemplate(selectedShapes.length ? selectedShapes : selectedShape)}
     `
@@ -7476,7 +7478,7 @@ export class CadleApp extends LiteElement {
       if (!stage.hasPointerCapture(event.pointerId)) stage.setPointerCapture(event.pointerId)
       const { offset } = this.#legendDrag
       this.#legendPosition = clampLegendPosition({ x: rawPoint.x - offset.x, y: rawPoint.y - offset.y },
-        this.#worldWidth, this.#worldHeight, this.#printMargin)
+        this.#worldWidth, this.#worldHeight, this.#printMargin, this.#document.shapes)
       this.#render()
       return
     }

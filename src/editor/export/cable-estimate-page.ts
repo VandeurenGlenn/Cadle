@@ -1,7 +1,7 @@
 import type { Project } from '../../types.js'
 import { formatCableMetres, METRES_PER_FLOOR, summarizeCircuitCables, type CircuitCableEstimate } from '../cable-estimate.js'
 import { cabinetBoardName, circuitScheduleDescription, circuitScheduleItemLabel, type CircuitScheduleEditorItem } from '../circuit-schedule-page.js'
-import { dossierText as text, type DossierCircuitPage } from './dossier-page-svg.js'
+import { dossierColors as colors, dossierText as text, type DossierCircuitPage } from './dossier-page-svg.js'
 import { pagePixelSize } from './rasterize-svg.js'
 
 const TABLE_TOP = 49
@@ -106,12 +106,12 @@ const paginate = (tables: readonly Table[]): Table[][] => {
 
 const renderTable = ({ title, details, rows }: Table, y: number): string => {
   const cableX = details ? DETAIL_CABLE_X : SUMMARY_CABLE_X
-  const header = { size: 2.7, fill: '#625850', weight: 650 }
+  const header = { size: 2.7, fill: colors.muted, weight: 650 }
   const number = { size: 2.9, anchor: 'end' as const }
   let rowY = y + HEADER_HEIGHT
   return `<g>
     ${text(8, y + 3, title, { size: 3.4, weight: 700 })}
-    <rect x="8" y="${y + 5.5}" width="194" height="6.5" rx="0.6" fill="#eee7e2"/>
+    <rect x="8" y="${y + 5.5}" width="194" height="6.5" rx="0.6" fill="${colors.band}"/>
     ${details ? text(12, y + 9.9, 'Kring', header) + text(DESCRIPTION_X, y + 9.9, 'Omschrijving', header) : ''}
     ${text(cableX, y + 9.9, 'Kabeltype en sectie', header)}
     ${text(137, y + 9.9, 'Stijg/daal', { ...header, anchor: 'end' })}
@@ -121,13 +121,13 @@ const renderTable = ({ title, details, rows }: Table, y: number): string => {
       const height = rowHeight(row)
       const baseline = rowY + 4.45
       const markup = `<g>
-        <rect x="8" y="${rowY}" width="194" height="${height}" fill="${index % 2 ? '#f8f5f2' : '#ffffff'}"/>
-        ${row.circuit ? text(12, baseline, row.circuit, { size: 3, weight: 700, fill: '#8b4525' }) : ''}
+        <rect x="8" y="${rowY}" width="194" height="${height}" fill="${index % 2 ? colors.stripe : '#ffffff'}"/>
+        ${row.circuit ? text(12, baseline, row.circuit, { size: 3, weight: 700, fill: colors.accent }) : ''}
         ${row.descriptionLines.map((line, index) => text(DESCRIPTION_X, baseline + index * LINE_HEIGHT, line, { size: CELL_FONT_SIZE })).join('')}
         ${row.cableLines.map((line, index) => text(cableX, baseline + index * LINE_HEIGHT, line, { size: CELL_FONT_SIZE })).join('')}
         ${text(137, baseline, lengthText(row.verticalMetres), number)}
         ${text(165, baseline, lengthText(row.metres), { ...number, weight: 700 })}
-        ${text(173, baseline, row.status, { size: 2.55, fill: '#625850' })}
+        ${text(173, baseline, row.status, { size: 2.55, fill: colors.muted })}
       </g>`
       rowY += height
       return markup
@@ -147,22 +147,22 @@ const pageSvg = (board: string, project: string, totals: BoardTotals, tables: re
   const vertical = lengthText(totals.measured ? totals.verticalMetres : null)
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" width="${widthPx}" height="${heightPx}">
     <rect width="210" height="297" fill="#ffffff"/>
-    <rect x="8" y="7" width="194" height="15" rx="1.5" fill="#2d231c"/>
-    ${text(13, 13.5, 'KABELRAMING', { size: 2.5, weight: 700, fill: '#dacbc1' })}
+    <rect x="8" y="7" width="194" height="15" rx="1.5" fill="${colors.navy}"/>
+    ${text(13, 13.5, 'KABELRAMING', { size: 2.5, weight: 700, fill: colors.light })}
     ${text(13, 18.5, shortText(board, 57), { size: 4, weight: 700, fill: '#ffffff' })}
-    ${text(197, 13.5, shortText(project, 50), { size: 2.5, anchor: 'end', fill: '#dacbc1' })}
+    ${text(197, 13.5, shortText(project, 50), { size: 2.5, anchor: 'end', fill: colors.light })}
     ${text(197, 18.5, `${page}/${count}`, { size: 2.5, anchor: 'end', fill: '#ffffff' })}
-    <rect x="8" y="27" width="194" height="16" rx="1.1" fill="#f3ece7"/>
-    ${text(13, 32, totals.measured && totals.complete < totals.count ? 'Deeltotaal per kast' : 'Totaal per kast', { size: 2.6, fill: '#625850' })}
+    <rect x="8" y="27" width="194" height="16" rx="1.1" fill="${colors.band}"/>
+    ${text(13, 32, totals.measured && totals.complete < totals.count ? 'Deeltotaal per kast' : 'Totaal per kast', { size: 2.6, fill: colors.muted })}
     ${text(13, 38.8, total, { size: 3.6, weight: 700 })}
-    ${text(79, 32, 'Waarvan stijg-/daaltraject', { size: 2.6, fill: '#625850' })}
+    ${text(79, 32, 'Waarvan stijg-/daaltraject', { size: 2.6, fill: colors.muted })}
     ${text(79, 38.8, vertical, { size: 3.6, weight: 700 })}
-    ${text(149, 32, 'Volledig geraamd', { size: 2.6, fill: '#625850' })}
+    ${text(149, 32, 'Volledig geraamd', { size: 2.6, fill: colors.muted })}
     ${text(149, 38.8, `${totals.complete} van ${totals.count} kringen`, { size: 3.6, weight: 700 })}
     ${body}
-    <path d="M8 282h194" stroke="#dbd0c8" stroke-width="0.3"/>
-    ${text(8, 287, `Trajectmeters, inclusief ca. ${METRES_PER_FLOOR} m stijgen of dalen per verdieping.`, { size: 2.45, fill: '#625850' })}
-    ${text(8, 291, 'Bij een deelraming bevat het totaal alleen de geraamde trajecten.', { size: 2.45, fill: '#625850' })}
+    <path d="M8 282h194" stroke="${colors.rule}" stroke-width="0.3"/>
+    ${text(8, 287, `Trajectmeters, inclusief ca. ${METRES_PER_FLOOR} m stijgen of dalen per verdieping.`, { size: 2.45, fill: colors.muted })}
+    ${text(8, 291, 'Bij een deelraming bevat het totaal alleen de geraamde trajecten.', { size: 2.45, fill: colors.muted })}
   </svg>`
 }
 

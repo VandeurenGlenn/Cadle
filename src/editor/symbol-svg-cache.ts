@@ -112,8 +112,8 @@ const toVarValue = (prop: string, value: string): string => {
   return value
 }
 
-const serializeStyle = (declarations: Map<string, string>): string =>
-  [...declarations].map(([key, value]) => `${key}:${toVarValue(key, value)}`).join(';')
+const serializeStyle = (declarations: Map<string, string>, preserveColors: boolean): string =>
+  [...declarations].map(([key, value]) => `${key}:${preserveColors ? value : toVarValue(key, value)}`).join(';')
 
 const sanitizeSvg = (source: string, path: string): CachedSymbolSvg | null => {
   if (typeof DOMParser === 'undefined') return null
@@ -170,7 +170,7 @@ const sanitizeSvg = (source: string, path: string): CachedSymbolSvg | null => {
     }
 
     element.removeAttribute('class')
-    if (declarations.size) element.setAttribute('style', serializeStyle(declarations))
+    if (declarations.size) element.setAttribute('style', serializeStyle(declarations, path === 'assets/dimac.svg'))
   }
 
   inlineElementStyle(root)

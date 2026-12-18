@@ -1,6 +1,14 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import styles from './dossier-preview.css' with { type: 'css' }
 
+import type { DossierSection } from '../../editor/export/dossier-page-svg.js'
+
+const sections: { type: DossierSection; label: string }[] = [
+  { type: 'schedule', label: 'Kringenoverzicht' },
+  { type: 'cabinet', label: 'Kastlayout' },
+  { type: 'cable-estimate', label: 'Kabelraming' }
+]
+
 export type DossierPreviewPage = {
   name: string
   type: string
@@ -19,19 +27,24 @@ export class DossierPreview extends LiteElement {
   @property({ attribute: false }) accessor warnings: string[] = []
   @property({ attribute: false }) accessor materials: DossierPreviewMaterial[] = []
 
+  @property({ attribute: false }) accessor excluded: DossierSection[] = []
+
   static styles = [styles]
 
   onChange(property: string) {
     if (property !== 'open') return
+    if (!this.open) this.excluded = []
     this.toggleAttribute('data-open', this.open)
     this.setAttribute('aria-hidden', String(!this.open))
   }
 
   #close = () => this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
-  #export = () => this.dispatchEvent(new CustomEvent('export-pdf', { bubbles: true, composed: true }))
+  #export = () => this.dispatchEvent(new CustomEvent('export-pdf', { detail: this.excluded, bubbles: true, composed: true }))
 
   render() {
     if (!this.open) return html``
+    const pages = this.pages.filter(page => !this.excluded.some(type => type === page.type))
+    const available = sections.filter(section => this.pages.some(page => page.type === section.type))
     return html`
       <div
         class="panel"
@@ -41,14 +54,27 @@ export class DossierPreview extends LiteElement {
         <header>
           <div>
             <h2 id="dossier-preview-title">Review dossier</h2>
-            <p>${this.projectName || 'Current project'} · ${this.pages.length} document pages</p>
+            <p>${this.projectName || 'Current project'} · ${pages.length} document pages</p>
           </div>
         </header>
         <div class="content">
           <section>
+            ${available.length ? html`<fieldset>
+              <legend>Opnemen in pdf</legend>
+              ${available.map(({ type, label }) => html`
+                <label>
+                  <input type="checkbox" .checked=${!this.excluded.includes(type)}
+                    @change=${(event: Event) => {
+                      this.excluded = (event.target as HTMLInputElement).checked
+                        ? this.excluded.filter(item => item !== type)
+                        : [...this.excluded, type]
+                    }}>
+                  ${label}
+                </label>`)}
+            </fieldset>` : ''}
             <h3>Pages</h3>
             <ol>
-              ${this.pages.map(
+              ${pages.map(
                 (page, index) => html`
                   <li>
                     <span class="page-number">${index + 1}</span>

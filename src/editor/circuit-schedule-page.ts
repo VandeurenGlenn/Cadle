@@ -9,7 +9,7 @@ import { explicitLinkedPageKey } from '../data/page-operations.js'
 import { connectedOneWireRails, isOneWireDistributionProtection } from './interaction/connected-conductors.js'
 import { oneWireSymbolConnectionAnchors } from './layout/onewire-connections.js'
 import { orderedOneWireDifferentials } from './layout/onewire-topology.js'
-import { dossierText as text, type DossierCircuitPage } from './export/dossier-page-svg.js'
+import { dossierColors as colors, dossierText as text, type DossierCircuitPage } from './export/dossier-page-svg.js'
 import { cabinetApplianceSymbols, isCabinetSymbolChoice } from './cabinet-circuit-symbols.js'
 import { electricalRailOptions } from './electrical-profile.js'
 
@@ -986,13 +986,13 @@ const TABLE_Y = 34
 const TABLE_ROW_H = 8
 
 const scheduleTableHeader = (): string => `<g>
-  <rect x="${PAGE_X}" y="${PAGE_Y}" width="${PAGE_W}" height="6" fill="#f1ebe7"/>
-  ${text(12, 32, 'KRING', { size: 2.4, weight: 700, fill: '#756a63' })}
-  ${text(30, 32, 'TYPE', { size: 2.4, weight: 700, fill: '#756a63' })}
-  ${text(72, 32, 'BEVEILIGING', { size: 2.4, weight: 700, fill: '#756a63' })}
-  ${text(100, 32, 'KABEL', { size: 2.4, weight: 700, fill: '#756a63' })}
-  ${text(137, 32, 'VERBRUIKERS / OPMERKING', { size: 2.4, weight: 700, fill: '#756a63' })}
-  ${text(181, 32, 'RUIMTE', { size: 2.4, weight: 700, fill: '#756a63' })}
+  <rect x="${PAGE_X}" y="${PAGE_Y}" width="${PAGE_W}" height="6" fill="${colors.band}"/>
+  ${text(12, 32, 'KRING', { size: 2.4, weight: 700, fill: colors.muted })}
+  ${text(30, 32, 'TYPE', { size: 2.4, weight: 700, fill: colors.muted })}
+  ${text(72, 32, 'BEVEILIGING', { size: 2.4, weight: 700, fill: colors.muted })}
+  ${text(100, 32, 'KABEL', { size: 2.4, weight: 700, fill: colors.muted })}
+  ${text(137, 32, 'VERBRUIKERS / OPMERKING', { size: 2.4, weight: 700, fill: colors.muted })}
+  ${text(181, 32, 'RUIMTE', { size: 2.4, weight: 700, fill: colors.muted })}
 </g>`
 
 const scheduleTableRow = (circuit: ScheduleCircuit, rowIndex: number): string => {
@@ -1000,15 +1000,15 @@ const scheduleTableRow = (circuit: ScheduleCircuit, rowIndex: number): string =>
   const consumers = circuit.note?.trim() || circuit.consumers.join(', ') || 'Reserve'
   const remarks = wrap(consumers, 27, 1)[0] ?? ''
   return `<g>
-    <rect x="${PAGE_X}" y="${y}" width="${PAGE_W}" height="${TABLE_ROW_H}" fill="${rowIndex % 2 ? '#fdfbf9' : '#ffffff'}" stroke="#e4dad4" stroke-width="0.3"/>
-    ${text(12, y + 5, circuitScheduleItemLabel(circuit.id), { size: 3, weight: 750, fill: '#a85427' })}
+    <rect x="${PAGE_X}" y="${y}" width="${PAGE_W}" height="${TABLE_ROW_H}" fill="${rowIndex % 2 ? colors.stripe : '#ffffff'}" stroke="${colors.rule}" stroke-width="0.3"/>
+    ${text(12, y + 5, circuitScheduleItemLabel(circuit.id), { size: 3, weight: 750, fill: colors.accent })}
     ${text(30, y + 5, circuit.category || 'Overig', { size: 2.6, weight: 600 })}
     ${text(72, y + 5, `${circuit.poles} · ${circuit.protection}`, { size: 2.6, weight: 650 })}
-    ${text(100, y + 5, circuit.cable, { size: 2.45, fill: '#4d433d' })}
+    ${text(100, y + 5, circuit.cable, { size: 2.45, fill: colors.ink })}
     ${circuit.description
       ? text(137, y + 3.2, wrap(circuit.description, 27, 1)[0] ?? '', { size: 2.45 }) + text(137, y + 6.3, remarks, { size: 2.45 })
       : text(137, y + 5, remarks, { size: 2.45 })}
-    ${text(181, y + 5, wrap(circuit.rooms.join(', '), 16, 1)[0] ?? '', { size: 2.35, fill: '#756a63' })}
+    ${text(181, y + 5, wrap(circuit.rooms.join(', '), 16, 1)[0] ?? '', { size: 2.35, fill: colors.muted })}
   </g>`
 }
 
@@ -1054,15 +1054,15 @@ export const buildCircuitSchedulePages = (project: Project | null, analysis: Cir
     type: 'schedule',
     render: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" width="2480" height="3508">
       <rect width="210" height="297" fill="#ffffff"/>
-      <rect x="8" y="7" width="194" height="15" rx="1.5" fill="#2d231c"/>
-      ${text(13, 13.5, 'VERDEELBORD', { size: 2.4, weight: 650, fill: '#dacbc1' })}
+      <rect x="8" y="7" width="194" height="15" rx="1.5" fill="${colors.navy}"/>
+      ${text(13, 13.5, 'VERDEELBORD', { size: 2.4, weight: 650, fill: colors.light })}
       ${text(13, 18, board.name.toUpperCase(), { size: 4, weight: 750, fill: '#ffffff' })}
-      ${text(197, 13.5, projectName.toUpperCase(), { size: 2.5, weight: 600, anchor: 'end', fill: '#dacbc1' })}
+      ${text(197, 13.5, projectName.toUpperCase(), { size: 2.5, weight: 600, anchor: 'end', fill: colors.light })}
       ${text(197, 18, `${boardPageIndex + 1}/${boardPageCount} · ${pageIndex + 1}/${pages.length}`, { size: 2.4, weight: 600, anchor: 'end', fill: '#ffffff' })}
       ${scheduleTableHeader()}
       ${circuits.map((entry, rowIndex) => scheduleTableRow(entry.circuit, rowIndex)).join('')}
-      ${text(8, 291, 'Automatisch gegenereerd uit de kringgegevens van het project', { size: 2.2, fill: '#8b7e76' })}
-      ${text(202, 291, `${circuits.filter((entry) => !/^(?:DIFF|REM|AUT|SW|PV):/.test(entry.circuit.id)).length} kringen`, { size: 2.2, weight: 600, anchor: 'end', fill: '#8b7e76' })}
+      ${text(8, 291, 'Automatisch gegenereerd uit de kringgegevens van het project', { size: 2.2, fill: colors.muted })}
+      ${text(202, 291, `${circuits.filter((entry) => !/^(?:DIFF|REM|AUT|SW|PV):/.test(entry.circuit.id)).length} kringen`, { size: 2.2, weight: 600, anchor: 'end', fill: colors.muted })}
     </svg>`
   }))
   return { pages: dossierPages, items }

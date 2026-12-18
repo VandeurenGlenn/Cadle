@@ -19,6 +19,7 @@ import '../elements/modals/page-operation-dialog.js'
 import type { PageOperationSubmitDetail } from '../elements/modals/page-operation-dialog.js'
 import '../elements/modals/color-picker-dialog.js'
 import '../elements/modals/dossier-preview.js'
+import type { DossierSection } from '../editor/export/dossier-page-svg.js'
 import type { DossierPreviewMaterial, DossierPreviewPage } from '../elements/modals/dossier-preview.js'
 import '../elements/modals/input-form-dialog.js'
 import type { InputFormDialog, InputFormRequest } from '../elements/modals/input-form-dialog.js'
@@ -94,7 +95,7 @@ type NativeAppElement = HTMLElement & {
   undo?: () => void
   redo?: () => void
   exportA4PNG?: (orientation?: A4Orientation | 'auto') => Promise<A4ExportResult>
-  exportProjectPdf?: (filename?: string) => Promise<void>
+  exportProjectPdf?: (filename?: string, excluded?: DossierSection[]) => Promise<void>
   analyzeBindings?: (sourcePageKey?: string) => CircuitAnalysis
   getBOMRows?: () => BomRow[]
   getCircuitScheduleEditorItems?: () => CircuitScheduleEditorItem[]
@@ -1949,11 +1950,11 @@ export class AppShell extends LiteElement {
     this.#dossierExportResolver = null
   }
 
-  #confirmDossierExport = async () => {
+  #confirmDossierExport = async (event: CustomEvent<DossierSection[]>) => {
     const nativeApp = this.shadowRoot?.querySelector('cadle-app') as NativeAppElement | null
     if (!nativeApp?.exportProjectPdf) return
     this.dossierPreviewOpen = false
-    await nativeApp.exportProjectPdf(this.#dossierFilename || undefined)
+    await nativeApp.exportProjectPdf(this.#dossierFilename || undefined, event.detail)
     this.#dossierExportResolver?.(true)
     this.#dossierExportResolver = null
   }

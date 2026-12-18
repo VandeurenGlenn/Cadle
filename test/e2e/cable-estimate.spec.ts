@@ -198,6 +198,7 @@ test('shares circuit descriptions and symbols between the overview and cabinet l
 test('downloads the complete dossier with independent same-letter circuits @dossier-pdf', async ({ page }, testInfo) => {
   const project = fixture()
   project.name = 'Dossier met twee kasten'
+  project.company = 'Dimac BV'
   project.pages[ground].name = 'Gelijkvloers'
   project.pages[ground].schema = schema([
     device('main-board', 400, 400, undefined, 'Distribution board'),
@@ -269,6 +270,10 @@ test('downloads the complete dossier with independent same-letter circuits @doss
   expect(pageBoxes.map(([, width, height]) => Number(width) < Number(height)))
     .toEqual([false, true, true, true, true, true, true, false, false, false])
   const sources = await page.evaluate(() => (window as Window & { dossierSvgSources: string[] }).dossierSvgSources)
+  const cover = sources.find(svg => svg.includes('Elektrisch dossier'))
+  expect(cover).toContain('fill:#d7641d')
+  expect(cover).toContain('fill:#fff')
+  expect(cover).not.toContain('var(--symbol-fill')
   const estimates = sources.filter((svg) => svg.includes('Raming per kring'))
   expect(estimates).toHaveLength(2)
   expect(estimates[0]).toContain('Living en boven')
@@ -1136,4 +1141,32 @@ test('repairs saved appliance feeds and orphaned busbar tails on opening without
   await page.reload()
   await page.locator('custom-button[label="Open"]').click()
   await expect(app.locator('.onewire-connection-issues')).toHaveAttribute('data-issue-count', '0')
+})
+
+test('omits optional dossier sections independently from preview and PDF @dossier-pdf', async ({ page }) => {
+  await seed(page, fixture())
+  const shell = page.locator('app-shell')
+  const open = () => shell.evaluate(element => { void (element as AppShell).exportProjectPdf() })
+  const dialog = page.getByRole('dialog', { name: 'Review dossier' })
+  const names = dialog.locator('.page-name')
+  await open()
+  await expect(names).toHaveCount(9)
+  for (const section of ['Kabelraming', 'Kringenoverzicht', 'Kastlayout']) {
+    const checkbox = dialog.getByRole('checkbox', { name: section })
+    await checkbox.uncheck()
+    await expect(names.filter({ hasText: section })).toHaveCount(0)
+    await expect(names).toHaveCount(7)
+    await checkbox.check()
+    await expect(names).toHaveCount(9)
+  }
+  for (const checkbox of await dialog.getByRole('checkbox').all()) await checkbox.uncheck()
+  await expect(names).toHaveText(['Dossier cover', 'Situatieplan', 'Eendraads'])
+  await expect(dialog.locator('.page-number')).toHaveText(['1', '2', '3'])
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), dialog.getByRole('button', { name: 'Export PDF' }).click()
+  ])
+  const pdf = (await readFile(await download.path())).toString('latin1')
+  expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(3)
+  await open()
+  await expect(names).toHaveCount(9)
 })

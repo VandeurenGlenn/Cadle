@@ -4,7 +4,7 @@ import {
   cabinetBoardName, cabinetDeviceRating, cabinetModulesPerRow, cabinetRowLabels, cabinetRowTitle, cabinetSymbols, circuitScheduleDescription, configuredCabinetItems, packCircuitCabinetRows,
   type CabinetRow, type CircuitScheduleEditorItem
 } from '../circuit-schedule-page.js'
-import { dossierText as text, type DossierCircuitPage } from './dossier-page-svg.js'
+import { dossierColors as colors, dossierText as text, type DossierCircuitPage } from './dossier-page-svg.js'
 import { pagePixelSize } from './rasterize-svg.js'
 
 const PAGE_WIDTH = 210
@@ -90,11 +90,11 @@ const railSvg = ({ row, index: railIndex }: NumberedRail, width: 18 | 24, y: num
   const iconGap = 0.65
   return `<g>
     ${text(LEFT, y + 3, cabinetRowTitle(row, railIndex), { size: 3.4, weight: 700 })}
-    ${text(RIGHT, y + 3, `${row.used}/${width} modules`, { size: 2.7, fill: '#625850', anchor: 'end' })}
-    <rect x="${LEFT}" y="${railY}" width="${RAIL_WIDTH}" height="${MODULE_HEIGHT}" rx="0.6" fill="#ffffff" stroke="#958780" stroke-width="0.3"/>
+    ${text(RIGHT, y + 3, `${row.used}/${width} modules`, { size: 2.7, fill: colors.muted, anchor: 'end' })}
+    <rect x="${LEFT}" y="${railY}" width="${RAIL_WIDTH}" height="${MODULE_HEIGHT}" rx="0.6" fill="#ffffff" stroke="${colors.muted}" stroke-width="0.3"/>
     ${Array.from({ length: width - 1 }, (_, index) => {
       const x = LEFT + (index + 1) * slot
-      return `<path d="M${x} ${railY}v${MODULE_HEIGHT}" stroke="#cfc5bf" stroke-width="0.22"/>`
+      return `<path d="M${x} ${railY}v${MODULE_HEIGHT}" stroke="${colors.rule}" stroke-width="0.22"/>`
     }).join('')}
     ${devices.map(({ item, start, cellWidth, singleModule, ratingLines }, index) => {
       const x = LEFT + (start - 1) * slot
@@ -113,7 +113,7 @@ const railSvg = ({ row, index: railIndex }: NumberedRail, width: 18 | 24, y: num
       }
       const icons = symbols.map((symbol, symbolIndex) => `<svg data-symbol="${symbol}" x="${iconsX + (iconSize + iconGap) * symbolIndex}"
         y="${top}" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24"
-        fill="none" stroke="#201a17" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${cabinetCircuitSymbols[symbol].path}"/></svg>`).join('')
+        fill="none" stroke="${colors.ink}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${cabinetCircuitSymbols[symbol].path}"/></svg>`).join('')
       const rating = ratingLines.map((line, lineIndex) => text(middle, labelY + (lineIndex + 1) * ratingStep,
         line, { size: ratingLines.length === 1 ? 2.8 : 2.5, anchor: 'middle' })).join('')
       const descriptionSvg = preview.length ? `<svg x="${x + DESCRIPTION_INSET}" y="${railY + 1}" width="${descriptionArea}" height="${MODULE_HEIGHT - 2}" overflow="hidden">
@@ -123,7 +123,7 @@ const railSvg = ({ row, index: railIndex }: NumberedRail, width: 18 | 24, y: num
       </svg>` : ''
       return `
         <rect x="${x + 0.3}" y="${railY + 1}" width="${cellWidth - 0.6}" height="${MODULE_HEIGHT - 2}" rx="0.7"
-          fill="${differential ? '#f5e1d5' : '#f1ebe7'}" stroke="${differential ? '#9a4c26' : '#786961'}" stroke-width="0.35"/>
+          fill="${differential ? colors.highlight : colors.band}" stroke="${differential ? colors.accent : colors.muted}" stroke-width="0.35"/>
         ${icons}${text(middle, labelY, labels[index], { size: singleModule ? 2.8 : 3.5, weight: 700, anchor: 'middle' })}
         ${rating}${descriptionSvg}`
     }).join('')}
@@ -140,15 +140,15 @@ const pageSvg = (name: string, project: string, width: 18 | 24, rails: readonly 
   const { widthPx, heightPx } = pagePixelSize('portrait')
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}" width="${widthPx}" height="${heightPx}">
     <rect width="${PAGE_WIDTH}" height="${PAGE_HEIGHT}" fill="#ffffff"/>
-    <rect x="${LEFT}" y="7" width="${RAIL_WIDTH}" height="16" rx="1.5" fill="#2d231c"/>
-    ${text(LEFT + 5, 13.5, 'KASTLAYOUT', { size: 2.5, weight: 700, fill: '#dacbc1' })}
+    <rect x="${LEFT}" y="7" width="${RAIL_WIDTH}" height="16" rx="1.5" fill="${colors.navy}"/>
+    ${text(LEFT + 5, 13.5, 'KASTLAYOUT', { size: 2.5, weight: 700, fill: colors.light })}
     ${text(LEFT + 5, 19, shortTitle(name, 39), { size: 4.1, weight: 700, fill: '#ffffff' })}
-    ${text(RIGHT - 5, 13.5, shortTitle(project, 40), { size: 2.5, anchor: 'end', fill: '#dacbc1' })}
+    ${text(RIGHT - 5, 13.5, shortTitle(project, 40), { size: 2.5, anchor: 'end', fill: colors.light })}
     ${text(RIGHT - 5, 19, `${pageNumber}/${pageCount}`, { size: 2.5, anchor: 'end', fill: '#ffffff' })}
     ${body}
-    <path d="M${LEFT} ${FOOTER_Y}h${RAIL_WIDTH}" stroke="#dbd0c8" stroke-width="0.3"/>
-    ${text(LEFT, FOOTER_Y + 5, 'Rij 1 staat onderaan. Modulebreedtes zijn gebaseerd op het pooltal.', { size: 2.4, fill: '#625850' })}
-    ${text(RIGHT, FOOTER_Y + 5, `${width} modules per rij`, { size: 2.4, anchor: 'end', fill: '#625850' })}
+    <path d="M${LEFT} ${FOOTER_Y}h${RAIL_WIDTH}" stroke="${colors.rule}" stroke-width="0.3"/>
+    ${text(LEFT, FOOTER_Y + 5, 'Rij 1 staat onderaan. Modulebreedtes zijn gebaseerd op het pooltal.', { size: 2.4, fill: colors.muted })}
+    ${text(RIGHT, FOOTER_Y + 5, `${width} modules per rij`, { size: 2.4, anchor: 'end', fill: colors.muted })}
   </svg>`
 }
 

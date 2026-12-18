@@ -12,7 +12,7 @@ import type { PaperPresetConfig } from '../constants.js'
 import { DEFAULT_DRAW_STROKE, DEFAULT_DRAW_STROKE_WIDTH } from '../constants.js'
 import type { Project } from '../../types.js'
 import { buildProjectTitleBlockMarkup } from '../layout/project-title-block.js'
-import { batteryLegendMarkup, bindingLabelsMarkup, drivewayOutlinesMarkup, roomLabelsMarkup, stairReadabilityMaskMarkup } from '../svg-templates.js'
+import { symbolLegendMarkup, bindingLabelsMarkup, drivewayOutlinesMarkup, roomLabelsMarkup, stairReadabilityMaskMarkup } from '../svg-templates.js'
 import { pageLayout, PAPER_BINDING_LABEL_FONT_SIZE } from '../layout/page-layout.js'
 import { DEFAULT_SYMBOL_STROKE_WIDTH, symbolStrokeWidthForViewBox } from '../../preferences/symbol-stroke-width.js'
 import { isSocketSymbol, socketCopyOffsets, socketCount } from '../socket-multiplicity.js'
@@ -622,7 +622,7 @@ export const buildSvgDocument = (options: {
   )
   const symbolMarkup = groupedMarkup(options.shapes.filter((shape) => shape.kind === 'symbol'))
   const labelMarkup = roomLabelsMarkup(options.shapes) + bindingLabelsMarkup(options.shapes) +
-    batteryLegendMarkup(options.shapes, options.worldWidth, options.worldHeight, options.printMargin, options.legendPosition)
+    symbolLegendMarkup(options.shapes, options.worldWidth, options.worldHeight, options.printMargin, options.legendPosition)
   const shell =
     typeof window !== 'undefined'
       ? (window as unknown as {

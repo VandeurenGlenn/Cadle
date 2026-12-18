@@ -1,3 +1,4 @@
+import { drawingDate } from './layout/project-title-block.js'
 import { dossierColors as colors } from './export/dossier-page-svg.js'
 import type { Project } from '../types.js'
 import { getCachedSymbolSvg } from './symbol-svg-cache.js'
@@ -44,7 +45,7 @@ const sigBox = (
   title: string,
   name: string,
   signatureUrl: string,
-  role: 'installer' | 'customer'
+  role: 'installer' | 'customer' | 'inspector'
 ): string => {
   const signatureMarkup = signatureUrl
     ? `<image data-project-signature="${role}" href="${ea(signatureUrl)}" x="${x + 12}" y="${y + 10}" width="${w - 24}" height="${h - 23}" preserveAspectRatio="xMidYMid meet"/>`
@@ -98,18 +99,15 @@ export const buildIntroPageSvg = (project: Project | null): string => {
   const city = val(project?.address?.city)
   const cityLine = postalCode !== '—' || city !== '—' ? `${postalCode} ${city}` : '—'
 
-  const today = new Intl.DateTimeFormat('nl-BE', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric'
-  }).format(new Date())
+  const today = drawingDate(project)
+  const dateLabel = project?.drawingRevision ? 'VERSIE ' + upper(project.drawingRevision) : 'DATUM'
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 297 210" width="3508" height="2480">
   <rect width="297" height="210" fill="white"/>
   <rect x="8" y="7" width="281" height="27" fill="${colors.navy}"/>
   ${brandMarkup}
   ${tx(148.5, 22.5, 'Elektrisch dossier', { size: 6.4, weight: 700, fill: 'white', anchor: 'middle' })}
-  ${tx(282, 18, 'DATUM', { size: 2.4, weight: 600, fill: colors.light, anchor: 'end' })}
+  ${tx(282, 18, dateLabel, { size: 2.4, weight: 600, fill: colors.light, anchor: 'end' })}
   ${tx(282, 25, today, { size: 3.6, weight: 600, fill: 'white', anchor: 'end' })}
 
   ${field(12, 44, 'KLANT / EIGENAAR', customerName, 4.2)}
@@ -117,7 +115,7 @@ export const buildIntroPageSvg = (project: Project | null): string => {
   ${tx(152, 57, cityLine, { size: 3.4 })}
   <path d="M147 41v17" stroke="${colors.rule}" stroke-width=".3"/>
 
-  ${section(64, 'INSTALLATEUR')}
+  ${section(64, 'UITVOERDER · ' + val(project?.installer?.capacity || 'Installateur'))}
   ${field(12, 78, 'NAAM', installerName)}
   ${field(105, 78, 'BEDRIJF', company)}
   ${field(204, 78, 'BTW / KBO', btw)}
@@ -132,7 +130,9 @@ export const buildIntroPageSvg = (project: Project | null): string => {
   ${field(204, 125, 'AARDING', earthingSystem)}
 
   ${sigBox(8, 144, 137, 48, 'HANDTEKENING INSTALLATEUR', installerName, installerSignatureUrl, 'installer')}
-  ${sigBox(152, 144, 137, 48, 'HANDTEKENING EIGENAAR', customerName, customerSignatureUrl, 'customer')}
+  ${customerSignatureUrl
+    ? sigBox(152, 144, 137, 48, 'HANDTEKENING EIGENAAR', customerName, customerSignatureUrl, 'customer')
+    : sigBox(152, 144, 137, 48, 'ERKEND ORGANISME', 'DATUM EN HANDTEKENING', '', 'inspector')}
   ${tx(8, 201, 'Gegenereerd door Cadle', { size: 2.5, fill: colors.muted })}
   ${tx(289, 201, e(project?.name), { size: 2.5, weight: 600, fill: colors.muted, anchor: 'end' })}
 </svg>`

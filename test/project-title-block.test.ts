@@ -31,7 +31,8 @@ test('battery legend uses free drawing space once and stays outside the title bl
 test('uses the entire drawing field for title and scale without a battery legend', () => {
   const markup = buildProjectTitleBlockMarkup(null, 'Plan', 1680, 2376, '', 1, 0, 0, 10, 100)
   assert.doesNotMatch(markup, /battery-legend|LEGENDE|Batterij/)
-  assert.match(markup, /data-title-field="drawing"[^>]*data-field-width="410\.4[0-9]*"/)
+  const width = Number(markup.match(/data-title-field="drawing"[^>]*data-field-width="([^"]+)"/)?.[1])
+  assert.ok(Math.abs(width - 273.6) < 0.001)
   assert.match(markup, /Schaal 1:100/)
 })
 
@@ -44,7 +45,7 @@ test('reserves a compact 14 mm details strip within 10 mm A4 margins', () => {
     assert.match(markup, /Eendraads deel II/)
     assert.match(markup, />1\/1</)
     assert.match(markup, /INSTALLATIEADRES · AANVULLEN/)
-    assert.equal([...markup.matchAll(/data-title-field=/g)].length, 4)
+    assert.equal([...markup.matchAll(/data-title-field=/g)].length, 7)
   }
 })
 
@@ -99,4 +100,27 @@ test('legend lists only visible custom electrical symbols once, including new sy
   const exported = buildSvgDocument({ shapes, selectedShape: null, paper: PAPER_PRESETS['a4-landscape'],
     worldWidth: 2376, worldHeight: 1680, printMargin: 10, legendPosition: position })
   assert.ok(exported.includes(legend))
+})
+
+test('shows installer identity and blank signature spaces on plans without copying a signature', () => {
+  const project = { installer: { name: 'Jan', lastname: 'Peeters', btw: 'BE0123' },
+    company: 'A & B', installerSignatureUrl: 'private-signature' } as Project
+  for (const [width, height] of [[2376, 1680], [1680, 2376]]) {
+    const svg = buildProjectTitleBlockMarkup(project, 'Plan', width, height)
+    for (const value of ['UITVOERDER · INSTALLATEUR', 'Jan Peeters', 'BE0123', 'A &amp; B', 'ERKEND ORGANISME'])
+      assert.ok(svg.includes(value))
+    assert.equal(svg.match(/Datum \/ handtekening/g)?.length, 2)
+    assert.doesNotMatch(svg, /private-signature|undefined/)
+  }
+  project.installer.capacity = 'Elektricien'
+  assert.match(buildProjectTitleBlockMarkup(project, 'Plan', 2376, 1680), /UITVOERDER · ELEKTRICIEN/)
+})
+
+test('keeps the dated revision and AC supply on the electrical drawing', () => {
+  const project = { drawingRevision: 'B', drawingRevisionDate: '2026-02-01',
+    pages: { one: { pageType: 'onewire' } }, electricalProfile: { supplyConfiguration: '3x400V+N' } } as Project
+  const svg = buildProjectTitleBlockMarkup(project, 'Kast', 2376, 1680, 'one')
+  assert.match(svg, /TEKENING · VERSIE B/)
+  assert.match(svg, /01\/02\/2026/)
+  assert.match(svg, /Net AC · 3 × 400 V\+N/)
 })

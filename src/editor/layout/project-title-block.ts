@@ -16,6 +16,10 @@ const upper = (value: string): string => value.toLocaleUpperCase('nl-BE')
 const displayValue = (value: string | null | undefined): string => value?.trim() || '—'
 const combinedValue = (...parts: Array<string | null | undefined>): string =>
   displayValue(parts.map((part) => part?.trim() ?? '').filter(Boolean).join(' '))
+export const drawingDate = (project: Project | null): string =>
+  project?.drawingRevisionDate?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0].split('-').reverse().join('/') ||
+  (project?.drawingRevision ? '—' : formatDate())
+
 const formatDate = (): string =>
   new Intl.DateTimeFormat('nl-BE', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date())
 
@@ -27,13 +31,18 @@ const pageNumberLabel = (project: Project | null, currentPageKey: string, pageNa
 
 export const getProjectTitleBlockData = (project: Project | null, _pageName: string): ProjectTitleBlockData => ({
   rows: [
-    { label: 'Klant', value: combinedValue(project?.customer?.name, project?.customer?.lastname) },
+    { label: 'Klant / eigenaar', value: combinedValue(project?.customer?.name, project?.customer?.lastname) },
     {
       label: 'Adres',
       value: combinedValue(project?.address?.street, project?.address?.number),
       subValue: combinedValue(project?.address?.postalCode, project?.address?.city)
     },
-    { label: 'Datum', value: formatDate() }
+    { label: 'Datum', value: drawingDate(project) },
+    {
+      label: 'Uitvoerder',
+      value: combinedValue(project?.installer?.name, project?.installer?.lastname),
+      subValue: project?.installer?.capacity?.trim() || 'Installateur'
+    }
   ],
   missingRequiredFields: [project?.address?.street, project?.address?.number, project?.address?.postalCode, project?.address?.city]
     .map((value) => value?.trim() ?? '').filter((value) => !value)
@@ -89,17 +98,21 @@ export const buildProjectTitleBlockMarkup = (
   const mm = PAPER_WORLD_UNITS_PER_MM * layoutScale
   const bounds = getProjectTitleBlockBounds(worldWidth, worldHeight, layoutScale, originX, originY, marginMm)
   const { rows, missingRequiredFields } = getProjectTitleBlockData(project, pageName)
-  // Date and sheet number have a fixed paper width; the address gets the
-  // largest flexible field on both portrait and landscape sheets.
-  const metaWidth = 32 * mm
-  const pageWidth = Math.max(50 * mm, Math.min(76 * mm, bounds.width * 0.27))
-  const identityWidth = Math.max(mm, bounds.width - pageWidth - metaWidth)
-  const clientWidth = identityWidth * 0.42
-  const addressWidth = identityWidth - clientWidth
+  // Keep the 14 mm strip inside the existing drawing margins on portrait sheets too.
+  const metaWidth = Math.min(32 * mm, bounds.width * 0.145)
+  const pageWidth = Math.min(64 * mm, bounds.width * 0.18)
+  const signatureWidth = Math.min(36 * mm, bounds.width * 0.105)
+  const identityWidth = bounds.width - pageWidth - metaWidth - 2 * signatureWidth
+  const clientWidth = identityWidth * 0.245
+  const addressWidth = identityWidth * 0.335
+  const installerWidth = identityWidth - clientWidth - addressWidth
   const addressX = bounds.x + clientWidth
-  const pageX = addressX + addressWidth
+  const installerX = addressX + addressWidth
+  const signX = installerX + installerWidth
+  const inspectorX = signX + signatureWidth
+  const pageX = inspectorX + signatureWidth
   const metaX = pageX + pageWidth
-  const pad = 2.5 * mm
+  const pad = Math.min(2.5 * mm, bounds.width * 0.008)
   const text = (x: number, y: number, value: string, width: number, size = 2.6, weight = 400, anchor = 'start', muted = false) => {
     const fit = [...value].length * size * mm * 0.68 > width
       ? ` textLength="${width}" lengthAdjust="spacingAndGlyphs"` : ''
@@ -109,7 +122,7 @@ export const buildProjectTitleBlockMarkup = (
     const available = Math.max(mm, width - pad * 2)
     const wrap = (size: number) => values.flatMap((value) => textLines(value, Math.max(1, Math.floor(available / (size * mm * 0.68))), 3))
     const size = wrap(2.6).length > 2 ? 2.3 : 2.6
-    const wrapped = wrap(size)
+    const wrapped = key === 'installer' ? values : wrap(size)
     const limit = footer ? 2 : 3
     const lines = wrapped.length > limit ? [...wrapped.slice(0, limit - 1), wrapped.slice(limit - 1).join(' ')] : wrapped
     const firstBaseline = 6.8
@@ -117,22 +130,34 @@ export const buildProjectTitleBlockMarkup = (
       <title>${escapeText(values.join(', '))}</title>
       ${text(x + pad, bounds.y + 3 * mm, upper(label), available, 1.8, 600, 'start', true)}
       ${lines.map((line, index) => text(x + pad, bounds.y + (firstBaseline + index * 3) * mm, line, available, size, weight)).join('')}
-      ${footer ? `<g class="drawing-scale-label">${text(x + pad, bounds.y + 12.5 * mm, footer, available, 1.8, 400)}</g>` : ''}
+      ${footer ? `<g class="${key === 'drawing' ? 'drawing-scale-label' : 'signature-caption'}">${text(x + pad, bounds.y + 12.5 * mm, footer, available, 1.8, 400)}</g>` : ''}
     </g>`
   }
   const pageType = project?.pages?.[currentPageKey]?.pageType
   const scaleCaption = project?.pages?.[currentPageKey]?.heatingScheduleOf ? 'Kringentabel · niet op schaal' : typeof drawingScale === 'number' ? `Schaal ${drawingScaleLabel(drawingScale)}`
     : drawingScale === null || pageType === 'groundplan' ? 'Schaal niet ingesteld' : pageType === 'onewire' ? 'Schematisch' : ''
+  const supply = project?.electricalProfile?.supplyConfiguration
+  const caption = pageType === 'onewire' && supply && supply !== 'other'
+    ? `Net AC · ${supply.replace('x', ' × ').replace('V', ' V')}` : scaleCaption
+  const drawingLabel = project?.drawingRevision ? `Tekening · versie ${project.drawingRevision}` : 'Tekening'
   const addressLabel = missingRequiredFields.length ? 'Installatieadres · aanvullen' : 'Installatieadres'
+  const installer = rows[3]
+  const installerLines = [installer.value, project?.company?.trim(), project?.installer?.btw?.trim()]
+    .filter((line): line is string => Boolean(line))
+  const signature = (key: string, x: number, label: string) =>
+    field(key, x, signatureWidth, label, [], 400, 'Datum / handtekening')
   const metaAvailable = metaWidth - pad * 2
   return `<g class="project-title-block" data-project-title-block="true" font-family="Segoe UI, Arial, sans-serif" fill="#111111">
     <rect x="${bounds.x}" y="${bounds.y}" width="${bounds.width}" height="${bounds.height}" fill="white" stroke="#555555" stroke-width="${0.18 * mm}"/>
     <path d="M ${bounds.x} ${bounds.y} h ${bounds.width}" fill="none" stroke="#111111" stroke-width="${0.3 * mm}"/>
-    <path d="M ${addressX} ${bounds.y} v ${bounds.height} M ${pageX} ${bounds.y} v ${bounds.height} M ${metaX} ${bounds.y} v ${bounds.height} M ${metaX} ${bounds.y + 7 * mm} h ${metaWidth}" fill="none" stroke="#999999" stroke-width="${0.13 * mm}"/>
+    <path d="M ${addressX} ${bounds.y} v ${bounds.height} ${[installerX, signX, inspectorX, pageX].map(x => `M ${x} ${bounds.y} v ${bounds.height}`).join(' ')} M ${metaX} ${bounds.y} v ${bounds.height} M ${metaX} ${bounds.y + 7 * mm} h ${metaWidth}" fill="none" stroke="#999999" stroke-width="${0.13 * mm}"/>
     ${field('client', bounds.x, clientWidth, rows[0].label, [rows[0].value])}
     ${field('address', addressX, addressWidth, addressLabel, [rows[1].value, rows[1].subValue ?? '—'])}
+    ${field('installer', installerX, installerWidth, `${installer.label} · ${installer.subValue}`, installerLines)}
+    ${signature('installer-signature', signX, 'Uitvoerder')}
+    ${signature('inspector-signature', inspectorX, 'Erkend organisme')}
     <g class="project-page-section" data-project-page-section="true">
-      ${field('drawing', pageX, pageWidth, 'Tekening', [displayValue(pageName)], 600, scaleCaption)}
+      ${field('drawing', pageX, pageWidth, drawingLabel, [displayValue(pageName)], 600, caption)}
     </g>
     <g data-title-field="metadata" data-field-x="${metaX}" data-field-width="${metaWidth}">
       ${text(metaX + pad, bounds.y + 4.5 * mm, 'DATUM', metaAvailable * 0.3, 1.8, 600, 'start', true)}

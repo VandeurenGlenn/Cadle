@@ -13,6 +13,28 @@ import { dossierColors as colors, dossierText as text, type DossierCircuitPage }
 import { cabinetApplianceSymbols, isCabinetSymbolChoice } from './cabinet-circuit-symbols.js'
 import { electricalRailOptions } from './electrical-profile.js'
 
+// Legacy documents sometimes store the display name instead of the board id.
+// Exact ids win, and ambiguous names must never combine independent boards.
+const scheduleBoardResolver = (profile?: ElectricalProjectProfile) => {
+  const boards = profile?.boards ?? []
+  const ids = new Set(boards.map(board => board.id))
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/[ _-]+/g, '-')
+  const aliases = new Map<string, Set<string>>()
+  for (const board of boards) {
+    for (const value of [board.name, board.id]) {
+      const key = normalize(value)
+      const matches = aliases.get(key) ?? new Set<string>()
+      matches.add(board.id)
+      aliases.set(key, matches)
+    }
+  }
+  return (value?: string) => {
+    if (!value || ids.has(value)) return value
+    const matches = aliases.get(normalize(value))
+    return matches?.size === 1 ? [...matches][0] : value
+  }
+}
+
 const railDestination = (shape: Shape | undefined): { boardId: string; railId: string } | undefined => {
   const link = shape?.sourceLink
   if (link?.kind === 'board' && link.role.startsWith('board:')) return { boardId: link.id, railId: '' }
@@ -32,6 +54,11 @@ export const analyzeCircuitSchedule = (
   profile?: ElectricalProjectProfile,
   circuitSpecifications: Record<string, ProjectCircuitSpecification> = {}
 ): CircuitAnalysis => {
+  const boardFor = scheduleBoardResolver(profile)
+  circuitSpecifications = Object.fromEntries(Object.entries(circuitSpecifications).map(([key, spec]) =>
+    [key, spec.boardId ? { ...spec, boardId: boardFor(spec.boardId) } : spec]))
+  floorPlanShapes = floorPlanShapes.map(shape => shape.kind === 'symbol' && shape.electrical?.boardId
+    ? { ...shape, electrical: { ...shape.electrical, boardId: boardFor(shape.electrical.boardId) } } : shape)
   const floorPlan = analyzeCircuits(floorPlanShapes, profile, circuitSpecifications)
   const knownBoards = new Map<string, Set<string>>()
   for (const group of floorPlan.groups) {
@@ -42,7 +69,20 @@ export const analyzeCircuitSchedule = (
   const inferred: Record<string, ProjectCircuitSpecification> = {}
   const additional: Shape[] = []
   const seen = new Set<string>()
+  // A move in the schedule updates the family assignment. Older schematic
+  // copies can still point to the former rail. Preserve genuinely separate
+  // breakers with the same letter on different boards.
+  const drawnBoards = new Map<string, Set<string>>()
   const physicalRails = new Map(oneWireShapes.filter((shape) => shape.kind === 'line').map((shape) => [shape.id, shape]))
+  for (const shape of oneWireShapes) {
+    if (shape.hidden || shape.kind !== 'symbol' || shape.sourceLink?.role !== 'breaker') continue
+    const family = bindingParts(shape.bindingId ?? shape.sourceLink.id)?.family
+    const owner = boardFor(shape.electrical?.boardId ?? railDestination(physicalRails.get(shape.oneWireRailId ?? ''))?.boardId)
+    if (!family || !owner) continue
+    const owners = drawnBoards.get(family) ?? new Set<string>()
+    owners.add(owner)
+    drawnBoards.set(family, owners)
+  }
   for (const shape of oneWireShapes) {
     if (shape.hidden) continue
     const bindingId = shape.bindingId ?? (shape.kind === 'symbol' && shape.sourceLink?.kind === 'board' &&
@@ -51,9 +91,14 @@ export const analyzeCircuitSchedule = (
     const binding = bindingParts(bindingId)
     if (!binding) continue
     const destination = railDestination(physicalRails.get(shape.oneWireRailId ?? ''))
-    const symbolBoard = shape.kind === 'symbol' && !isOneWireDistributionProtection(shape) ? shape.electrical?.boardId : undefined
+    const symbolBoard = boardFor(shape.kind === 'symbol' && !isOneWireDistributionProtection(shape) ? shape.electrical?.boardId : undefined)
     const known = knownBoards.get(binding.family)
-    const resolved = circuitBindingSpecification(binding, circuitSpecifications, symbolBoard ?? destination?.boardId)
+    const familyBoard = circuitSpecifications[binding.family]?.boardId
+    const assigned = familyBoard && known?.size === 1 && known.has(familyBoard) &&
+      drawnBoards.get(binding.family)?.size === 1 &&
+      (binding.bindingId === binding.family || !circuitSpecifications[binding.bindingId]?.boardId)
+      ? familyBoard : undefined
+    const resolved = circuitBindingSpecification(binding, circuitSpecifications, assigned ?? symbolBoard ?? boardFor(destination?.boardId))
     if (!symbolBoard && !destination?.boardId && known && known.size > 1 && !circuitSpecifications[binding.bindingId]?.boardId) continue
     const knownBoard = !symbolBoard && !destination?.boardId && known?.size === 1 ? [...known][0] : undefined
     const boardId = knownBoard ?? resolved.boardId
@@ -105,6 +150,7 @@ export const analyzeCircuitSchedule = (
         ...previous,
         ...(destination?.railId ? { railId: destination.railId } : {}),
         ...Object.fromEntries(Object.entries(electrical).filter(([, value]) => value !== undefined)),
+        ...(symbolBoard ? { boardId } : {}),
         breakerCurrentA: electrical.breakerCurrentA ?? ratedCurrentA ?? previous.breakerCurrentA,
         ...(circuitType && circuitType !== 'other' ? { circuitType } : {})
       }
@@ -299,7 +345,7 @@ export const circuitScheduleRows = (analysis: CircuitAnalysis): ScheduleCircuit[
       ...(!specification.railId ? { implicitRail: true } : {}),
       protection: `${curve}${specification.breakerCurrentA}A`,
       poles: `${specification.poles}P`,
-      cable: cableLabelText({ conductors: specification.cableConductors, sectionMm2: specification.cableSectionMm2,
+      cable: specification.reserve ? '' : cableLabelText({ conductors: specification.cableConductors, sectionMm2: specification.cableSectionMm2,
         cableType: specification.cableType, fireClass: specification.cableFireClass, hasProtectiveConductor: specification.hasProtectiveConductor },
         specification.hasProtectiveConductor ? undefined : 'x'),
       consumers: countedNames(groups),
@@ -310,7 +356,7 @@ export const circuitScheduleRows = (analysis: CircuitAnalysis): ScheduleCircuit[
           )
         )
       ],
-      category: circuitCategory(specification.circuitType),
+      category: specification.reserve ? 'Reserve' : circuitCategory(specification.circuitType),
       ...(symbols.length ? { symbols } : {}),
       modules: Math.max(1, specification.poles),
       ...(specification.notes ? { note: specification.notes } : {})
@@ -348,6 +394,7 @@ const differentialRows = (project: Project | null): ScheduleCircuit[] => {
 
 const unlabelledBreakerRows = (project: Project | null): ScheduleCircuit[] => {
   if (!project) return []
+  const boardFor = scheduleBoardResolver(project.electricalProfile)
   const rows = new Map<string, ScheduleCircuit>()
   for (const [pageKey, page] of Object.entries(project.pages ?? {})) {
     if (page.pageType !== 'onewire') continue
@@ -393,7 +440,7 @@ const unlabelledBreakerRows = (project: Project | null): ScheduleCircuit[] => {
         : ''
       rows.set(id, {
         id,
-        boardId: electrical?.boardId ?? 'unassigned',
+        boardId: boardFor(electrical?.boardId) ?? 'unassigned',
         railId: electrical?.railId,
         protection: `${curve}${Number.isFinite(current) ? `${current}A` : '? A'}`,
         poles: Number.isFinite(poles) ? `${poles}P` : '? P',
@@ -413,6 +460,7 @@ const unlabelledBreakerRows = (project: Project | null): ScheduleCircuit[] => {
 const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCircuit, 'id' | 'boardId' | 'railId'>[]): ScheduleCircuit[] => {
   const rows = differentialRows(project)
   if (!project) return rows
+  const boardFor = scheduleBoardResolver(project.electricalProfile)
   const plan = project.oneWireTopology
   // Newly planned devices must not absorb an existing device with identical ratings.
   const separateIds = new Set(project.electricalProfile?.boards?.flatMap((board) =>
@@ -454,7 +502,7 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
   const roles = new Map<string, ScheduleCircuit>()
   const matched = new Set<string>()
   for (const [index, item] of ordered.entries()) {
-    const boardId = item.boardId ?? mainBoardId
+    const boardId = boardFor(item.boardId) ?? mainBoardId
     const role = `additional-differential-${item.purpose}-${index + 1}`
     const current = item.ratedCurrentA ?? plan?.mainDifferential?.ratedCurrentA
     const protection = `${current ? `${current}A` : '? A'} / ${item.sensitivityMa}mA`
@@ -500,20 +548,20 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
         inferCircuitRole(item) === 'protection' && !isOneWireDistributionProtection(item))
         .flatMap((item) => {
           const family = bindingParts(item.bindingId ?? item.sourceLink?.id ?? '')?.family
-          const boardId = (item.kind === 'symbol' ? item.electrical?.boardId : undefined) ?? railDestination(rail)?.boardId
+          const boardId = boardFor((item.kind === 'symbol' ? item.electrical?.boardId : undefined) ?? railDestination(rail)?.boardId)
           const matches = family ? circuits.filter((circuit) => circuitFamilyFromKey(circuit.id) === family) : []
           return boardId ? matches.filter((circuit) => circuit.boardId === boardId) : matches.length === 1 ? matches : []
         }))
       const destinations = rails.flatMap<Pick<ScheduleCircuit, 'boardId' | 'railId'>>((rail) => {
         const destination = railDestination(rail)
-        return destination ? [destination] : supplied
+        return destination ? [{ ...destination, boardId: boardFor(destination.boardId) ?? destination.boardId }] : supplied
       })
       const boardIds = new Set(destinations.map((item) => item.boardId))
       const railIds = new Set(destinations.map((item) => item.railId))
       const sourceBoardId = shape.sourceLink?.kind === 'board' ? shape.sourceLink.id : topology?.[1]
-      const boardId = shape.electrical?.boardId ?? (boardIds.size === 1 ? [...boardIds][0] : undefined) ??
+      const boardId = boardFor(shape.electrical?.boardId) ?? (boardIds.size === 1 ? [...boardIds][0] : undefined) ??
         (role === 'main-differential' || role === 'main-switch' || role === 'solar-breaker' || role === 'residual-breaker'
-          ? sourceBoardId === 'main' ? mainBoardId : sourceBoardId : undefined)
+          ? sourceBoardId === 'main' ? mainBoardId : boardFor(sourceBoardId) : undefined)
       const railId = shape.electrical?.railId ?? (railIds.size === 1 ? [...railIds][0] : undefined)
       return [{ pageKey, shape, identity, sourceIdentity, role, boardId, railId, supplied: shape.electrical?.railId ? [] : supplied, installedPv }]
     })
@@ -586,7 +634,7 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
     row.sourceShapes.push({ pageKey, shapeId: shape.id })
     rowsByIdentity.set(key, row)
     if (!row.mainDifferential && supplied.length) row.suppliedCircuitIds = [...new Set([...(row.suppliedCircuitIds ?? []), ...supplied.map((circuit) => circuit.id)])]
-    if ((residual || solarBreaker) && Number.isFinite(current)) {
+    if ((residual || solarBreaker || mainSwitch) && Number.isFinite(current)) {
       const curve = breakerCurveLabel(shape.electrical?.breakerCurve, rating, curveFromRating(row.protection))
       row.protection = `${curve}${current}A`
     } else if (!residual && !solarBreaker && Number.isFinite(current) && Number.isFinite(sensitivity)) {
@@ -990,24 +1038,44 @@ const scheduleTableHeader = (): string => `<g>
   ${text(12, 32, 'KRING', { size: 2.4, weight: 700, fill: colors.muted })}
   ${text(30, 32, 'TYPE', { size: 2.4, weight: 700, fill: colors.muted })}
   ${text(72, 32, 'BEVEILIGING', { size: 2.4, weight: 700, fill: colors.muted })}
-  ${text(100, 32, 'KABEL', { size: 2.4, weight: 700, fill: colors.muted })}
+  ${text(100, 32, 'KABEL / TYPE DIFF.', { size: 2.4, weight: 700, fill: colors.muted })}
   ${text(137, 32, 'VERBRUIKERS / OPMERKING', { size: 2.4, weight: 700, fill: colors.muted })}
   ${text(181, 32, 'RUIMTE', { size: 2.4, weight: 700, fill: colors.muted })}
 </g>`
 
+const consumerLabels = new Map(Object.entries({
+  'wall outlet with grounding and integrated safety shutter for floorplan': 'Geaard stopcontact',
+  'electric stove': 'Elektrisch fornuis', 'washing machine': 'Wasmachine', 'electric oven': 'Elektrische oven',
+  'microwave oven': 'Microgolfoven', refrigerator: 'Koelkast', dryer: 'Droogkast', dishwasher: 'Vaatwasser',
+  'heat pump': 'Warmtepomp', 'heat pump water water': 'Warmtepomp water-water',
+  'heat pump indoor unit air air': 'Binnenunit lucht-lucht', lighting: 'Lichtpunt', 'wall light': 'Wandlamp',
+  'fluorescent lamp': 'Fluorescentielamp', 'projector with divergent beam': 'Breedstraler', fan: 'Ventilator'
+}))
+
+const scheduleConsumerLabel = (label: string) => {
+  const count = label.match(/ ×\d+$/)?.[0] ?? ''
+  const name = label.slice(0, label.length - count.length)
+  return (consumerLabels.get(name) ?? name) + count
+}
+
 const scheduleTableRow = (circuit: ScheduleCircuit, rowIndex: number): string => {
   const y = TABLE_Y + rowIndex * TABLE_ROW_H
-  const consumers = circuit.note?.trim() || circuit.consumers.join(', ') || 'Reserve'
-  const remarks = wrap(consumers, 27, 1)[0] ?? ''
+  const consumers = circuit.note?.trim() || circuit.consumers.map(scheduleConsumerLabel).join(', ') || '—'
+  const differential = circuit.id.startsWith('DIFF:')
+  const rail = /^rail-(\d+)$/.exec(circuit.railId ?? '')?.[1]
+  const type = differential && !circuit.mainDifferential && rail ? `Differentieel · rij ${rail}` : circuit.category || 'Overig'
+  const cable = differential ? '' : circuit.cable
+  const protection = `${circuit.poles} · ${circuit.protection}`
+  const remarks = wrap(consumers, 27, circuit.description ? 1 : 2)
+  const remarkLines = circuit.description ? [wrap(circuit.description, 27, 1)[0], remarks[0]] : remarks
   return `<g>
     <rect x="${PAGE_X}" y="${y}" width="${PAGE_W}" height="${TABLE_ROW_H}" fill="${rowIndex % 2 ? colors.stripe : '#ffffff'}" stroke="${colors.rule}" stroke-width="0.3"/>
     ${text(12, y + 5, circuitScheduleItemLabel(circuit.id), { size: 3, weight: 750, fill: colors.accent })}
-    ${text(30, y + 5, circuit.category || 'Overig', { size: 2.6, weight: 600 })}
-    ${text(72, y + 5, `${circuit.poles} · ${circuit.protection}`, { size: 2.6, weight: 650 })}
-    ${text(100, y + 5, circuit.cable, { size: 2.45, fill: colors.ink })}
-    ${circuit.description
-      ? text(137, y + 3.2, wrap(circuit.description, 27, 1)[0] ?? '', { size: 2.45 }) + text(137, y + 6.3, remarks, { size: 2.45 })
-      : text(137, y + 5, remarks, { size: 2.45 })}
+    ${text(30, y + 5, type, { size: type.length > 23 ? 2.3 : 2.6, weight: 600 })}
+    ${text(72, y + 5, protection, { size: differential ? 2.25 : 2.6, weight: 650 })}
+    ${differential && circuit.cable ? text(100, y + 5, 'Type ' + circuit.cable.replace(/^type\s+/i, ''), { size: 2.35 }) : ''}
+    ${text(100, y + 5, cable, { size: 2.45, fill: colors.ink })}
+    ${remarkLines.map((line, index) => text(137, y + (remarkLines.length === 1 ? 5 : 3.2 + index * 3.1), line, { size: 2.45 })).join('')}
     ${text(181, y + 5, wrap(circuit.rooms.join(', '), 16, 1)[0] ?? '', { size: 2.35, fill: colors.muted })}
   </g>`
 }
@@ -1032,7 +1100,9 @@ export const buildCircuitSchedulePages = (project: Project | null, analysis: Cir
   for (const [index, item] of items.entries()) {
     if (item.kind === 'differential') {
       rows[index].description = item.note
-      rows[index].note = item.circuits?.length ? `Voedt: ${item.circuits.join(', ')}` : item.assignmentWarning
+      const coverage = item.mainDifferential && (item.circuits?.length ?? 0) > 8
+        ? 'Alle kringen van dit bord' : item.circuits?.join(', ')
+      rows[index].note = coverage ? `Voedt: ${coverage}` : item.assignmentWarning
     } else if (protectionDescriptionLabel(item.id) && item.note) rows[index].note = item.note
   }
   const pages = scheduleBoards(project, rows).flatMap((board) => {

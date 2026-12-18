@@ -19,6 +19,7 @@ import { namedRoomRegions, roomNameAtPoint, shapeAnchorPoint } from './room-regi
 export type CircuitComponentRole = 'switch' | 'load' | 'protection' | 'junction' | 'neutral'
 
 export type CircuitSpecification = {
+  reserve?: boolean
   circuitType: ElectricalCircuitType
   breakerCurrentA: number
   breakingCapacityA?: number
@@ -222,6 +223,7 @@ const suggestedSpecification = (
     ...(explicit.rcdType ? { rcdType: explicit.rcdType } : {}),
     ...(explicit.boardId ? { boardId: explicit.boardId } : {}),
     ...(explicit.railId ? { railId: explicit.railId } : {}),
+    ...(explicit.reserve ? { reserve: true } : {}),
     ...(explicit.notes ? { notes: explicit.notes } : {}),
     source:
       explicit.breakerCurrentA !== undefined &&
@@ -253,7 +255,7 @@ export const analyzeCircuits = (
   const issues: CircuitIssue[] = []
   const roomRegions = namedRoomRegions(shapes)
   const seenLogicalDevices = new Set<string>()
-  const missingSocketLabels = new Map<string, CircuitIssue>()
+  const missingPointLabels = new Map<string, CircuitIssue>()
 
   for (const shape of shapes) {
     if (shape.hidden || shape.groupId?.startsWith('onewire-')) continue
@@ -269,11 +271,15 @@ export const analyzeCircuits = (
     const type = shape.kind === 'symbol' ? shape.electrical?.circuitType ?? inferCircuitType(name, shape.path)
       : path ? inferCircuitType(name, path) : undefined
     if (!label) {
-      if (role === 'load' && isSocketComponent({ name, path, circuitType: type })) {
+      const component = { name, path, circuitType: type }
+      const point = role === 'switch' && shape.kind === 'symbol' ? 'Schakelaar'
+        : role === 'load' && isSocketComponent(component) ? 'Stopcontact'
+        : role === 'load' && isLightingComponent(component) ? 'Lichtpunt' : ''
+      if (point) {
         const anchor = shapeAnchorPoint(shape)
         const room = shape.roomName?.trim() || (anchor ? roomNameAtPoint(roomRegions, anchor) : undefined)
-        if (!missingSocketLabels.has(logicalDeviceKey)) missingSocketLabels.set(logicalDeviceKey, {
-          bindingId: '', severity: 'warn', shapeId: shape.id, message: `Stopcontact zonder kringlabel${room ? ` in ${room}` : ''}.`
+        if (!missingPointLabels.has(logicalDeviceKey)) missingPointLabels.set(logicalDeviceKey, {
+          bindingId: '', severity: 'warn', shapeId: shape.id, message: `${point} zonder kringlabel${room ? ` in ${room}` : ''}.`
         })
       }
       continue
@@ -289,7 +295,7 @@ export const analyzeCircuits = (
       continue
     }
     seenLogicalDevices.add(logicalDeviceKey)
-    missingSocketLabels.delete(logicalDeviceKey)
+    missingPointLabels.delete(logicalDeviceKey)
     const resolved = circuitBindingSpecification(binding, circuitSpecifications, shape.kind === 'symbol' ? shape.electrical?.boardId : undefined)
     const component: CircuitComponent = {
       shapeId: shape.id,
@@ -373,7 +379,7 @@ export const analyzeCircuits = (
     }
   }
 
-  issues.push(...missingSocketLabels.values())
+  issues.push(...missingPointLabels.values())
   const errorCount = issues.filter((issue) => issue.severity === 'error').length
   const warningCount = issues.length - errorCount
   return {
@@ -419,7 +425,7 @@ const isSocketComponent = (component: Pick<CircuitComponent, 'name' | 'path' | '
   component.circuitType === 'sockets' ||
   /\b(?:socket|outlet|stopcontact)\b/iu.test(`${component.name} ${component.path ?? ''}`)
 
-const isLightingComponent = (component: CircuitComponent): boolean =>
+const isLightingComponent = (component: Pick<CircuitComponent, 'name' | 'path' | 'circuitType'>): boolean =>
   component.circuitType === 'lighting' ||
   /\b(?:lighting|lamp|light|spot|lichtpunt|verlichting)\b/iu.test(`${component.name} ${component.path ?? ''}`)
 

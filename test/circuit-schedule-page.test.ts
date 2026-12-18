@@ -1077,3 +1077,59 @@ test('creates separate schedule pages for multiple distribution boards', () => {
   assert.match(pages[1], />B<\/text>/)
   assert.doesNotMatch(pages[1], />A<\/text>/)
 })
+
+test('flags unassigned light points and switches in the dossier', () => {
+  const point = { kind: 'symbol', position: { x: 100, y: 100 }, scale: 1 } as const
+  const report = analyzeCircuitSchedule([
+    { ...point, id: 'spot', name: 'spot', path: 'symbols/Lighting/Spot.svg' },
+    { ...point, id: 'button', name: 'push button', path: 'symbols/Switches/Push button.svg',
+      electrical: { role: 'switch', oneWireEligible: true } }
+  ], [])
+  assert.deepEqual(report.issues.map(issue => issue.message), ['Lichtpunt zonder kringlabel.', 'Schakelaar zonder kringlabel.'])
+})
+
+test('resolves old board names on circuits and differentials without collapsing equal devices', () => {
+  const project = projectFixture()
+  project.electricalProfile!.boards = [{ id: 'main', name: 'KAST I', rails: [],
+    mainDifferential: { id: 'main', ratedCurrentA: 63, sensitivityMa: 300, poles: 4, type: 'A' } }]
+  const diff = (id: string, railId: string, main = false): Shape => ({
+    kind: 'symbol', id, name: 'Differentieel', scale: 2, position: { x: 200, y: 200 },
+    path: 'symbols/Protection devices/Residual-current circuit breaker.svg',
+    electrical: { role: 'protection', oneWireEligible: true, boardId: 'kast-i', railId,
+      breakerCurrentA: main ? 63 : 40, poles: 4, rcdSensitivityMa: main ? 300 : 30 }
+  })
+  const shapes = schematicCircuit('C').map((s): Shape => s.kind === 'symbol' && s.sourceLink?.role === 'breaker'
+    ? { ...s, electrical: { ...s.electrical!, boardId: 'kast-i' } } : s)
+  project.pages.sheet = { name: 'KAST I', pageType: 'onewire', creationTime: 1,
+    schema: schematicSchema([diff('head', 'rail-1', true), diff('second', 'rail-2'), diff('third', 'rail-3'), ...shapes]) }
+  const floor: Shape[] = [{ id: 'c', kind: 'symbol', name: 'Socket', path: 'symbols/Socket outlets/Wall outlet.svg',
+    position: { x: 50, y: 50 }, scale: 1, bindingId: 'C1' }]
+  const report = analyzeCircuitSchedule(floor, shapes, project.electricalProfile, { C: { boardId: 'KAST I', railId: 'rail-2' } })
+  const { items, pages } = buildCircuitSchedulePages(project, report)
+  assert.equal(pages.length, 1)
+  assert.equal(items.length, 4)
+  assert.ok(items.every(item => item.boardId === 'main'))
+  assert.equal(items.find(item => item.mainDifferential)?.sourceShapes?.length, 1)
+  assert.equal(items.find(item => item.kind === 'circuit')?.differentialIds?.length, 2)
+})
+
+test('does not show a default cable for a reserve breaker', () => {
+  const result = analyzeCircuitSchedule([], schematicCircuit('O', true).filter(s =>
+    s.sourceLink?.role === 'breaker'), undefined, { O: { reserve: true } })
+  const [row] = circuitScheduleRows(result)
+  assert.equal(row.cable, '')
+  assert.equal(row.category, 'Reserve')
+})
+
+test('keeps a unique floor circuit on its newly assigned board when reopening the old drawing', () => {
+  const project = projectFixture()
+  project.electricalProfile!.boards!.push({ id: 'garage', name: 'Garage', rails: [] })
+  const floor: Shape[] = [{ id: 'socket', kind: 'symbol', name: 'Socket', bindingId: 'A1',
+    path: 'symbols/Socket outlets/Wall outlet.svg', position: { x: 100, y: 200 }, scale: 1 }]
+  const drawing = schematicCircuit('A').map((s): Shape => s.kind === 'symbol' && s.sourceLink?.role === 'breaker'
+    ? { ...s, electrical: { ...s.electrical!, boardId: 'main' } } : s)
+  const analyze = (p: Project) => circuitScheduleRows(analyzeCircuitSchedule(floor, drawing, p.electricalProfile, p.circuitSpecifications))
+  const items = circuitScheduleEditorItems(project, analyzeCircuitSchedule(floor, drawing, project.electricalProfile))
+  const moved = assignCircuitScheduleRail(project, items, 'A', 'garage')
+  assert.deepEqual(analyze(moved.project).map(row => row.boardId), ['garage'])
+})

@@ -4,6 +4,7 @@ export type InstallerProfile = {
   name: string
   lastname: string
   company: string
+  capacity: string
   btw: string
 }
 
@@ -17,6 +18,7 @@ const cleanProfile = (value: Partial<InstallerProfile> | undefined): InstallerPr
   name: typeof value?.name === 'string' ? value.name.trim() : '',
   lastname: typeof value?.lastname === 'string' ? value.lastname.trim() : '',
   company: typeof value?.company === 'string' ? value.company.trim() : '',
+  capacity: typeof value?.capacity === 'string' ? value.capacity.trim() : '',
   btw: typeof value?.btw === 'string' ? value.btw.trim() : ''
 })
 

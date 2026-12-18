@@ -10,6 +10,7 @@ export class CreateProjectField extends LiteElement {
   @property({ type: String }) accessor installerName = ''
   @property({ type: String }) accessor installerLastName = ''
   @property({ type: String }) accessor installerCompany = ''
+  @property({ type: String }) accessor installerCapacity = ''
   @property({ type: String }) accessor installerBtw = ''
   @property({ type: String }) accessor formError = ''
   @property({ type: Boolean }) accessor creating = false
@@ -22,6 +23,7 @@ export class CreateProjectField extends LiteElement {
     this.installerName ||= profile.name
     this.installerLastName ||= profile.lastname
     this.installerCompany ||= profile.company
+    this.installerCapacity ||= profile.capacity || 'Installateur'
     this.installerBtw ||= profile.btw
   }
 
@@ -59,6 +61,7 @@ export class CreateProjectField extends LiteElement {
     const installerName = this.#fieldValue('Name')
     const installerLastName = this.#fieldValue('Last name')
     const installerCompany = this.#fieldValue('Company')
+    const installerCapacity = this.#fieldValue('Role')
     const installerBtw = this.#fieldValue('VAT / company number')
     const street = this.#fieldValue('Street')
     const houseNumber = this.#fieldValue('House number')
@@ -94,6 +97,7 @@ export class CreateProjectField extends LiteElement {
       installer: {
         name: installerName,
         lastname: installerLastName,
+        capacity: installerCapacity || undefined,
         btw: installerBtw || undefined
       },
       company: installerCompany,
@@ -137,6 +141,7 @@ export class CreateProjectField extends LiteElement {
           name: installerName,
           lastname: installerLastName,
           company: installerCompany,
+          capacity: installerCapacity,
           btw: installerBtw
         })
       } catch (error) {
@@ -169,6 +174,7 @@ export class CreateProjectField extends LiteElement {
             <section class="block">
               <h4>Installer</h4>
               ${this.#textField('Name', this.installerName)} ${this.#textField('Last name', this.installerLastName)}
+              ${this.#textField('Role', this.installerCapacity)}
               ${this.#textField('Company', this.installerCompany)}
               ${this.#textField('VAT / company number', this.installerBtw)}
             </section>

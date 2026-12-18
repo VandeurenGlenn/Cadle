@@ -91,6 +91,7 @@ export type OneWireTopologyPlan = {
 }
 
 export type ProjectCircuitSpecification = {
+  reserve?: boolean
   circuitType?: 'lighting' | 'sockets' | 'motor' | 'mixed' | 'other'
   breakerCurrentA?: number
   breakingCapacityA?: number
@@ -136,6 +137,8 @@ export type CircuitScheduleLayout = {
 }
 
 export type ProjectInput = {
+  drawingRevision?: string
+  drawingRevisionDate?: string
   name: string
   logoUrl?: string
   logoColor?: string
@@ -151,6 +154,7 @@ export type ProjectInput = {
   installer: {
     name: string
     lastname: string
+    capacity?: string
     btw?: string
   }
   company: string

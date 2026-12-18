@@ -18,6 +18,8 @@ export class ProjectDetailsDialog extends LiteElement {
   @property({ attribute: false }) accessor project: Project | null = null
   @property({ type: String }) accessor projectKey: UUID = '' as UUID
 
+  @property({ type: String }) accessor drawingRevision = ''
+  @property({ type: String }) accessor drawingRevisionDate = ''
   @property({ type: String }) accessor projectName = ''
   @property({ type: String }) accessor customer = ''
   @property({ type: String }) accessor installer = ''
@@ -26,6 +28,7 @@ export class ProjectDetailsDialog extends LiteElement {
   @property({ type: String }) accessor houseNumber = ''
   @property({ type: String }) accessor postalCode = ''
   @property({ type: String }) accessor city = ''
+  @property({ type: String }) accessor installerCapacity = ''
   @property({ type: String }) accessor installerBtw = ''
   @property({ type: String }) accessor eanCode = ''
   @property({ type: Number }) accessor mainFuseA = 0
@@ -69,6 +72,8 @@ export class ProjectDetailsDialog extends LiteElement {
 
   #syncFormFromProject() {
     if (!this.open) return
+    this.drawingRevision = this.project?.drawingRevision ?? ''
+    this.drawingRevisionDate = this.project?.drawingRevisionDate ?? ''
     this.projectName = this.project?.name ?? ''
     this.logoUrl = this.project?.logoUrl?.trim() ?? ''
     this.logoColor = this.project?.logoColor?.trim() ?? ''
@@ -91,6 +96,7 @@ export class ProjectDetailsDialog extends LiteElement {
     this.houseNumber = this.project?.address?.number ?? ''
     this.postalCode = this.project?.address?.postalCode ?? ''
     this.city = this.project?.address?.city ?? ''
+    this.installerCapacity = this.project?.installer?.capacity || 'Installateur'
     this.installerBtw = this.project?.installer?.btw ?? ''
     this.eanCode = this.project?.eanCode ?? ''
     this.mainFuseA = this.project?.mainFuseA ?? 0
@@ -119,6 +125,12 @@ export class ProjectDetailsDialog extends LiteElement {
     const field = target?.dataset.field ?? ''
     const value = target?.value ?? ''
     switch (field) {
+      case 'drawingRevision':
+        this.drawingRevision = value
+        break
+      case 'drawingRevisionDate':
+        this.drawingRevisionDate = value
+        break
       case 'projectName':
         this.projectName = value
         break
@@ -142,6 +154,9 @@ export class ProjectDetailsDialog extends LiteElement {
         break
       case 'city':
         this.city = value
+        break
+      case 'installerCapacity':
+        this.installerCapacity = value
         break
       case 'installerBtw':
         this.installerBtw = value
@@ -375,6 +390,8 @@ export class ProjectDetailsDialog extends LiteElement {
       nextProject.address = { street: '', number: '', postalCode: '', city: '' }
     }
 
+    nextProject.drawingRevision = this.drawingRevision.trim() || undefined
+    nextProject.drawingRevisionDate = this.drawingRevisionDate || undefined
     nextProject.name = this.projectName.trim()
     const logo = this.logoUrl.trim()
     const logoColor = this.logoColor.trim()
@@ -392,7 +409,7 @@ export class ProjectDetailsDialog extends LiteElement {
     nextProject.address.number = this.houseNumber.trim()
     nextProject.address.postalCode = this.postalCode.trim()
     nextProject.address.city = this.city.trim()
-    if (!nextProject.installer) nextProject.installer = { name: '', lastname: '' }
+    nextProject.installer.capacity = this.installerCapacity.trim() || undefined
     nextProject.installer.btw = this.installerBtw.trim() || undefined
     nextProject.eanCode = this.eanCode.trim() || undefined
     nextProject.mainFuseA = this.mainFuseA > 0 ? this.mainFuseA : undefined
@@ -432,6 +449,7 @@ export class ProjectDetailsDialog extends LiteElement {
         name: installer.first,
         lastname: installer.last,
         company: nextProject.company,
+        capacity: nextProject.installer.capacity,
         btw: nextProject.installer.btw ?? ''
       })
     } catch (error) {
@@ -480,6 +498,14 @@ export class ProjectDetailsDialog extends LiteElement {
               .value=${this.projectName}
               data-field="projectName"
               @input=${this.#onMetaInput} />
+          </label>
+          <label>
+            <span>Versie plannen</span>
+            <input .value=${this.drawingRevision} data-field="drawingRevision" @input=${this.#onMetaInput} />
+          </label>
+          <label>
+            <span>Versiedatum</span>
+            <input type="date" .value=${this.drawingRevisionDate} data-field="drawingRevisionDate" @input=${this.#onMetaInput} />
           </label>
           <label>
             <span>Logo URL</span>
@@ -569,6 +595,10 @@ export class ProjectDetailsDialog extends LiteElement {
               .value=${this.city}
               data-field="city"
               @input=${this.#onMetaInput} />
+          </label>
+          <label>
+            <span>Hoedanigheid uitvoerder</span>
+            <input .value=${this.installerCapacity} data-field="installerCapacity" @input=${this.#onMetaInput} />
           </label>
           <label>
             <span>BTW / KBO installateur</span>

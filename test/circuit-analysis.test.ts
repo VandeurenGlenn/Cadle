@@ -324,6 +324,7 @@ test('uses project-level circuit specifications without storing them on symbols'
     cableSectionMm2: 4,
     cableConductors: 5,
     hasProtectiveConductor: false,
+    cableFireClass: undefined,
     cableType: 'VOB',
     cableInstallation: 'conduit-recessed',
     showCableInstallation: true,
@@ -375,6 +376,7 @@ test('normalizes catalog electrical metadata and keeps legacy inference as fallb
       cableSectionMm2: 2.5,
       cableConductors: undefined,
       hasProtectiveConductor: undefined,
+      cableFireClass: undefined,
       cableType: undefined,
       cableInstallation: undefined,
       showCableInstallation: undefined,
@@ -383,6 +385,7 @@ test('normalizes catalog electrical metadata and keeps legacy inference as fallb
       rcdType: undefined,
       boardId: undefined,
       railId: undefined,
+      solar: undefined,
       notes: undefined
     }
   )

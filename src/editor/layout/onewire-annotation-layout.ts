@@ -33,9 +33,9 @@ export const migrateOneWireBreakerPhaseLabels = (shapes: readonly Shape[]): Shap
     groups.set(id, group)
   }
   return shapes.map((shape) => {
-    if (shape.kind !== 'text' || shape.sourceLink?.role !== 'breaker-phase' || !shape.groupId ||
-      shape.locked || shape.rotation || shape.flipX || shape.flipY ||
-      (shape.textAnchor && shape.textAnchor !== 'start')) return shape
+    if (shape.kind !== 'text' || !shape.groupId || !shape.sourceLink ||
+      !['breaker-phase', 'breaker-poles', 'breaker-current'].includes(shape.sourceLink.role) ||
+      shape.locked || shape.rotation || shape.flipX || shape.flipY) return shape
     const group = groups.get(key(shape))
     if (group?.breakers.length !== 1 || group.currents.length !== 1) return shape
     const breaker = group.breakers[0], current = group.currents[0]
@@ -43,14 +43,29 @@ export const migrateOneWireBreakerPhaseLabels = (shapes: readonly Shape[]): Shap
       (current.textAnchor && current.textAnchor !== 'start') || /residual-current circuit breaker\.svg$/i.test(breaker.path)) return shape
     const layout = protectionLabelLayout(breaker)
     if (!layout) return shape
+    // Older layouts placed the rating where the breaking-capacity box now sits.
+    const labels = protectionAnnotationLayout(breaker, feeds.get(key(shape)))!
+    const oldRating = Math.abs(current.position.x - layout.rightX) < 0.01 &&
+      Math.abs(current.position.y - layout.centerY - 5) < 0.01
+    if (shape.sourceLink.role === 'breaker-poles') {
+      if (!oldRating || Math.abs(shape.position.x - layout.leftX) >= 0.01 ||
+        Math.abs(shape.position.y - layout.centerY - 5) >= 0.01) return shape
+      return { ...shape, position: labels.poles }
+    }
+    if (shape.textAnchor && shape.textAnchor !== 'start') return shape
+    if (shape.sourceLink.role === 'breaker-current') {
+      return oldRating ? { ...shape, position: labels.current, textAnchor: 'start' as const } : shape
+    }
     const description = breaker.symbolTextOverrides?.description ? protectionDescriptionLayout(breaker) : null
     const oldY = Math.max(layout.centerY + 33, description
       ? description.y + Math.max(0, description.lines.length - 1) * description.lineHeight + 28 : 0)
     const belowCurrent = current.position.y + paperTextLineHeight(18 * (current.scale ?? 1))
     const besideBreaker = Math.abs(shape.position.x - layout.rightX) < 0.01 && Math.abs(shape.position.y - oldY) < 0.01
     const belowRating = Math.abs(shape.position.x - current.position.x) < 0.01 && Math.abs(shape.position.y - belowCurrent) < 0.01
+    const phase = labels.phase
+    const atRail = Math.abs(shape.position.x - current.position.x) < 0.01 && Math.abs(shape.position.y - phase.y) < 0.01
+    if (oldRating && (besideBreaker || belowRating || atRail)) return { ...shape, position: phase }
     if (!besideBreaker && !belowRating) return shape
-    const phase = protectionAnnotationLayout(breaker, feeds.get(key(shape)))!.phase
     const y = Math.max(belowCurrent, phase.y)
     if (belowRating && Math.abs(shape.position.y - y) < 0.01) return shape
     return { ...shape, position: { x: current.position.x, y } }

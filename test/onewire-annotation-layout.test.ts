@@ -299,3 +299,24 @@ test('repairs missing empty-circuit cables locally without repositioning populat
   assert.ok(!spaceOneWireCircuitAnnotations(manualShapes, 'C', { emptyOnly: true }).shapes
     .some((shape) => shape.sourceLink?.role === 'trunk'))
 })
+
+test('moves old breaker ratings out of the capacity box, including phases already lowered to the rail', () => {
+  const shapes = circuit()
+  const breaker = shapes.find(s => s.sourceLink?.role === 'breaker')
+  assert.ok(breaker?.kind === 'symbol')
+  const layout = protectionLabelLayout(breaker)!
+  for (const atRail of [false, true]) {
+    const legacy = shapes.map((s): Shape => {
+      if (s.kind !== 'text') return s
+      switch (s.sourceLink?.role) {
+        case 'breaker-poles': return { ...s, position: { x: layout.leftX, y: layout.centerY + 5 } }
+        case 'breaker-current': return { ...s, textAnchor: undefined, position: { x: layout.rightX, y: layout.centerY + 5 } }
+        case 'breaker-phase': return { ...s, position: { x: layout.rightX, y: atRail ? s.position.y : layout.centerY + 31 } }
+        default: return s
+      }
+    })
+    const repaired = migrateOneWireBreakerPhaseLabels(legacy)
+    assert.deepEqual(repaired, shapes)
+    assert.deepEqual(migrateOneWireBreakerPhaseLabels(repaired), repaired)
+  }
+})

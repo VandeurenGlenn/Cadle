@@ -271,7 +271,8 @@ export const circuitScheduleDescriptionLabel = (item: CircuitScheduleEditorItem)
 }
 
 export const circuitScheduleDescription = (item: CircuitScheduleEditorItem): string =>
-  item.note ?? (protectionDescriptionLabel(item.id) || (item.kind === 'circuit' && item.title !== item.id) ? item.title : item.defaultDescription ?? '')
+  item.note ?? (protectionDescriptionLabel(item.id) ? item.title
+    : item.defaultDescription ?? (item.kind === 'circuit' && item.title !== item.id ? item.title : ''))
 
 export const circuitScheduleItemLabel = (id: string): string =>
   id.startsWith('DIFF:') ? 'DIFF'
@@ -703,7 +704,8 @@ const scheduleEditorItemsForRows = (rows: readonly ScheduleCircuit[], layout?: C
       ...(row.symbols ? { symbols: row.symbols } : {}),
       ...(symbolChoice && isCabinetSymbolChoice(symbolChoice) ? { symbolChoice } : {}),
       ...(note?.trim() ? { note: note.trim() } : {}),
-      ...(kind === 'circuit' && !row.category && row.consumers.length ? { defaultDescription: row.consumers.join(', ') } : {}),
+      ...(kind === 'circuit' && (row.rooms.length || (!row.category && row.consumers.length))
+        ? { defaultDescription: (row.rooms.length ? row.rooms : row.consumers).join(', ') } : {}),
       kind,
       modules: row.modules,
       ...(kind === 'circuit' || kind === 'breaker' ? { cable: row.cable } : {})

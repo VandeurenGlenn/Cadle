@@ -2,7 +2,7 @@ import settingsStyle from '../elements/modals/settings-style.css' with { type: '
 import { uiText } from '../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard, Project } from '../types.js'
-import { cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescriptionLabel, circuitScheduleItemLabel, configuredScheduleItems, isCabinetDevice, linkCircuitScheduleProtections, type CabinetItem, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
+import { cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleDescriptionLabel, circuitScheduleItemLabel, configuredScheduleItems, isCabinetDevice, linkCircuitScheduleProtections, type CabinetItem, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
 import { cableEstimateBoardLocation, estimateCircuitCables, floorPlanBoardLocations, formatCableMetres, summarizeCircuitCables } from '../editor/cable-estimate.js'
 import styles from './circuit-schedule.css' with { type: 'css' }
 import { electricalRailOptions } from '../editor/electrical-profile.js'
@@ -223,6 +223,7 @@ export class CircuitScheduleField extends LiteElement {
                 ${boardRows.length
                   ? boardRows.map((item) => {
                       const descriptionLabel = circuitScheduleDescriptionLabel(item)
+                      const description = circuitScheduleDescription(item)
                       const canChooseRail = board.id !== 'unassigned' && (item.kind === 'circuit' ||
                         item.kind === 'differential' || item.id.startsWith('PV:'))
                       return html`
@@ -245,8 +246,8 @@ export class CircuitScheduleField extends LiteElement {
                                 bubbles: true, composed: true, detail: { id: item.id }
                               }))}>
                               <span class="description-copy">
-                                <span class="description-text">${item.note || (item.title === item.id ? uiText('Add description', 'Omschrijving toevoegen') : item.title)}</span>
-                                ${item.kind === 'circuit' && item.note && item.title !== item.id ? html`<small>${item.title}</small>` : ''}
+                                <span class="description-text">${description || uiText('Add description', 'Omschrijving toevoegen')}</span>
+                                ${item.kind === 'circuit' && description && item.title !== description ? html`<small>${item.title}</small>` : ''}
                               </span>
                               <custom-icon icon="edit" aria-hidden="true"></custom-icon>
                             </button>` : html`<span class="description">${item.title}</span>`}

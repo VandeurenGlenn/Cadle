@@ -959,6 +959,19 @@ test('groups point bindings into one breaker schedule cell', () => {
   })
 })
 
+test('uses known circuit rooms as automatic descriptions and keeps manual descriptions', () => {
+  const circuit = group('A1', 'Socket')
+  circuit.components[0].roomName = 'Keuken'
+  circuit.components.push({ ...circuit.components[0], shapeId: 'A2', roomName: 'Berging' })
+  const [item] = circuitScheduleEditorItems(null, analysis([circuit]))
+  assert.equal(circuitScheduleDescription(item), 'Keuken, Berging')
+  assert.match(buildCabinetLayoutPages(null, [item])[0].render(), />Keuken,<\/text><text[^>]+>Berging<\/text>/)
+  assert.equal(circuitScheduleDescription({ ...item, note: 'Stopcontacten keuken' }), 'Stopcontacten keuken')
+
+  const withoutRoom = circuitScheduleEditorItems(null, analysis([group('B1', 'Lamp')]))[0]
+  assert.equal(circuitScheduleDescription(withoutRoom), 'Stopcontacten')
+})
+
 const schematicCircuit = (family: string, empty = false): Shape[] => {
   let id = 0
   return sanitizeShapes(buildKamrailCircuitBundle({

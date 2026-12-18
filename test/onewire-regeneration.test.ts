@@ -5,6 +5,7 @@ import {
   partitionOneWireRegenerationShapes,
   reconcileGeneratedOneWire
 } from '../src/editor/layout/onewire-regeneration.ts'
+import { oneWireSymbolConnectionAnchors } from '../src/editor/layout/onewire-connections.ts'
 import type { Shape } from '../src/editor/model/types.ts'
 import { migrateOneWireCircuitGeometry } from '../src/editor/layout/onewire-circuit-migration.ts'
 import { createOneWireSourceResolver } from '../src/editor/layout/onewire-source-sync.ts'
@@ -420,4 +421,42 @@ test('a matching circuit letter alone does not link a hand-drawn circuit or clai
   }]]])
   assert.equal(createOneWireSourceResolver(families, pages, 'manual')(breaker), undefined)
   assert.equal(createOneWireSourceResolver(families, pages, 'linked')(breaker)?.familyComponents.length, 1)
+})
+
+test('keeps a manually wired supply clear of both video intercoms across repeated rebuilds', () => {
+  let sequence = 0
+  const input: BuildKamrailCircuitBundleInput = {
+    rail: { id: 'rail', kind: 'line', groupId: 'onewire-kamrail-main', start: { x: 0, y: 1140 }, end: { x: 900, y: 1140 } },
+    anchorX: 470, options: { family: 'BA', amps: 16, autoIncludeFamily: true },
+    familyComponents: ['first', 'second'].map(sourceShapeId => ({
+      bindingId: 'BA', kind: 'load', sourceShapeId, sourcePath: 'symbols/Consumption appliances/Videofoon touchscreen.svg'
+    })),
+    nextShapeId: () => String(++sequence),
+    oneWireComponentSymbol: () => ({ name: 'Automaat', path: 'symbols/Protection devices/Automaat.svg' }),
+    oneWireSymbolScale: path => oneWireSymbolScaleFor(path) ?? 1.35,
+    symbolContentBounds: shape => oneWireSymbolBounds(shape)!, branchStroke: '#000000'
+  }
+  const shapes = buildKamrailCircuitBundle(input)!.shapes
+  const cable = shapes.find(s => s.sourceLink?.role === 'trunk')
+  const wire = shapes.find(s => s.sourceLink?.role === 'row-wire')
+  assert.ok(cable?.kind === 'line' && wire?.kind === 'line')
+  const supply: Shape = { kind: 'symbol', id: 'supply', name: 'inverter', scale: 1.4, oneWireRailId: 'rail',
+    path: 'symbols/Photovoltaic devices (≠AREI)/Inverter.svg', position: { x: cable.end.x + 0.09, y: wire.end.y - 6 } }
+  const ports = oneWireSymbolConnectionAnchors(supply)
+  cable.end = ports.find(p => p.side === 'bottom')!.point
+  wire.start = ports.find(p => p.side === 'top')!.point
+  let saved: Shape[] = [input.rail, supply, ...shapes]
+  for (let pass = 0; pass < 2; pass++) {
+    saved = migrateOneWireCircuitGeometry(sanitizeShapes(saved, 'onewire'), input)
+    const feed = saved.find(s => s.id === cable.id)
+    const output = saved.find(s => s.id === wire.id)
+    assert.ok(feed?.kind === 'line' && output?.kind === 'line')
+    assert.deepEqual(feed.end, cable.end)
+    assert.deepEqual(output.start, wire.start)
+    assert.ok(output.end.y <= output.start.y - 8)
+    const screens = saved.filter(s => s.kind === 'symbol' && s.sourceLink?.role === 'load')
+    assert.equal(screens.length, 2)
+    assert.ok(screens.some(s => s.kind === 'symbol' && oneWireSymbolConnectionAnchors(s).some(({ point }) =>
+      Math.hypot(point.x - output.end.x, point.y - output.end.y) < 0.01)))
+  }
 })

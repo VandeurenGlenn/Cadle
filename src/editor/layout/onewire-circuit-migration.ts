@@ -1,4 +1,6 @@
-import type { LineShape, Shape, SymbolShape } from '../model/types.js'
+import { translateShape } from '../interaction/shape-transforms.js'
+import { oneWireSymbolConnectionAnchors } from './onewire-connections.js'
+import type { LineShape, Point, Shape, SymbolShape } from '../model/types.js'
 import { buildKamrailCircuitBundle, isOneWireCountedComponent, type BuildKamrailCircuitBundleInput } from './onewire-helpers.js'
 import { isOneWireRailShape, reconcileGeneratedOneWire } from './onewire-regeneration.js'
 import { spaceOneWireCircuitAnnotations } from './onewire-annotation-layout.js'
@@ -23,6 +25,36 @@ type MigrationDependencies = Pick<
     familyComponents: BuildKamrailCircuitBundleInput['familyComponents']
     signature: string
   } | undefined
+}
+
+// Older drawings have manual devices between the cable and the first vertical
+// row without an inline source link. Only reconnect a proven pair of contacts.
+const restoreManualRowConnection = (shapes: readonly Shape[], previous: Shape[], rebuilt: Shape[]): Shape[] => {
+  const same = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.01
+  const trunkOf = (items: Shape[]) => items.find((s): s is LineShape =>
+    s.kind === 'line' && s.sourceLink?.role === 'trunk')
+  const old = trunkOf(previous)
+  const trunk = trunkOf(rebuilt)
+  if (!old || !trunk || rebuilt.some(s => s.sourceLink?.role === 'trunk-distribution')) return rebuilt
+  const row = rebuilt.find((s): s is LineShape => s.kind === 'line' && s.sourceLink?.role === 'row-wire' &&
+    same(s.start, trunk.end) && s.end.y < s.start.y && Math.abs(s.start.x - s.end.x) < 0.01)
+  if (!row) return rebuilt
+  const original = previous.find((s): s is LineShape => s.kind === 'line' && s.id === row.id)
+  if (!original || original.start.y >= old.end.y) return rebuilt
+  for (const device of shapes) {
+    if (device.kind !== 'symbol' || device.hidden || device.generationKey || device.sourceLink ||
+      (device.oneWireRailId && device.oneWireRailId !== trunk.oneWireRailId)) continue
+    const ports = oneWireSymbolConnectionAnchors(device)
+    if (!ports.some(p => p.side === 'bottom' && same(p.point, old.end)) ||
+        !ports.some(p => p.side === 'top' && same(p.point, original.start))) continue
+    const dy = Math.min(0, original.start.y - row.start.y)
+    return rebuilt.map(s => {
+      if (s === trunk) return { ...trunk, end: old.end }
+      if (s === row) return { ...row, start: original.start, end: { ...row.end, y: row.end.y + dy } }
+      return s.sourceLink?.kind === 'board' ? s : translateShape(s, 0, dy)
+    })
+  }
+  return rebuilt
 }
 
 export const migrateOneWireCircuitGeometry = (shapes: readonly Shape[], deps: MigrationDependencies): Shape[] => {
@@ -169,7 +201,8 @@ export const migrateOneWireCircuitGeometry = (shapes: readonly Shape[], deps: Mi
     })
     // Restored captions can be longer than the regenerated defaults. Recheck
     // their clearance after restoring them and the enlarged device geometry.
-    replacements.set(breaker.id, spaceOneWireCircuitAnnotations(reconcileGeneratedOneWire(previous, fresh).shapes, family).shapes)
+    const rebuilt = spaceOneWireCircuitAnnotations(reconcileGeneratedOneWire(previous, fresh).shapes, family).shapes
+    replacements.set(breaker.id, restoreManualRowConnection(shapes, previous, rebuilt))
     previous.forEach((shape) => removed.add(shape.id))
   }
   return repairOneWireInlineConnections(

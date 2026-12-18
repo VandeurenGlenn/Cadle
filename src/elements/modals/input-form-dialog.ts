@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import styles from './input-form-dialog.css' with { type: 'css' }
 import settingsStyle from './settings-style.css' with { type: 'css' }
@@ -133,12 +134,12 @@ export class InputFormDialog extends LiteElement {
           <button
             type="button"
             @click=${() => this.#close(null)}>
-            Cancel
+            ${uiText('Cancel', 'Annuleren')}
           </button>
           <button
             class="primary"
             type="submit">
-            ${request.submitLabel ?? 'Save'}
+            ${request.submitLabel ?? uiText('Save', 'Opslaan')}
           </button>
         </div>
       </form>

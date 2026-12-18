@@ -1,9 +1,12 @@
+import menuStyle from '../../ui/menu.css' with { type: 'css' }
+import { connectionName } from '../../ui/connection-name.js'
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, html, property, customElement, listen } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/icon.js'
 import '@vandeurenglenn/lite-elements/icon-button.js'
 import pubsub from '../../pubsub.js'
 import styles from './onewire-actions.css' with { type: 'css' }
-import { CONNECTION_NAMES, type ConnectionKind } from '../../editor/model/electrical-connection.js'
+import { type ConnectionKind } from '../../editor/model/electrical-connection.js'
 import type { OneWireComponentKind } from '../../editor/layout/onewire-helpers.js'
 
 declare global {
@@ -23,7 +26,7 @@ type OneWireComposeKind = OneWireComponentKind
 
 @customElement('onewire-actions')
 export class OneWireActions extends LiteElement {
-  static styles = [styles]
+  static styles = [styles, menuStyle]
 
   @property({ type: Boolean }) accessor menuOpen = false
   @property({ type: Boolean }) accessor isVisible = false
@@ -44,11 +47,11 @@ export class OneWireActions extends LiteElement {
   }
 
   #actions: OneWireAction[] = [
-    { kind: 'kamrail', icon: 'power_input', title: 'Add kamrail', label: 'Kamrail' },
-    { kind: 'breaker', icon: 'electric_bolt', title: 'Add breaker', label: 'Breaker' },
-    { kind: 'differential', icon: 'shield', title: 'Add differential', label: 'Diff' },
-    { kind: 'switch', icon: 'toggle_off', title: 'Add switch', label: 'Switch' },
-    { kind: 'load', icon: 'power', title: 'Add load', label: 'Load' }
+    { kind: 'kamrail', icon: 'power_input', title: uiText('Add busbar', 'Kamrail toevoegen'), label: uiText('Busbar', 'Kamrail') },
+    { kind: 'breaker', icon: 'electric_bolt', title: uiText('Add breaker', 'Automaat toevoegen'), label: uiText('Breaker', 'Automaat') },
+    { kind: 'differential', icon: 'shield', title: uiText('Add differential', 'Differentieel toevoegen'), label: uiText('RCD', 'Diff') },
+    { kind: 'switch', icon: 'toggle_off', title: uiText('Add switch', 'Schakelaar toevoegen'), label: uiText('Switch', 'Schakelaar') },
+    { kind: 'load', icon: 'power', title: uiText('Add load', 'Verbruiker toevoegen'), label: uiText('Load', 'Verbruiker') }
   ]
 
   firstRender(): void {
@@ -112,12 +115,12 @@ export class OneWireActions extends LiteElement {
     if (!this.isVisible) return html``
 
     return html`
-      <div class="onewire-actions-container" role="group" aria-label="Electrical tools">
+      <div class="onewire-actions-container" role="group" aria-label="${uiText('Electrical tools', 'Elektrisch gereedschap')}">
         ${this.#actions.map(
           (action) => html`
             <button
               class=${`onewire-action-btn${action.kind === 'differential' ? ' differential-action' : ''}`}
-              title=${action.kind === 'differential' ? 'Differentieel plaatsen' : action.title}
+              title=${action.kind === 'differential' ? uiText('Place RCD', 'Differentieel plaatsen') : action.title}
               aria-label="${action.title}"
               aria-pressed=${this.activeTool === 'onewire' && this.activeKind === action.kind ? 'true' : 'false'}
               @click="${() => this.#handleAction(action.kind)}">
@@ -129,23 +132,23 @@ export class OneWireActions extends LiteElement {
         <button class="onewire-action-btn"
           title=${this.solarPlacementTarget
             ? this.solarPlacementTarget === 'rail'
-              ? 'Klik op de kamrail om de PV-installatie te plaatsen · Escape annuleert'
-              : 'Klik in het schema om de PV-installatie te plaatsen · Escape annuleert'
-            : 'Omvormer en zonnepanelen'}
-          aria-label=${this.solarPlacementTarget ? 'PV-installatie plaatsen' : 'Omvormer en zonnepanelen'}
+              ? uiText('Click the busbar to place the PV installation · Escape cancels', 'Klik op de kamrail om de PV-installatie te plaatsen · Escape annuleert')
+              : uiText('Click the diagram to place the PV installation · Escape cancels', 'Klik in het schema om de PV-installatie te plaatsen · Escape annuleert')
+            : uiText('Inverter and solar panels', 'Omvormer en zonnepanelen')}
+          aria-label=${this.solarPlacementTarget ? uiText('Place PV installation', 'PV-installatie plaatsen') : uiText('Inverter and solar panels', 'Omvormer en zonnepanelen')}
           aria-pressed=${this.solarPlacementTarget ? 'true' : 'false'}
           @click=${() => pubsub.publish('editor.controls.command', { action: 'solar-installation' })}>
-          <custom-icon icon="solar_power"></custom-icon><span>${this.solarPlacementTarget ? 'PV plaatsen' : 'Omvormer / PV'}</span>
+          <custom-icon icon="solar_power"></custom-icon><span>${this.solarPlacementTarget ? uiText('Place PV', 'PV plaatsen') : uiText('Inverter / PV', 'Omvormer / PV')}</span>
         </button>
         <div class="connection-menu">
-          <button type="button" class="connection-trigger" title="Elektrische verbindingen" aria-label="Elektrische verbindingen"
+          <button type="button" class="connection-trigger" title="${uiText('Electrical connections', 'Elektrische verbindingen')}" aria-label="${uiText('Electrical connections', 'Elektrische verbindingen')}"
             aria-controls="connection-options" aria-expanded=${this.menuOpen ? 'true' : 'false'}
             @click=${this.#openConnections} data-active=${this.connectionKind ? 'true' : 'false'}>
             ${this.#connectionIcon(this.connectionKind ?? 'cable')}
-            <span>${this.connectionKind ? CONNECTION_NAMES[this.connectionKind] : 'Verbinding'}</span>
+            <span>${this.connectionKind ? connectionName(this.connectionKind) : uiText('Connection', 'Verbinding')}</span>
             <custom-icon class="menu-chevron" icon="keyboard_arrow_down"></custom-icon>
           </button>
-          <div id="connection-options" class="connection-options" popover="auto" aria-label="Electrical connections"
+          <div id="connection-options" class="connection-options" popover="auto" aria-label="${uiText('Electrical connections', 'Elektrische verbindingen')}"
         @keydown=${(event: KeyboardEvent) => {
           if (event.key !== 'Escape') return
           event.preventDefault()
@@ -154,13 +157,13 @@ export class OneWireActions extends LiteElement {
           requestAnimationFrame(() => this.shadowRoot?.querySelector<HTMLButtonElement>('.connection-trigger')?.focus())
         }}
             @toggle=${(event: ToggleEvent) => { this.menuOpen = event.newState === 'open' }}>
-            <div class="popover-heading">Electrical connections</div>
+            <div class="popover-heading">${uiText('Electrical connections', 'Elektrische verbindingen')}</div>
             ${this.#connections.map((kind) => html`
-              <button class="onewire-action-btn" aria-label=${`Teken ${CONNECTION_NAMES[kind].toLowerCase()}`}
+              <button class="onewire-action-btn" aria-label=${`${uiText('Draw', 'Teken')} ${connectionName(kind).toLowerCase()}`}
                 aria-pressed=${this.connectionKind === kind ? 'true' : 'false'} @click=${(event: Event) => {
                   pubsub.publish('editor.controls.command', { connectionKind: kind })
                   ;(event.currentTarget as HTMLElement).closest<HTMLElement>('[popover]')?.hidePopover()
-                }}>${this.#connectionIcon(kind)}<span>${CONNECTION_NAMES[kind]}</span></button>
+                }}>${this.#connectionIcon(kind)}<span>${connectionName(kind)}</span></button>
             `)}
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/button.js'
 import styles from './onewire-prompt-dialog.css' with { type: 'css' }
@@ -103,7 +104,7 @@ export class OneWirePromptDialog extends LiteElement {
         this.modelStatus = 'Handmatig gecorrigeerd'
       }
     } catch {
-      this.topologyJsonError = 'JSON is niet geldig.'
+      this.topologyJsonError = uiText('Invalid JSON.', 'JSON is niet geldig.')
     }
   }
 
@@ -115,7 +116,7 @@ export class OneWirePromptDialog extends LiteElement {
     try {
       accepted = JSON.parse(this.topologyJson || JSON.stringify(parsed.plan))
     } catch {
-      this.topologyJsonError = 'JSON is niet geldig.'
+      this.topologyJsonError = uiText('Invalid JSON.', 'JSON is niet geldig.')
       return
     }
     const validation = validateOneWireTopology(accepted)
@@ -124,7 +125,7 @@ export class OneWirePromptDialog extends LiteElement {
       return
     }
     if (!validation.value.mainDifferential) {
-      this.topologyJsonError = 'Vul de hoofddifferentieel volledig in, met de nominale stroom in A en de gevoeligheid in mA.'
+      this.topologyJsonError = uiText('Enter the main RCD current rating in A and sensitivity in mA.', 'Vul de hoofddifferentieel volledig in, met de nominale stroom in A en de gevoeligheid in mA.')
       return
     }
     this.dispatchEvent(
@@ -144,45 +145,45 @@ export class OneWirePromptDialog extends LiteElement {
       <li class="flow-step"><strong>${label}</strong>${detail ? html`<span>${detail}</span>` : ''}</li>
     `
     return html`
-      <ol class="supply-flow" aria-label="Voeding in aansluitvolgorde">
-        ${step('Inkomende kabel', plan.incomingCable ? cableLabelText(plan.incomingCable, 'x') : 'Niet opgegeven')}
-        ${step('Hoofdschakelaar', plan.mainSwitch ? `${plan.mainSwitch.ratedCurrentA} A` : 'Niet opgegeven')}
-        ${step('kWh-meter')}
-        ${step('Kabel meter → kast', plan.meterCable ? cableLabelText(plan.meterCable, 'x') : 'Nog op te geven')}
-        ${step('Hoofddifferentieel', plan.mainDifferential
+      <ol class="supply-flow" aria-label="${uiText('Supply in connection order', 'Voeding in aansluitvolgorde')}">
+        ${step(uiText('Incoming cable', 'Inkomende kabel'), plan.incomingCable ? cableLabelText(plan.incomingCable, 'x') : uiText('Unspecified', 'Niet opgegeven'))}
+        ${step(uiText('Main switch', 'Hoofdschakelaar'), plan.mainSwitch ? `${plan.mainSwitch.ratedCurrentA} A` : uiText('Unspecified', 'Niet opgegeven'))}
+        ${step(uiText('kWh meter', 'kWh-meter'))}
+        ${step(uiText('Meter-to-board cable', 'Kabel meter → kast'), plan.meterCable ? cableLabelText(plan.meterCable, 'x') : uiText('Not yet specified', 'Nog op te geven'))}
+        ${step(uiText('Main RCD', 'Hoofddifferentieel'), plan.mainDifferential
           ? `${plan.mainDifferential.ratedCurrentA} A / ${plan.mainDifferential.sensitivityMa} mA`
-          : 'Nog niet volledig opgegeven')}
+          : uiText('Incomplete', 'Nog niet volledig opgegeven'))}
       </ol>
       ${plan.solar || hasConsumerBranch ? html`
         <div class="branch-caption">
-          <strong>Aftakkingen na de hoofddifferentieel</strong>
-          ${plan.solar && hasConsumerBranch ? html`<p>Deze twee takken zijn parallel aangesloten${plan.residualBreaker ? ': de zonnepanelen zitten vóór de remautomaat' : ''}.</p>` : ''}
+          <strong>${uiText('Branches after the main RCD', 'Aftakkingen na de hoofddifferentieel')}</strong>
+          ${plan.solar && hasConsumerBranch ? html`<p>${uiText('These two branches are connected in parallel', 'Deze twee takken zijn parallel aangesloten')}${plan.residualBreaker ? uiText(' · solar panels upstream of the limiting breaker', ': de zonnepanelen zitten vóór de remautomaat') : ''}.</p>` : ''}
         </div>
         <div class="topology-branches">
           ${plan.solar ? html`
-            <section class="topology-branch solar-branch" aria-label="Aftakking zonnepanelen">
-              <h4>Zonnepanelen</h4>
-              <ol class="branch-flow" aria-label="Aansluiting zonnepanelen">
-                ${step('PV-automaat', [
+            <section class="topology-branch solar-branch" aria-label="${uiText('Solar branch', 'Aftakking zonnepanelen')}">
+              <h4>${uiText('Solar panels', 'Zonnepanelen')}</h4>
+              <ol class="branch-flow" aria-label="${uiText('Solar connection', 'Aansluiting zonnepanelen')}">
+                ${step(uiText('PV breaker', 'PV-automaat'), [
                   plan.solarBreakerPoles ? `${plan.solarBreakerPoles}P` : '',
                   plan.solarBreakerRatedCurrentA ? `${plan.solarBreakerRatedCurrentA} A` : ''
                 ].filter(Boolean).join(' '))}
-                ${step('PV-kabel', solarCable ? cableLabelText(solarCable) : 'Nog op te geven')}
-                ${step('Omvormer / zonnepanelen')}
+                ${step(uiText('PV cable', 'PV-kabel'), solarCable ? cableLabelText(solarCable) : uiText('Not yet specified', 'Nog op te geven'))}
+                ${step(uiText('Inverter / solar panels', 'Omvormer / zonnepanelen'))}
               </ol>
             </section>
           ` : ''}
           ${hasConsumerBranch ? html`
-            <section class="topology-branch consumer-branch" aria-label="Aftakking verbruikers">
-              <h4>Verbruikers</h4>
-              <ol class="branch-flow" aria-label="Voeding verbruikersrail">
-                ${plan.residualBreaker ? step('Remautomaat', `${plan.residualBreakerRatedCurrentA ?? 40} A`) : ''}
-                ${step('Verbruikersrail', plan.residualBreaker
+            <section class="topology-branch consumer-branch" aria-label="${uiText('Load branch', 'Aftakking verbruikers')}">
+              <h4>${uiText('Loads', 'Verbruikers')}</h4>
+              <ol class="branch-flow" aria-label="${uiText('Load busbar supply', 'Voeding verbruikersrail')}">
+                ${plan.residualBreaker ? step(uiText('Limiting breaker', 'Remautomaat'), `${plan.residualBreakerRatedCurrentA ?? 40} A`) : ''}
+                ${step(uiText('Load busbar', 'Verbruikersrail'), plan.residualBreaker
                   ? `Begrensd op ${plan.residualBreakerRatedCurrentA ?? 40} A`
-                  : 'Zonder remautomaat')}
+                  : uiText('No limiting breaker', 'Zonder remautomaat'))}
               </ol>
               ${differentials.length ? html`
-                <p class="rail-caption">Bijkomende differentiëlen vanaf deze rail:</p>
+                <p class="rail-caption">${uiText('Additional RCDs from this busbar', 'Bijkomende differentiëlen vanaf deze rail:')}</p>
                 <div class="differential-branches">
                   ${differentials.map((item) => {
                     const destination = [
@@ -192,14 +193,14 @@ export class OneWirePromptDialog extends LiteElement {
                     ].filter(Boolean).join(' · ')
                     return html`
                       <section class="differential-group">
-                        <strong>${item.count}× differentieel</strong>
+                        <strong>${item.count}${uiText('× RCD', '× differentieel')}</strong>
                         <span>${item.ratedCurrentA ? `${item.ratedCurrentA} A / ` : ''}${item.sensitivityMa} mA${item.rcdType ? ` · type ${item.rcdType}` : ''}</span>
-                        <p>Naar ${destination}</p>
+                        <p>${uiText('To', 'Naar')} ${destination}</p>
                       </section>
                     `
                   })}
                 </div>
-              ` : plan.consumers ? html`<p class="rail-caption">Vanaf deze rail naar de verbruikers / kringen.</p>` : ''}
+              ` : plan.consumers ? html`<p class="rail-caption">${uiText('From this busbar to the loads / circuits.', 'Vanaf deze rail naar de verbruikers / kringen.')}</p>` : ''}
             </section>
           ` : ''}
         </div>
@@ -229,55 +230,60 @@ export class OneWirePromptDialog extends LiteElement {
         @paste=${(event: ClipboardEvent) => event.stopPropagation()}>
         <header>
           <div>
-            <h3 id="onewire-prompt-title">Beschrijf de schema-opbouw</h3>
-            <p>Schrijf in gewone taal hoe voeding, beveiligingen en aftakkingen verbonden zijn.</p>
+            <h3 id="onewire-prompt-title">${uiText('Describe the diagram layout', 'Beschrijf de schema-opbouw')}</h3>
+            <p>${uiText('Describe how the supply, protection and branches are connected.', 'Schrijf in gewone taal hoe voeding, beveiligingen en aftakkingen verbonden zijn.')}</p>
           </div>
           <custom-button
             type="text"
-            label="Sluiten"
+            label="${uiText('Close', 'Sluiten')}"
             @click=${this.#close}></custom-button>
         </header>
         <main>
           <label>
-            <span>Beschrijving</span>
+            <span>${uiText('Description', 'Beschrijving')}</span>
             <textarea
-              aria-label="Beschrijving"
+              aria-label="${uiText('Description', 'Beschrijving')}"
               rows="7"
               .value=${value}
               @input=${this.#onInput}
-              placeholder="Beschrijf de voeding en beveiligingen van jouw installatie."></textarea>
-            ${!this.prompt.trim() && !this.topology ? html`<small>Dit is een bewerkbaar voorbeeld, nog geen opgeslagen installatie. Pas alle waarden en onderdelen aan jouw installatie aan.</small>` : ''}
+              placeholder="${uiText('Describe your supply and protection devices.', 'Beschrijf de voeding en beveiligingen van jouw installatie.')}"></textarea>
+            ${!this.prompt.trim() && !this.topology ? html`<small>${uiText('This editable example has not been saved as an installation. Adjust all values and components to match your installation.', 'Dit is een bewerkbaar voorbeeld, nog geen opgeslagen installatie. Pas alle waarden en onderdelen aan jouw installatie aan.')}</small>` : ''}
             <small
-              >Vermeld de inkomende kabel, hoofdschakelaar (A), hoofddifferentieel (A en mA), remautomaat, verbruikers
-              en eventuele PV. Voor extra differentiëlen: vermeld aantal, mA en bestemming, bijvoorbeeld “2 diffs 30 mA
-              voor verbruikers en 1 voor EV”.</small
+              >${uiText('Include the incoming cable, main switch (A), main RCD (A and mA), limiting breaker, loads and any PV. Specify quantity, mA and destination for additional RCDs, e.g. “2 RCDs 30 mA for loads and 1 for EV”.', 'Vermeld de inkomende kabel, hoofdschakelaar (A), hoofddifferentieel (A en mA), remautomaat, verbruikers en eventuele PV. Voor extra differentiëlen: vermeld aantal, mA en bestemming, bijvoorbeeld “2 diffs 30 mA voor verbruikers en 1 voor EV”.')}</small
             >
-            <small>Vermeld de meter-kastkabel apart, bijvoorbeeld “Kabel van kWh-meter naar kast: 4x10 mm² XVB”.</small>
+            <small>${uiText('Specify the meter-to-board cable separately, e.g. “Cable from kWh meter to board 4x10 mm² XVB”.', 'Vermeld de meter-kastkabel apart, bijvoorbeeld “Kabel van kWh-meter naar kast: 4x10 mm² XVB”.')}</small>
           </label>
           <section class="preview">
             <div class="preview-header">
-              <strong>Cadle begrijpt dit als</strong>
-              <span class="model-status">${this.modelStatus}</span>
+              <strong>${uiText('Cadle interprets this as', 'Cadle begrijpt dit als')}</strong>
+              <span class="model-status">${new Map([
+                ['Regelparser', uiText('Rule parser', 'Regelparser')],
+                ['Beschrijving bijgewerkt', uiText('Description updated', 'Beschrijving bijgewerkt')],
+                ['Opgeslagen structuur', uiText('Saved layout', 'Opgeslagen structuur')],
+                ['Lokaal model laden…', uiText('Loading local model…', 'Lokaal model laden…')],
+                ['Lokaal model actief', uiText('Local model active', 'Lokaal model actief')],
+                ['Regelparser (model niet beschikbaar)', uiText('Rule parser (model unavailable)', 'Regelparser (model niet beschikbaar)')],
+                ['Handmatig gecorrigeerd', uiText('Edited manually', 'Handmatig gecorrigeerd')],
+              ]).get(this.modelStatus) ?? this.modelStatus}</span>
             </div>
             ${missingSavedDifferentials ? html`
-              <p role="status">De opgeslagen structuur mist de bijkomende differentieel uit je beschrijving.
-                Kies hieronder <strong>Beschrijving opnieuw analyseren</strong> om de structuur bij te werken.</p>
+              <p role="status">${uiText('The saved layout is missing an additional RCD in your description. Select', 'De opgeslagen structuur mist de bijkomende differentieel uit je beschrijving. Kies hieronder')} <strong>${uiText('Analyse description again', 'Beschrijving opnieuw analyseren')}</strong> ${uiText('to update the layout.', 'om de structuur bij te werken.')}</p>
             ` : ''}
-            ${interpreted ? this.#topologyPreview(interpreted) : html`<p>Beschrijf eerst de installatie.</p>`}
+            ${interpreted ? this.#topologyPreview(interpreted) : html`<p>${uiText('Describe the installation first.', 'Beschrijf eerst de installatie.')}</p>`}
             ${this.#jsonManuallyEdited ? html`<div class="preview-actions">
               <custom-button
                 type="text"
-                label="Beschrijving opnieuw analyseren"
-                title="Vervangt de lokale JSON-correcties door een nieuwe interpretatie van de beschrijving."
+                label="${uiText('Analyse description again', 'Beschrijving opnieuw analyseren')}"
+                title="${uiText('Replaces local JSON corrections with a new interpretation of the description.', 'Vervangt de lokale JSON-correcties door een nieuwe interpretatie van de beschrijving.')}"
                 ?disabled=${!value.trim()}
                 @click=${() => this.#syncJsonFromPrompt()}></custom-button>
             </div>` : ''}
           </section>
           <details class="json-review">
-            <summary>Gestructureerde JSON controleren of corrigeren</summary>
-            <p>Correcties blijven lokaal en kunnen later als trainingsdata gebruikt worden.</p>
+            <summary>${uiText('Review or correct the structured JSON', 'Gestructureerde JSON controleren of corrigeren')}</summary>
+            <p>${uiText('Corrections stay local and can be used as training data later.', 'Correcties blijven lokaal en kunnen later als trainingsdata gebruikt worden.')}</p>
             <textarea
-              aria-label="Gestructureerde schema-opbouw"
+              aria-label="${uiText('Structured diagram layout', 'Gestructureerde schema-opbouw')}"
               class="json-editor"
               rows="14"
               spellcheck="false"
@@ -292,10 +298,10 @@ export class OneWirePromptDialog extends LiteElement {
             : ''}
         </main>
         <footer>
-          <span>Controleer deze structuur vóór het genereren.</span>
+          <span>${uiText('Check this layout before generating.', 'Controleer deze structuur vóór het genereren.')}</span>
           <custom-button
             type="filled"
-            label="Structuur toepassen"
+            label="${uiText('Apply layout', 'Structuur toepassen')}"
             ?disabled=${!value.trim() || Boolean(this.topologyJsonError)}
             @click=${this.#apply}></custom-button>
         </footer>

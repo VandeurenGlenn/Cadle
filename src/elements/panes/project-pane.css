@@ -6,7 +6,7 @@
         width: 100%;
         pointer-events: auto;
         overflow: hidden;
-        background: var(--md-sys-color-surface-container);
+        background: var(--md-sys-color-background);
       }
       :host > * {
         flex: 1 1 auto;

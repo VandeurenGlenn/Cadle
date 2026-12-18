@@ -15,7 +15,7 @@ test('draws and edits electrical connections as single objects and preserves the
       await panel.getByRole('button', { name: 'Close properties' }).click()
       await expect(panel).toBeHidden()
     }
-    await page.getByLabel('Elektrische verbindingen', { exact: true }).click()
+    await page.getByLabel('Electrical connections', { exact: true }).click()
     await page.getByRole('button', { name: `Teken ${name}`, exact: true }).click()
     const points = await app.locator('.world').evaluate((world: SVGGElement, index) => {
       const matrix = world.getScreenCTM()!

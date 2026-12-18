@@ -255,7 +255,7 @@ test('starts a new kamrail at a compact length', async ({ page }) => {
       worldWidth: 2376, worldHeight: 1680
     }))
   })
-  await page.getByRole('button', { name: 'Add kamrail', exact: true }).click()
+  await page.getByRole('button', { name: 'Add busbar', exact: true }).click()
   const stage = app.locator('svg.stage')
   const point = await stage.locator('.print-safe-area').evaluate((area: SVGRectElement) => {
     const screen = new DOMPoint(1000, 1000).matrixTransform(area.getScreenCTM()!)
@@ -1334,7 +1334,7 @@ test('create, draw, bind, validate, generate, reload, and export one-wire projec
     Math.max(addedGeometry.rail?.x1 ?? 0, addedGeometry.rail?.x2 ?? 0) - (addedGeometry.c ?? 0)
   ).toBeLessThanOrEqual(30)
 
-  const addKamrail = page.getByRole('button', { name: 'Add kamrail' }).last()
+  const addKamrail = page.getByRole('button', { name: 'Add busbar' }).last()
   await closePropertiesForDrawing(page)
   await addKamrail.click()
   const secondRailPoint = await stage.evaluate((element) => {
@@ -1453,7 +1453,7 @@ test('inserts a breaker near the rail start without moving or extending the rail
         .filter((line) => Number.parseFloat(getComputedStyle(line).strokeWidth) >= 4)
         .map((line) => line.getAttribute('data-shape-id'))
     )
-  await page.getByRole('button', { name: 'Add kamrail' }).click()
+  await page.getByRole('button', { name: 'Add busbar' }).click()
   const stageBounds = await stage.boundingBox()
   if (!stageBounds) throw new Error('One-wire stage is not visible.')
   await page.mouse.click(stageBounds.x + stageBounds.width * 0.72, stageBounds.y + stageBounds.height * 0.3)
@@ -1618,7 +1618,7 @@ test('inserts a breaker near the rail start without moving or extending the rail
     .locator('line.shape-line')
     .evaluateAll((lines) => lines.map((line) => line.getAttribute('data-shape-id')).filter(Boolean))
   await closePropertiesForDrawing(page)
-  await page.getByRole('button', { name: 'Add kamrail' }).click()
+  await page.getByRole('button', { name: 'Add busbar' }).click()
   const secondRailPoint = await stage.locator('.print-safe-area').evaluate((area) => {
     const rect = area as SVGRectElement
     const point = rect.ownerSVGElement!.createSVGPoint()

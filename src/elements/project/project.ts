@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, html, customElement, property, query, listen } from '@vandeurenglenn/lite'
 import styles from './project.css' with { type: 'css' }
 import '@vandeurenglenn/lite-elements/selector.js'
@@ -131,7 +132,7 @@ export class ProjectElement extends LiteElement {
       try {
         this.setPointerCapture(event.pointerId)
       } catch (error) {
-        console.warn('Pagina verslepen kon niet worden gestart.', error)
+        console.warn(uiText('Could not start dragging the page.', 'Pagina verslepen kon niet worden gestart.'), error)
       }
     }
 
@@ -208,17 +209,17 @@ export class ProjectElement extends LiteElement {
       cadleShell.project = this.project
       this.requestRender()
     } catch (error) {
-      console.error('Paginavolgorde opslaan mislukt.', error)
-      globalThis.alert('De paginavolgorde kon niet worden opgeslagen. Probeer opnieuw.')
+      console.error(uiText('Failed to save page order.', 'Paginavolgorde opslaan mislukt.'), error)
+      globalThis.alert(uiText('Could not save page order. Try again.', 'De paginavolgorde kon niet worden opgeslagen. Probeer opnieuw.'))
     }
   }
 
   #defaultPageName(pageType: PageType) {
     const baseName = pageType === 'onewire'
-      ? 'One-wire diagram'
+      ? uiText('One-wire diagram', 'Eendraadschema')
       : pageType === 'circuit-schedule'
-        ? 'Circuit overview'
-        : 'Groundplan'
+        ? uiText('Circuit overview', 'Kringenoverzicht')
+        : uiText('Groundplan', 'Grondplan')
     const existing = new Set(this.#orderedPages.map(([, page]) => page.name.trim().toLocaleLowerCase()))
     let name = baseName
     for (let suffix = 2; existing.has(name.toLocaleLowerCase()); suffix += 1) {
@@ -239,8 +240,8 @@ export class ProjectElement extends LiteElement {
       this.newPageName = ''
       return true
     } catch (error) {
-      console.error('Pagina toevoegen mislukt.', error)
-      globalThis.alert('De pagina kon niet worden toegevoegd. Probeer opnieuw.')
+      console.error(uiText('Could not add page.', 'Pagina toevoegen mislukt.'), error)
+      globalThis.alert(uiText('Could not add the page. Try again.', 'De pagina kon niet worden toegevoegd. Probeer opnieuw.'))
       return false
     }
   }
@@ -298,12 +299,12 @@ export class ProjectElement extends LiteElement {
       if (page) {
         if (action === 'paste') {
           this.clipboard = undefined
-          await addPage(this.projectKey, `${page.name} copy`, page.schema, page.pageType ?? 'groundplan')
+          await addPage(this.projectKey, `${page.name} ${uiText('copy', 'kopie')}`, page.schema, page.pageType ?? 'groundplan')
           this.project = await getProjectData(this.projectKey)
           cadleShell.project = this.project
         } else if (action === 'remove') {
           if (Object.values(this.project!.pages).some((entry) => entry.circuitScheduleOf === projectKey)) {
-            globalThis.alert('Verwijder eerst het kringenoverzicht dat bij deze installatie hoort.')
+            globalThis.alert(uiText('First delete the circuit overview for this installation.', 'Verwijder eerst het kringenoverzicht dat bij deze installatie hoort.'))
             return
           }
           delete this.project!.pages[projectKey]
@@ -365,8 +366,8 @@ export class ProjectElement extends LiteElement {
             slot="end"
             class="page-drag-handle"
             type="button"
-            aria-label=${`Sleep ${project.name} om te ordenen`}
-            title="Klik om te openen, houd ingedrukt en versleep om te ordenen">
+            aria-label=${uiText(`Drag ${project.name} to reorder`, `Sleep ${project.name} om te ordenen`)}
+            title="${uiText('Click to open or drag to reorder', 'Klik om te openen, houd ingedrukt en versleep om te ordenen')}">
             <custom-icon icon="drag_indicator"></custom-icon>
           </button>
         </custom-drawer-item
@@ -389,17 +390,17 @@ export class ProjectElement extends LiteElement {
             <header class="page-add-heading">
               <span class="add-mark" aria-hidden="true">+</span>
               <div>
-                <strong>Nieuwe pagina</strong>
-                <small>Een naam wordt automatisch gekozen als je dit veld leeg laat.</small>
+                <strong>${uiText('New page', 'Nieuwe pagina')}</strong>
+                <small>${uiText('Leave blank to choose a name automatically.', 'Een naam wordt automatisch gekozen als je dit veld leeg laat.')}</small>
               </div>
             </header>
             <label class="page-field">
-              <span>Naam</span>
+              <span>${uiText('Name', 'Naam')}</span>
               <input
                 class="page-input"
-                aria-label="Paginanaam"
+                aria-label="${uiText('Page name', 'Paginanaam')}"
                 autocomplete="off"
-                placeholder="Bijv. Verdieping"
+                placeholder="${uiText('e.g. First floor', 'Bijv. Verdieping')}"
                 .value=${this.newPageName}
                 @input=${this.#onPageInput} />
             </label>
@@ -407,7 +408,7 @@ export class ProjectElement extends LiteElement {
               <span>Type</span>
               <select
                 class="page-type-select"
-                aria-label="Paginatype"
+                aria-label="${uiText('Page type', 'Paginatype')}"
                 .value=${this.newPageType}
                 @change=${(event: Event) => {
                   const target = event.currentTarget as HTMLSelectElement | null
@@ -417,26 +418,26 @@ export class ProjectElement extends LiteElement {
                       ? 'circuit-schedule'
                       : 'groundplan'
                 }}>
-                <option value="groundplan">Grondplan</option>
-                <option value="onewire">Eendraadschema</option>
-                <option value="circuit-schedule">Kringentabel</option>
+                <option value="groundplan">${uiText('Floor plan', 'Grondplan')}</option>
+                <option value="onewire">${uiText('Single-line diagram', 'Eendraadschema')}</option>
+                <option value="circuit-schedule">${uiText('Circuit table', 'Kringentabel')}</option>
               </select>
             </label>
             <div class="page-add-actions">
-              <button type="button" class="cancel-page" @click=${() => (this.addingPage = false)}>Annuleren</button>
+              <button type="button" class="cancel-page" @click=${() => (this.addingPage = false)}>${uiText('Cancel', 'Annuleren')}</button>
               <button type="button" class="confirm-page" @click=${async () => {
                 if (await this.handleInput()) this.addingPage = false
-              }}>Pagina toevoegen</button>
+              }}>${uiText('Add page', 'Pagina toevoegen')}</button>
             </div>
           </div>
         ` : html`
           <button
             type="button"
             class="add-page"
-            aria-label="Nieuwe pagina"
+            aria-label="${uiText('New page', 'Nieuwe pagina')}"
             @click=${() => (this.addingPage = true)}>
             <span class="add-mark" aria-hidden="true">+</span>
-            <span>Pagina toevoegen</span>
+            <span>${uiText('Add page', 'Pagina toevoegen')}</span>
           </button>
         `}
       </section>
@@ -447,7 +448,7 @@ export class ProjectElement extends LiteElement {
           <custom-icon
             slot="start"
             icon="content_copy"></custom-icon>
-          <p>copy</p>
+          <p>${uiText('copy', 'Kopiëren')}</p>
         </custom-list-item>
         <custom-list-item
           type="menu"
@@ -456,7 +457,7 @@ export class ProjectElement extends LiteElement {
           <custom-icon
             slot="start"
             icon="content_paste"></custom-icon>
-          <p>paste</p>
+          <p>${uiText('paste', 'Plakken')}</p>
         </custom-list-item>
         <custom-list-item
           type="menu"
@@ -464,7 +465,7 @@ export class ProjectElement extends LiteElement {
           <custom-icon
             slot="start"
             icon="arrow_upward"></custom-icon>
-          <p>move up</p>
+          <p>${uiText('move up', 'Omhoog')}</p>
         </custom-list-item>
         <custom-list-item
           type="menu"
@@ -472,7 +473,7 @@ export class ProjectElement extends LiteElement {
           <custom-icon
             slot="start"
             icon="arrow_downward"></custom-icon>
-          <p>move down</p>
+          <p>${uiText('move down', 'Omlaag')}</p>
         </custom-list-item>
         <custom-list-item
           type="menu"
@@ -480,7 +481,7 @@ export class ProjectElement extends LiteElement {
           <custom-icon
             slot="start"
             icon="edit"></custom-icon>
-          <p>rename</p>
+          <p>${uiText('rename', 'Hernoemen')}</p>
         </custom-list-item>
         <custom-list-item
           type="menu"
@@ -488,7 +489,7 @@ export class ProjectElement extends LiteElement {
           <custom-icon
             slot="start"
             icon="content_copy"></custom-icon>
-          <p>clone page</p>
+          <p>${uiText('clone page', 'Blad dupliceren')}</p>
         </custom-list-item>
         <custom-list-item
           type="menu"
@@ -496,7 +497,7 @@ export class ProjectElement extends LiteElement {
           <custom-icon
             slot="start"
             icon="delete"></custom-icon>
-          <p>delete</p>
+          <p>${uiText('delete', 'Verwijderen')}</p>
         </custom-list-item>
       </context-menu>
     `

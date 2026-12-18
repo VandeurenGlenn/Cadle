@@ -1,0 +1,50 @@
+custom-dropdown, .tool-popover, .connection-options, .contextmenu {
+  box-sizing: border-box;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 18px;
+  background: var(--md-sys-color-background);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--cadle-elevation-3);
+  padding: 6px;
+  max-height: min(76dvh, 640px);
+  overflow-y: auto;
+}
+custom-dropdown custom-menu { padding: 0; }
+custom-dropdown custom-elevation { border-radius: inherit; }
+custom-dropdown custom-list-item, ::slotted(custom-list-item) {
+  box-sizing: border-box;
+  border-radius: 10px;
+  min-height: 38px;
+  padding-inline: 12px;
+  font: 550 13px/1.35 var(--cadle-font-sans);
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  text-transform: none;
+  cursor: pointer;
+}
+custom-dropdown .submenu-item {
+  padding-left: 32px;
+  font-weight: 450;
+}
+custom-dropdown custom-list-item:is(:hover, :focus-visible, [aria-expanded='true']),
+::slotted(custom-list-item:hover) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
+  color: var(--md-sys-color-primary);
+}
+custom-dropdown custom-list-item:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
+:is(.tool-popover, .connection-options) .popover-heading {
+  text-transform: none;
+  letter-spacing: normal;
+  font: 650 14px/1.4 var(--cadle-font-sans);
+  color: var(--md-sys-color-on-surface);
+}
+:is(.tool-popover, .connection-options) button {
+  min-height: 38px;
+  height: auto;
+  padding-block: 8px;
+  border-radius: 10px;
+  text-align: left;
+}

@@ -1,3 +1,5 @@
+import menuStyle from '../ui/menu.css' with { type: 'css' }
+import { uiText } from '../preferences/language.js'
 import { LiteElement, html, customElement, property, query, listen } from '@vandeurenglenn/lite'
 import styles from './projects.css' with { type: 'css' }
 import { Projects, type Project, type UUID } from './../types.js'
@@ -13,7 +15,7 @@ import { missingProjects } from '../data/project-safety.js'
 import { del, getProjects, projectPersistence, renameProject, upload } from '../api/project.js'
 import { ensureVisualTestProject } from '../data/visual-test-project.js'
 import pubsub from '../pubsub.js'
-import { chooseProjectSparkIndex, PROJECT_SPARKS } from './project-sparks.js'
+import { chooseProjectSparkIndex, projectSparks } from './project-sparks.js'
 
 const SPARK_STORAGE_KEY = 'cadle.last-project-spark'
 
@@ -41,7 +43,7 @@ export class ProjectsField extends LiteElement {
   _transitionEnd?: () => void
   _reopenPromptFocusedButton: 'open' | 'dismiss' = 'open'
   _sparkIndex = 0
-  static styles = [styles]
+  static styles = [styles, menuStyle]
 
   @listen('click', { target: (host: ProjectsField) => host.shadowRoot })
   onShadowClick(event: Event) {
@@ -61,17 +63,17 @@ export class ProjectsField extends LiteElement {
     // immediately so shell state emitted while project storage is loading is not lost.
     pubsub.subscribe('shell.reopen-previous-project-prompt', this.#onReopenPreviousProjectPrompt)
     try {
-      await ensureVisualTestProject().catch(error => console.warn('Voorbeeld niet beschikbaar', error))
+      await ensureVisualTestProject().catch(error => console.warn(uiText('Preview unavailable', 'Voorbeeld niet beschikbaar'), error))
       this.projects = await getProjects()
       const missing = missingProjects(this.projects.map(([key]) => key))
       if (missing.length) {
-        this.storageWarning = 'Er ontbreken lokale projecten. Automatische Drive-back-ups zijn gepauzeerd. Controleer je back-ups in Instellingen.'
+        this.storageWarning = uiText('Local projects are missing. Automatic Drive backups are paused. Check your backups in Settings.', 'Er ontbreken lokale projecten. Automatische Drive-back-ups zijn gepauzeerd. Controleer je back-ups in Instellingen.')
       } else if (!(await projectPersistence)) {
-        this.storageWarning = 'De browser kan lokale projecten opruimen bij ruimtegebrek. Bewaar ook een back-up buiten de browser.'
+        this.storageWarning = uiText('The browser may remove local projects if space runs low. Keep a backup outside the browser too.', 'De browser kan lokale projecten opruimen bij ruimtegebrek. Bewaar ook een back-up buiten de browser.')
       }
     } catch (error) {
-      console.error('Failed to load projects', error)
-      this.storageWarning = 'Cadle kan de lokale projectlijst niet lezen. Wis geen sitegegevens.'
+      console.error(uiText('Failed to load projects', 'Projecten laden mislukt'), error)
+      this.storageWarning = uiText('Cadle cannot read the local project list. Do not clear site data.', 'Cadle kan de lokale projectlijst niet lezen. Wis geen sitegegevens.')
       this.projects = []
     } finally {
       this.projectsLoaded = true
@@ -284,9 +286,9 @@ export class ProjectsField extends LiteElement {
   async _rename(id: string, currentName: string | null) {
     const fallback = this.projects.find(([projectId]) => projectId === id)?.[1] ?? ''
     const values = await globalThis.cadleShell.requestInput({
-      title: 'Rename project',
-      submitLabel: 'Rename project',
-      fields: [{ name: 'name', label: 'Project name', value: currentName ?? fallback, required: true }]
+      title: uiText('Rename project', 'Project hernoemen'),
+      submitLabel: uiText('Rename project', 'Project hernoemen'),
+      fields: [{ name: 'name', label: uiText('Project name', 'Projectnaam'), value: currentName ?? fallback, required: true }]
     })
     const nextName = values?.name
     if (!nextName || nextName === fallback) return
@@ -375,13 +377,13 @@ export class ProjectsField extends LiteElement {
   }
 
   render() {
-    const spark = PROJECT_SPARKS[this._sparkIndex] ?? PROJECT_SPARKS[0]
+    const spark = projectSparks()[this._sparkIndex]
     return html`
       <custom-dropdown class="contextmenu">
         <custom-list-item
           data-action="editProjectDetails"
           @click=${(event: Event) => this._onContextActionClick(event, 'edit')}>
-          <span>projectgegevens</span>
+          <span>${uiText('Project details', 'Projectgegevens')}</span>
           <custom-icon
             icon="edit"
             slot="end"></custom-icon>
@@ -389,7 +391,7 @@ export class ProjectsField extends LiteElement {
         <custom-list-item
           data-action="rename"
           @click=${(event: Event) => this._onContextActionClick(event, 'rename')}>
-          <span>rename</span>
+          <span>${uiText('Rename', 'Hernoemen')}</span>
           <custom-icon
             icon="abc"
             slot="end"></custom-icon>
@@ -397,7 +399,7 @@ export class ProjectsField extends LiteElement {
         <custom-list-item
           data-action="delete"
           @click=${(event: Event) => this._onContextActionClick(event, 'delete')}>
-          <span>delete</span>
+          <span>${uiText('Delete', 'Verwijderen')}</span>
           <custom-icon
             icon="delete"
             slot="end"></custom-icon>
@@ -407,7 +409,7 @@ export class ProjectsField extends LiteElement {
         <section
           class="projects-hero"
           aria-labelledby="projects-hero-title">
-          <div class="hero-eyebrow"><span></span> Built for Belgian electrical plans</div>
+          <div class="hero-eyebrow"><span></span> ${uiText('Built for Belgian electrical plans', 'Voor Belgische elektrische installaties')}</div>
           <div
             class="mobile-brand"
             aria-label="Cadle">
@@ -437,8 +439,8 @@ export class ProjectsField extends LiteElement {
             <span>Cadle</span>
           </div>
           <div class="hero-copy">
-            <h2 id="projects-hero-title">From ground plan<br />to one-wire.</h2>
-            <p>Draw naturally, connect your circuits, and let Cadle keep the technical structure clear.</p>
+            <h2 id="projects-hero-title">${uiText('From ground plan', 'Van grondplan')}<br />${uiText('to one-wire.', 'tot eendraadschema.')}</h2>
+            <p>${uiText('Draw naturally, connect your circuits, and let Cadle keep the technical structure clear.', 'Teken je installatie en verbind de kringen. Cadle houdt de technische opbouw overzichtelijk.')}</p>
           </div>
           <div
             class="groundplan-scene"
@@ -567,57 +569,59 @@ export class ProjectsField extends LiteElement {
                 <text
                   x="108"
                   y="104">
-                  LIVING
+                  ${uiText('LIVING', 'WOONKAMER')}
                 </text>
                 <text
                   x="292"
                   y="106">
-                  KITCHEN
+                  ${uiText('KITCHEN', 'KEUKEN')}
                 </text>
                 <text
                   x="112"
                   y="226">
-                  HALL
+                  ${uiText('HALL', 'GANG')}
                 </text>
                 <text
                   x="272"
                   y="328">
-                  TECHNICAL PLAN
+                  ${uiText('TECHNICAL PLAN', 'TECHNISCH PLAN')}
                 </text>
               </g>
             </svg>
-            <div class="scene-status"><span></span> Circuit A1 connected</div>
+            <div class="scene-status"><span></span> ${uiText('Circuit A1 connected', 'Kring A1 verbonden')}</div>
           </div>
         </section>
 
         <div class="projects-panel">
           ${this.storageWarning ? html`<section class="welcome-bubble" role="alert">
-            <p>${this.storageWarning}</p><a href="#!/settings" style="color:inherit">Back-ups beheren</a>
+            <p>${this.storageWarning}</p><a href="#!/settings" style="color:inherit">${uiText('Manage backups', 'Back-ups beheren')}</a>
           </section>` : ''}
           ${!this.storageWarning && this.projectsLoaded && this.projects?.length === 0
             ? html`<section class="welcome-bubble">
-                <h3>Welcome to Cadle</h3>
-                <p>Start by creating a project or uploading an existing one.</p>
+                <h3>${uiText('Welcome to Cadle', 'Welkom bij Cadle')}</h3>
+                <p>${uiText('Start by creating a project or uploading an existing one.', 'Maak een project aan of upload een bestaand project.')}</p>
                 <p>
-                  Projects save your pages, symbols, and one-line mappings so you can continue exactly where you left
-                  off.
+                  ${uiText('Projects save your pages, symbols, and one-line mappings so you can continue exactly where you left off.', 'Je bladen, symbolen en kringkoppelingen blijven bewaard zodat je later verder kunt werken.')}
                 </p>
               </section>`
             : ''}
           <flex-container>
             <header class="header">
-              <h1>Projects</h1>
-              <p>Pick up where you left off, or start something new.</p>
+              <div class="projects-heading">
+                <h1>${uiText('Projects', 'Projecten')}</h1>
+                <a href="#!/settings">${uiText('Settings', 'Instellingen')}</a>
+              </div>
+              <p>${uiText('Pick up where you left off, or start something new.', 'Werk verder aan een project of start een nieuw project.')}</p>
             </header>
             <div class="actions-row">
               <custom-button
                 type="outlined"
-                label="Upload"
+                label="${uiText('Upload', 'Uploaden')}"
                 @click=${() => upload()}></custom-button>
               <flex-it></flex-it>
               <custom-button
                 type="filled"
-                label="Create"
+                label="${uiText('Create', 'Aanmaken')}"
                 @click=${() => (location.hash = '#!/create-project')}></custom-button>
             </div>
             ${this.showReopenPreviousProjectPrompt
@@ -625,17 +629,17 @@ export class ProjectsField extends LiteElement {
                   <section
                     class="projects-reopen-bubble"
                     @keydown=${this.#handleReopenPromptKeydown}>
-                    <div class="projects-reopen-title">Open previous project?</div>
-                    <div class="projects-reopen-name">${this.previousProjectName || 'Previous project'}</div>
+                    <div class="projects-reopen-title">${uiText('Open previous project?', 'Vorig project openen?')}</div>
+                    <div class="projects-reopen-name">${this.previousProjectName || uiText('Previous project', 'Vorig project')}</div>
                     <div class="projects-reopen-actions">
                       <custom-button
                         type="filled"
-                        label="Open"
+                        label="${uiText('Open', 'Openen')}"
                         @click=${this.#openPreviousProjectFromPrompt}
                         ?data-focused=${this._reopenPromptFocusedButton === 'open'}></custom-button>
                       <custom-button
                         type="outlined"
-                        label="Dismiss"
+                        label="${uiText('Dismiss', 'Sluiten')}"
                         @click=${this.#dismissPreviousProjectPrompt}
                         ?data-focused=${this._reopenPromptFocusedButton === 'dismiss'}></custom-button>
                     </div>
@@ -647,14 +651,14 @@ export class ProjectsField extends LiteElement {
           ${this.projectsLoaded
             ? html`<aside
                 class="welcome-spark"
-                aria-label="Cadle spark">
+                aria-label="${uiText('Cadle spark', 'Een vonkje Cadle')}">
                 <span
                   class="spark-icon"
                   aria-hidden="true"
                   >✦</span
                 >
                 <div>
-                  <strong>A little spark</strong>
+                  <strong>${uiText('A little spark', 'Een vonkje humor')}</strong>
                   <p><span>${spark.setup}</span> ${spark.punchline}</p>
                 </div>
               </aside>`

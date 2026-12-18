@@ -71,6 +71,8 @@ export const shellStyles = css`
   }
 
   .layout {
+    --cadle-header-height: 48px;
+    --cadle-navigation-font: 550 13px/18px var(--cadle-font-sans);
     --drawer-min-width: var(--cadle-rail-left, 224px);
     --drawer-width: max(var(--drawer-min-width), min(var(--drawer-user-width, var(--drawer-min-width)), calc(100% - 320px)));
     display: grid;
@@ -94,7 +96,7 @@ export const shellStyles = css`
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    background: var(--md-sys-color-surface-container);
+    background: var(--md-sys-color-background);
   }
 
   /* Inner panes still scroll, but the rail itself stays overflow:visible
@@ -161,11 +163,9 @@ export const shellStyles = css`
     opacity: 0;
     transform: translateX(16px);
     border: 1px solid var(--md-sys-color-outline-variant);
-    border-radius: var(--cadle-radius-md);
-    background: var(--cadle-glass-bg-strong);
+    border-radius: 18px;
+    background: var(--md-sys-color-background);
     box-shadow: var(--cadle-elevation-3);
-    backdrop-filter: blur(var(--cadle-glass-blur));
-    -webkit-backdrop-filter: blur(var(--cadle-glass-blur));
     transition:
       opacity var(--cadle-motion-fast),
       transform var(--cadle-motion-standard),
@@ -186,7 +186,7 @@ export const shellStyles = css`
     min-height: var(--cadle-header-height);
     padding: 0 var(--cadle-space-2) 0 var(--cadle-space-3);
     border-bottom: 1px solid var(--md-sys-color-outline-variant);
-    background: color-mix(in srgb, var(--cadle-glass-bg-strong) 92%, transparent);
+    background: var(--md-sys-color-background);
   }
 
   .object-inspector-header strong {
@@ -202,7 +202,7 @@ export const shellStyles = css`
     height: var(--cadle-control-height);
     padding: 0;
     border: 0;
-    border-radius: var(--cadle-radius-sm);
+    border-radius: 50%;
     color: var(--md-sys-color-on-surface);
     background: transparent;
     cursor: pointer;
@@ -228,11 +228,9 @@ export const shellStyles = css`
     gap: var(--cadle-space-1);
     padding: var(--cadle-space-1);
     border: 1px solid var(--md-sys-color-outline-variant);
-    border-radius: var(--cadle-radius-md);
-    background: var(--cadle-glass-bg-strong);
+    border-radius: 18px;
+    background: var(--md-sys-color-background);
     box-shadow: var(--cadle-glass-shadow);
-    backdrop-filter: blur(var(--cadle-glass-blur));
-    -webkit-backdrop-filter: blur(var(--cadle-glass-blur));
     transition: right var(--cadle-motion-standard);
   }
 
@@ -241,6 +239,7 @@ export const shellStyles = css`
   }
 
   .object-action-rail button {
+    --custom-icon-color: currentColor;
     position: relative;
   }
 
@@ -278,10 +277,11 @@ export const shellStyles = css`
   }
 
   .editor-header {
+    container: editor / inline-size;
     position: relative;
     flex: 0 0 auto;
     min-width: 0;
-    background: var(--cadle-glass-bg-strong);
+    background: var(--md-sys-color-background);
     border-bottom: 1px solid var(--md-sys-color-outline-variant);
     z-index: 10030;
   }
@@ -319,16 +319,17 @@ export const shellStyles = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 600 12px/18px var(--cadle-font-sans);
+    font: 700 16px/21px var(--cadle-font-sans);
+    letter-spacing: -0.02em;
     color: var(--md-sys-color-on-surface);
   }
   .drawing-kind {
     flex: 0 0 auto;
     padding: 4px 8px;
-    border: 1px solid var(--md-sys-color-outline-variant);
-    border-radius: 6px;
+    background: var(--md-sys-color-surface-container-high);
+    border-radius: 10px;
     color: var(--md-sys-color-on-surface-variant);
-    font: 500 11px var(--cadle-font-sans);
+    font: 500 12px var(--cadle-font-sans);
   }
   .page-link-control {
     display: flex;
@@ -337,7 +338,7 @@ export const shellStyles = css`
     flex: 0 1 230px;
     min-width: 0;
     color: var(--md-sys-color-on-surface-variant);
-    font: 500 11px var(--cadle-font-sans);
+    font: 550 13px var(--cadle-font-sans);
   }
   .page-link-control span { flex: 0 0 auto; }
   .page-link-control select {
@@ -346,10 +347,10 @@ export const shellStyles = css`
     min-width: 0;
     height: 34px;
     padding: 0 8px;
-    border: 1px solid var(--md-sys-color-outline-variant);
-    border-radius: 8px;
+    border: 1px solid var(--md-sys-color-outline);
+    border-radius: 10px;
     color: var(--md-sys-color-on-surface);
-    background: var(--md-sys-color-surface-container);
+    background: var(--md-sys-color-background);
     font: inherit;
   }
   .page-link-control select:focus-visible {
@@ -365,13 +366,13 @@ export const shellStyles = css`
     align-items: center;
     gap: 6px;
     min-height: 34px;
-    padding: 0 9px;
-    border: 1px solid var(--md-sys-color-outline-variant);
-    border-radius: 8px;
-    color: var(--md-sys-color-on-surface);
-    background: var(--md-sys-color-surface-container);
+    padding: 0 12px;
+    border: 1px solid var(--md-sys-color-outline);
+    border-radius: 999px;
+    color: var(--md-sys-color-primary);
+    background: transparent;
     cursor: pointer;
-    font: 500 11px var(--cadle-font-sans);
+    font: 550 13px var(--cadle-font-sans);
     list-style: none;
     white-space: nowrap;
   }
@@ -512,7 +513,7 @@ export const shellStyles = css`
     border: 1px solid var(--md-sys-color-outline-variant);
     border-radius: var(--cadle-radius-sm);
     color: var(--md-sys-color-on-surface);
-    background: var(--cadle-glass-bg-strong);
+    background: var(--md-sys-color-background);
     box-shadow: var(--cadle-glass-shadow);
     font: var(--md-sys-typescale-label-medium);
     white-space: nowrap;
@@ -529,8 +530,8 @@ export const shellStyles = css`
   }
 
   .object-action-rail .symbol-picker-toggle {
-    color: var(--md-sys-color-on-primary-container);
-    background: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary);
+    background: var(--md-sys-color-primary);
   }
 
   .mobile-drawer-toggle {
@@ -572,21 +573,18 @@ export const shellStyles = css`
     border-left: 0;
   }
 
-  /* Icon-only segmented control at the top of the left rail. Replaces the
-     old bottom <custom-tabs> strip — saves ~40px of vertical chrome and
-     keeps the rail self-identifying. */
   .rail-tabs {
     display: flex;
     flex-direction: row;
     align-items: stretch;
     width: 100%;
     min-width: 0;
-    height: var(--cadle-control-height-compact);
+    height: 51px;
     box-sizing: border-box;
-    padding: 0 var(--cadle-space-2);
+    padding: 7px 8px;
     gap: var(--cadle-space-1);
-    overflow: hidden;
-    background: var(--md-sys-color-surface-container);
+    overflow: visible;
+    background: var(--md-sys-color-background);
     border-bottom: 1px solid var(--md-sys-color-outline-variant);
     flex: 0 0 auto;
   }
@@ -597,12 +595,14 @@ export const shellStyles = css`
     align-items: center;
     justify-content: center;
     background: transparent;
-    border: 0;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    gap: 5px;
+    font: 650 13px var(--cadle-font-sans);
     padding: 0;
     margin: 0;
     cursor: pointer;
     color: var(--md-sys-color-on-surface-variant);
-    border-bottom: 2px solid transparent;
     transition:
       color var(--cadle-motion-fast),
       background-color var(--cadle-motion-fast),
@@ -615,8 +615,8 @@ export const shellStyles = css`
   }
 
   .rail-tab[aria-selected='true'] {
-    color: var(--md-sys-color-primary);
-    border-bottom-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+    background: var(--md-sys-color-primary);
   }
 
   .rail-tab:focus-visible {
@@ -702,6 +702,30 @@ export const shellStyles = css`
     }
   }
 
+  @container editor (max-width: 930px) {
+    .drawing-kind, .page-link-control span { display: none; }
+    .page-link-control { flex-basis: 152px; }
+  }
+
+  @container editor (max-width: 720px) {
+    .drawing-project, .context-separator { display: none; }
+    .editor-context-bar { gap: 6px; padding-inline: 8px; }
+    .drawing-title { font-size: 14px; }
+    .page-link-control { flex-basis: 112px; }
+  }
+
+  @container editor (max-width: 640px) {
+    .editor-context-bar {
+      flex-wrap: wrap;
+      row-gap: 4px;
+      padding-block: 4px;
+    }
+    .drawing-context { flex: 1 1 56px; }
+    .page-link-control { order: 1; flex: 1 0 46%; }
+    .installation-sheets-picker { order: 2; }
+    .installation-sheets-picker summary { font-size: 12px; }
+  }
+
   @media (max-width: 1024px) {
     .layout {
       --drawer-min-width: 220px;
@@ -749,9 +773,9 @@ export const shellStyles = css`
 
     .editor-context-bar { gap: 6px; padding: 0 6px; }
     .drawing-project, .context-separator, .drawing-kind { display: none; }
-    .page-link-control { flex-basis: 132px; }
     .page-link-control span { display: none; }
     .installation-sheets-picker summary { gap: 4px; padding: 0 6px; }
+    .installation-sheets-menu { width: min(320px, 88vw); }
     .center-stage-toolbar { padding: 6px; }
 
     .mobile-drawer-backdrop {

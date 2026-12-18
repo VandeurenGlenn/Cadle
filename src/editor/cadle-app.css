@@ -109,11 +109,9 @@ output,
   align-items: center;
   padding: var(--cadle-space-1);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--cadle-radius-md);
-  background: var(--cadle-glass-bg-strong);
+  border-radius: 999px;
+  background: var(--md-sys-color-background);
   box-shadow: var(--cadle-glass-shadow);
-  backdrop-filter: blur(var(--cadle-glass-blur));
-  -webkit-backdrop-filter: blur(var(--cadle-glass-blur));
 }
 
 .zoom-controls button {
@@ -124,7 +122,7 @@ output,
   height: var(--cadle-control-height);
   padding: 0;
   border: 0;
-  border-radius: var(--cadle-radius-sm);
+  border-radius: 50%;
   color: var(--md-sys-color-on-surface);
   background: transparent;
   cursor: pointer;
@@ -152,12 +150,15 @@ output,
   z-index: 20;
   display: grid;
   gap: 4px;
-  min-width: 168px;
+  min-width: 192px;
+  max-width: min(320px, calc(100% - 12px));
+  max-height: calc(100% - 12px);
+  overflow: auto;
   padding: 6px;
-  border-radius: var(--cadle-radius-md);
-  border: 1px solid var(--cadle-outline);
-  background: color-mix(in srgb, var(--cadle-surface-strong) 92%, white);
-  box-shadow: 0 14px 36px rgba(72, 53, 38, 0.18);
+  border-radius: 18px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-background);
+  box-shadow: var(--cadle-elevation-3);
 }
 
 .stage-context-menu-item {
@@ -166,15 +167,15 @@ output,
   background: transparent;
   color: inherit;
   text-align: left;
-  font: inherit;
-  font-size: 12px;
-  border-radius: 8px;
-  padding: 6px 8px;
+  font: 550 13px/1.35 var(--cadle-font-sans);
+  border-radius: 10px;
+  padding: 8px 12px;
   cursor: pointer;
 }
 
-.stage-context-menu-item:hover {
-  background: rgba(255, 255, 255, 0.8);
+.stage-context-menu-item:hover, .stage-context-menu-item:focus-visible {
+  color: var(--md-sys-color-primary);
+  background: var(--cadle-hover-bg);
   border-color: color-mix(in srgb, var(--cadle-accent) 40%, var(--cadle-outline));
 }
 
@@ -205,13 +206,13 @@ output,
   padding: 14px;
   border-radius: var(--cadle-panel-radius);
   border: 1px solid var(--cadle-outline);
-  background: color-mix(in srgb, var(--cadle-surface-strong) 95%, white);
+  background: var(--md-sys-color-background);
   box-shadow: 0 18px 40px rgba(72, 53, 38, 0.26);
 }
 
 .catalog-dialog h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 20px;
 }
 
 .catalog-dialog label {
@@ -225,7 +226,7 @@ output,
   min-height: var(--cadle-control-height);
   border-radius: 8px;
   border: 1px solid var(--cadle-outline);
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--md-sys-color-surface);
   color: inherit;
   font: inherit;
   padding: 0 8px;

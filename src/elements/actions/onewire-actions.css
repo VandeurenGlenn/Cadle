@@ -19,7 +19,7 @@
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: 999px;
   font: var(--cadle-navigation-font);
   transition: background-color var(--cadle-motion-fast), color var(--cadle-motion-fast);
 }
@@ -27,9 +27,9 @@
 .connection-trigger:hover { background: var(--cadle-hover-bg); color: var(--md-sys-color-on-surface); }
 .onewire-action-btn[aria-pressed='true'],
 .connection-trigger[data-active='true'] {
-  color: var(--md-sys-color-primary);
-  background: var(--cadle-selected-bg);
-  border-color: color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+  color: var(--md-sys-color-on-primary);
+  background: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
 }
 .onewire-action-btn:focus-visible,
 .connection-trigger:focus-visible { outline: none; box-shadow: var(--cadle-focus-ring); }
@@ -48,7 +48,7 @@
   box-sizing: border-box;
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--cadle-radius-md);
-  background: var(--md-sys-color-surface-container-high);
+  background: var(--md-sys-color-background);
   color: var(--md-sys-color-on-surface);
   box-shadow: var(--cadle-elevation-3);
 }

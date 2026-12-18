@@ -1,7 +1,9 @@
+import { connectionName } from '../ui/connection-name.js'
+import { uiText } from '../preferences/language.js'
 import { LiteElement, html, customElement, property } from '@vandeurenglenn/lite'
 import styles from './status-bar.css' with { type: 'css' }
 import pubsub from '../pubsub.js'
-import { CONNECTION_NAMES, type ConnectionKind } from '../editor/model/electrical-connection.js'
+import { type ConnectionKind } from '../editor/model/electrical-connection.js'
 import type { PersistenceState } from '../editor/controllers/persistence-queue.js'
 declare global {
   interface HTMLElementTagNameMap {
@@ -14,36 +16,36 @@ type CadleShellLite = {
   freeDraw?: boolean
 }
 
-const TOOL_LABELS: Record<string, string> = {
-  '': 'Select',
-  select: 'Select',
-  'draw-wall': 'Draw wall',
-  'draw-room': 'Draw room',
-  'draw-door': 'Draw door',
-  'draw-sliding-door': 'Draw sliding door',
-  'draw-sliding-window': 'Draw sliding window',
-  'draw-built-in-cabinet': 'Draw built-in cabinet',
-  'draw-stairs': 'Rechte trap tekenen',
-  'draw-stairs-route': 'Traptraject tekenen',
-  'draw-driveway': 'Oprit tekenen',
-  'draw-stairs-quarter-turn': 'Kwartdraaitrap tekenen',
-  'draw-stairs-double-quarter-turn': 'Trap met 2 kwartslagen tekenen',
-  'draw-stairs-spiral': 'Wenteltrap tekenen',
-  'draw-access-point': 'Place Wi-Fi access point',
-  'draw-heat-pump': 'Warmtepomp plaatsen',
-  'draw-gate': 'Draw gate',
-  'draw-window': 'Draw window',
-  'draw-line': 'Draw line',
-  'draw-cable': 'Draw cable',
-  'draw-circle': 'Draw circle',
-  'draw-arc': 'Draw arc',
-  'draw-square': 'Draw box',
-  'draw-roof-left': 'Dakvlak · punt links',
-  'draw-roof-straight': 'Dakvlak · zonder punt',
-  'draw-roof-right': 'Dakvlak · punt rechts',
-  draw: 'Freedraw',
-  'draw-text': 'Insert text'
-}
+const toolLabels = (): Record<string, string> => ({
+  '': uiText('Select', 'Selecteren'),
+  select: uiText('Select', 'Selecteren'),
+  'draw-wall': uiText('Draw wall', 'Muur tekenen'),
+  'draw-room': uiText('Draw room', 'Ruimte tekenen'),
+  'draw-door': uiText('Draw door', 'Deur tekenen'),
+  'draw-sliding-door': uiText('Draw sliding door', 'Schuifdeur tekenen'),
+  'draw-sliding-window': uiText('Draw sliding window', 'Schuifraam tekenen'),
+  'draw-built-in-cabinet': uiText('Draw built-in cabinet', 'Inbouwkast tekenen'),
+  'draw-stairs': uiText('Draw straight stairs', 'Rechte trap tekenen'),
+  'draw-stairs-route': uiText('Draw stair route', 'Traptraject tekenen'),
+  'draw-driveway': uiText('Draw driveway', 'Oprit tekenen'),
+  'draw-stairs-quarter-turn': uiText('Draw quarter-turn stairs', 'Kwartdraaitrap tekenen'),
+  'draw-stairs-double-quarter-turn': uiText('Draw double quarter-turn stairs', 'Trap met 2 kwartslagen tekenen'),
+  'draw-stairs-spiral': uiText('Draw spiral stairs', 'Wenteltrap tekenen'),
+  'draw-access-point': uiText('Place Wi-Fi access point', 'Wifi-toegangspunt plaatsen'),
+  'draw-heat-pump': uiText('Place heat pump', 'Warmtepomp plaatsen'),
+  'draw-gate': uiText('Draw gate', 'Poort tekenen'),
+  'draw-window': uiText('Draw window', 'Raam tekenen'),
+  'draw-line': uiText('Draw line', 'Lijn tekenen'),
+  'draw-cable': uiText('Draw cable', 'Kabel tekenen'),
+  'draw-circle': uiText('Draw circle', 'Cirkel tekenen'),
+  'draw-arc': uiText('Draw arc', 'Boog tekenen'),
+  'draw-square': uiText('Draw box', 'Rechthoek tekenen'),
+  'draw-roof-left': uiText('Roof · left hip', 'Dakvlak · punt links'),
+  'draw-roof-straight': uiText('Roof · straight ridge', 'Dakvlak · zonder punt'),
+  'draw-roof-right': uiText('Roof · right hip', 'Dakvlak · punt rechts'),
+  draw: uiText('Freedraw', 'Vrij tekenen'),
+  'draw-text': uiText('Insert text', 'Tekst invoegen')
+})
 const ZOOM_CYCLE = [0.5, 1, 2]
 @customElement('status-bar')
 export class StatusBar extends LiteElement {
@@ -114,10 +116,10 @@ export class StatusBar extends LiteElement {
   render() {
     const saveState = this.persistenceState ?? { status: 'idle' }
     const toolLabel = this.action === 'draw-line' && this.connectionKind
-      ? CONNECTION_NAMES[this.connectionKind] : TOOL_LABELS[this.action] ?? this.action ?? 'Select'
+      ? connectionName(this.connectionKind) : toolLabels()[this.action] ?? this.action ?? uiText('Select', 'Selecteren')
     return html`
       <span class="item tool">
-        <span class="label">Tool</span>
+        <span class="label">${uiText('Tool', 'Gereedschap')}</span>
         <span class="value">${toolLabel}</span>
       </span>
       <span
@@ -131,17 +133,17 @@ export class StatusBar extends LiteElement {
       <span class="spacer"></span>
       <button
         type="button"
-        title="Toggle snap to grid"
+        title="${uiText('Snap to grid', 'Uitlijnen op het raster')}"
         aria-pressed=${this.snap}
         @click=${this.#toggleSnap}>
-        Grid ${this.snap ? 'on' : 'off'}
+        ${uiText('Grid', 'Raster')} ${this.snap ? uiText('on', 'aan') : uiText('off', 'uit')}
       </button>
       <span
         class="separator"
         aria-hidden="true"></span>
       <button
         type="button"
-        title="Cycle zoom(50% / 100% / 200%)"
+        title="${uiText('Cycle zoom (50% / 100% / 200%)', 'Zoom wisselen (50% / 100% / 200%)')}"
         @click=${this.#cycleZoom}>
         <span class="mono">${Math.round(this.zoom * 100)}%</span>
       </button>
@@ -150,13 +152,13 @@ export class StatusBar extends LiteElement {
         title=${saveState.status === 'error'
           ? String(saveState.error instanceof Error ? saveState.error.message : saveState.error)
           : ''}>
-        ${saveState.status === 'error' ? 'Opslaan mislukt'
-          : saveState.status === 'saving' ? 'Bezig met opslaan'
-          : saveState.status === 'saved' ? 'Opgeslagen' : 'Nog geen wijzigingen'}
+        ${saveState.status === 'error' ? uiText('Save failed', 'Opslaan mislukt')
+          : saveState.status === 'saving' ? uiText('Saving', 'Bezig met opslaan')
+          : saveState.status === 'saved' ? uiText('Saved', 'Opgeslagen') : uiText('No changes yet', 'Nog geen wijzigingen')}
       </span>
       ${saveState.status === 'error' ? html`
-        <button type="button" @click=${() => pubsub.publish('editor.persistence.retry', undefined, true)}>Opnieuw proberen</button>
-        <button type="button" @click=${() => pubsub.publish('editor.persistence.download', undefined, true)}>Herstelbestand downloaden</button>
+        <button type="button" @click=${() => pubsub.publish('editor.persistence.retry', undefined, true)}>${uiText('Try again', 'Opnieuw proberen')}</button>
+        <button type="button" @click=${() => pubsub.publish('editor.persistence.download', undefined, true)}>${uiText('Download recovery file', 'Herstelbestand downloaden')}</button>
       ` : ''}
     `
   }

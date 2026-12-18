@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import baseStyles from './input-form-dialog.css' with { type: 'css' }
 import styles from './solar-installation-dialog.css' with { type: 'css' }
@@ -152,14 +153,14 @@ export class SolarInstallationDialog extends LiteElement {
     const sequence = ++this.#sequence
     this.busy = true
     this.error = ''
-    this.status = 'Datasheet lokaal lezen…'
+    this.status = uiText('Reading datasheet locally…', 'Datasheet lokaal lezen…')
     try {
       const text = await readSolarDatasheet(file, (status) => {
         if (sequence === this.#sequence) this.status = status
       }, () => sequence === this.#sequence, kind)
       if (sequence !== this.#sequence) return
       this.#parse(text, kind)
-      this.status = 'Herkenning klaar. Controleer de variant en alle waarden.'
+      this.status = uiText('Recognition complete. Check the variant and all values.', 'Herkenning klaar. Controleer de variant en alle waarden.')
     } catch (error) {
       if (sequence === this.#sequence) this.error = `Lezen mislukt: ${error instanceof Error ? error.message : String(error)}. Je kunt de gegevens handmatig invullen.`
     } finally {
@@ -174,7 +175,7 @@ export class SolarInstallationDialog extends LiteElement {
     const values = this.values
     const kind = values.kind
     if (kind !== 'installation' && kind !== 'panels' && kind !== 'inverter') {
-      this.error = 'Kies welk onderdeel je wilt toevoegen.'
+      this.error = uiText('Select a component to add.', 'Kies welk onderdeel je wilt toevoegen.')
       return
     }
     const disconnect = (value: string) => value === 'integrated' || value === 'external' ? value : undefined
@@ -229,30 +230,30 @@ export class SolarInstallationDialog extends LiteElement {
   #disconnect(key: string, label: string) {
     return html`<label><span>${label}</span><select aria-label=${label}
       @change=${(event: Event) => { this.values = { ...this.values, [key]: (event.target as HTMLSelectElement).value } }}>
-      <option value="" .selected=${!this.values[key]}>Niet opgegeven</option>
-      <option value="integrated" .selected=${this.values[key] === 'integrated'}>Geïntegreerd</option>
-      <option value="external" .selected=${this.values[key] === 'external'}>Extern</option>
+      <option value="" .selected=${!this.values[key]}>${uiText('Unspecified', 'Niet opgegeven')}</option>
+      <option value="integrated" .selected=${this.values[key] === 'integrated'}>${uiText('Integrated', 'Geïntegreerd')}</option>
+      <option value="external" .selected=${this.values[key] === 'external'}>${uiText('External', 'Extern')}</option>
     </select></label>`
   }
 
   #datasheet(kind: DatasheetKind) {
     const panel = kind === 'panels'
-    const label = panel ? 'paneelfiche' : kind === 'battery' ? 'batterijfiche' : 'omvormerfiche'
+    const label = panel ? uiText('panel datasheet', 'paneelfiche') : kind === 'battery' ? uiText('battery datasheet', 'batterijfiche') : uiText('inverter datasheet', 'omvormerfiche')
     return html`
-      <label><span>PDF of afbeelding van ${label}</span>
-        <input aria-label=${`PDF of afbeelding van ${label}`} type="file" accept="application/pdf,.pdf,image/*"
+      <label><span>${uiText('PDF or image of', 'PDF of afbeelding van')} ${label}</span>
+        <input aria-label=${`${uiText('PDF or image of', 'PDF of afbeelding van')} ${label}`} type="file" accept="application/pdf,.pdf,image/*"
           @change=${(event: Event) => this.#readFile(event, kind)} /></label>
-      <small>Herkenning gebeurt lokaal, zonder upload. ${panel
-        ? 'Alleen STC-waarden worden overgenomen.' : kind === 'battery'
-          ? 'Controleer capaciteit, vermogens en spanning. Kabel en scheider blijven handmatig ingesteld.'
-          : 'Nominaal AC-uitgangsvermogen is niet hetzelfde als aanbevolen DC-paneelvermogen.'}
-        PDF-tekst wordt rechtstreeks gelezen; scans via tekstherkenning. Kies bij meerdere kolommen altijd je eigen variant.</small>
-      <details><summary>Herkende tekst controleren of tekst plakken</summary>
-        <textarea data-datasheet=${kind} aria-label=${`Tekst van ${label}`} rows="5" .value=${this.datasheetTexts[kind]}
+      <small>${uiText('Recognition runs locally without uploading.', 'Herkenning gebeurt lokaal, zonder upload.')} ${panel
+        ? uiText('Only STC values are imported.', 'Alleen STC-waarden worden overgenomen.') : kind === 'battery'
+          ? uiText('Check capacity, power ratings and voltage. Cable and isolator settings remain manual.', 'Controleer capaciteit, vermogens en spanning. Kabel en scheider blijven handmatig ingesteld.')
+          : uiText('Rated AC output differs from recommended DC panel power.', 'Nominaal AC-uitgangsvermogen is niet hetzelfde als aanbevolen DC-paneelvermogen.')}
+        ${uiText('Text is extracted directly from PDFs. Scans use OCR. For multi-column sheets, always select your own variant.', 'PDF-tekst wordt rechtstreeks gelezen; scans via tekstherkenning. Kies bij meerdere kolommen altijd je eigen variant.')}</small>
+      <details><summary>${uiText('Review recognised text or paste text', 'Herkende tekst controleren of tekst plakken')}</summary>
+        <textarea data-datasheet=${kind} aria-label=${`${uiText('Text from', 'Tekst van')} ${label}`} rows="5" .value=${this.datasheetTexts[kind]}
           @input=${(event: Event) => { this.datasheetTexts = { ...this.datasheetTexts, [kind]: (event.target as HTMLTextAreaElement).value } }}></textarea>
         <button type="button" @click=${() => this.#parse(
           this.shadowRoot!.querySelector<HTMLTextAreaElement>(`textarea[data-datasheet="${kind}"]`)!.value, kind)}>
-          ${panel ? 'Paneeltekst verwerken' : kind === 'battery' ? 'Batterijtekst verwerken' : 'Omvormertekst verwerken'}</button>
+          ${panel ? uiText('Process panel text', 'Paneeltekst verwerken') : kind === 'battery' ? uiText('Process battery text', 'Batterijtekst verwerken') : uiText('Process inverter text', 'Omvormertekst verwerken')}</button>
       </details>
       ${this.warnings[kind].length ? html`<ul class="warnings">${this.warnings[kind].map((warning) => html`<li>${warning}</li>`)}</ul>` : ''}`
   }
@@ -272,106 +273,105 @@ export class SolarInstallationDialog extends LiteElement {
         event.stopPropagation()
         if (event.key === 'Escape') { event.preventDefault(); this.#close() }
       }}>
-      <header><h2 id="pv-title">Omvormer en zonnepanelen</h2><p>Voeg onderdelen apart of samen toe. Elk onderdeel heeft een eigen fabrikant en datasheet. Open een PDF of afbeelding, of plak een foto in het juiste onderdeel. Daarna klik je op het schema om de plaats te kiezen.</p></header>
-      <label><span>Onderdeel</span><select aria-label="Onderdeel" ?disabled=${this.busy || Boolean(this.#request.installation)}
+      <header><h2 id="pv-title">${uiText('Inverter and solar panels', 'Omvormer en zonnepanelen')}</h2><p>${uiText('Add components individually or together. Each has its own manufacturer and datasheet. Open a PDF or image, or paste a photo into the relevant section. Click the diagram to place the components.', 'Voeg onderdelen apart of samen toe. Elk onderdeel heeft een eigen fabrikant en datasheet. Open een PDF of afbeelding, of plak een foto in het juiste onderdeel. Daarna klik je op het schema om de plaats te kiezen.')}</p></header>
+      <label><span>${uiText('Component', 'Onderdeel')}</span><select aria-label="${uiText('Component', 'Onderdeel')}" ?disabled=${this.busy || Boolean(this.#request.installation)}
         @change=${(event: Event) => { this.values = { ...this.values, kind: (event.target as HTMLSelectElement).value }; this.error = '' }}>
-        <option value="installation" .selected=${this.values.kind === 'installation'}>Omvormer en zonnepanelen</option>
-        <option value="inverter" .selected=${this.values.kind === 'inverter'}>Alleen omvormer</option>
-        <option value="panels" .selected=${this.values.kind === 'panels'}>Alleen zonnepanelen</option>
+        <option value="installation" .selected=${this.values.kind === 'installation'}>${uiText('Inverter and solar panels', 'Omvormer en zonnepanelen')}</option>
+        <option value="inverter" .selected=${this.values.kind === 'inverter'}>${uiText('Inverter only', 'Alleen omvormer')}</option>
+        <option value="panels" .selected=${this.values.kind === 'panels'}>${uiText('Solar panels only', 'Alleen zonnepanelen')}</option>
       </select></label>
       ${this.values.kind !== 'inverter' ? html`<fieldset data-equipment="panels" ?disabled=${this.busy}>
-        <legend>Zonnepanelen</legend>
+        <legend>${uiText('Solar panels', 'Zonnepanelen')}</legend>
         ${this.#datasheet('panels')}
-        ${this.panels.length > 1 ? html`<label><span>Paneelvariant</span>
-          <select aria-label="Paneelvariant" required .value=${this.values.variant ?? ''} @change=${(event: Event) => {
+        ${this.panels.length > 1 ? html`<label><span>${uiText('Panel variant', 'Paneelvariant')}</span>
+          <select aria-label="${uiText('Panel variant', 'Paneelvariant')}" required .value=${this.values.variant ?? ''} @change=${(event: Event) => {
             const index = (event.target as HTMLSelectElement).value
             this.values = { ...this.values, variant: index }
             if (index !== '') this.#choosePanel(this.panels[Number(index)])
-          }}><option value="">Kies de juiste kolom</option>${this.panels.map((panel, index) =>
+          }}><option value="">${uiText('Select the correct column', 'Kies de juiste kolom')}</option>${this.panels.map((panel, index) =>
             html`<option value=${String(index)}>${panel.model || `Variant ${index + 1}`} · ${panel.powerWp ?? '?'} Wp</option>`)}</select></label>` : ''}
       <div class="fields">
-        ${this.#field('manufacturer', 'Merk panelen')}
-        ${this.#field('model', 'Paneelmodel', false, true)}
-        ${solarPanelFields.map(({ key, label }) => this.#field(key, label, true, key === 'powerWp'))}
-        ${this.#field('panelCount', 'Aantal panelen', true, true, true)}
-        ${this.#field('stringCount', 'Aantal strings', true, true, true)}
-        ${this.#field('pvCable', 'DC-kabel per string (type en sectie in mm²)')}
-        ${this.values.kind === 'installation' ? this.#disconnect('pvDisconnect', 'DC-scheider per string') : ''}
+        ${this.#field('manufacturer', uiText('Panel manufacturer', 'Merk panelen'))}
+        ${this.#field('model', uiText('Panel model', 'Paneelmodel'), false, true)}
+        ${solarPanelFields.map(({ key, label }) => this.#field(key, key === 'powerWp' ? uiText('Panel power at STC (Wp)', label) : label, true, key === 'powerWp'))}
+        ${this.#field('panelCount', uiText('Panel count', 'Aantal panelen'), true, true, true)}
+        ${this.#field('stringCount', uiText('String count', 'Aantal strings'), true, true, true)}
+        ${this.#field('pvCable', uiText('DC cable per string (type and cross-section in mm²)', 'DC-kabel per string (type en sectie in mm²)'))}
+        ${this.values.kind === 'installation' ? this.#disconnect('pvDisconnect', uiText('DC isolator per string', 'DC-scheider per string')) : ''}
       </div>
       <div class="fields">${this.stringPanels.map((count, index) => html`
-        <label><span>String ${index + 1} – aantal panelen</span>
-          <input aria-label=${`String ${index + 1} – aantal panelen`} type="number" min="1" step="1" required
+        <label><span>String ${index + 1} ${uiText('– panel count', '– aantal panelen')}</span>
+          <input aria-label=${`String ${index + 1} – ${uiText('panel count', 'aantal panelen')}`} type="number" min="1" step="1" required
             .value=${count} @input=${(event: Event) => {
               this.stringPanels = this.stringPanels.map((value, item) => item === index ? (event.target as HTMLInputElement).value : value)
               this.error = ''
             }} /></label>`)}</div>
-      <small>Bij wijzigen van het totaal of het aantal strings wordt een nieuwe verdeling voorgesteld. Pas daarna elk stringaantal aan.</small>
-      ${this.values.kind === 'installation' ? html`<small>Strings worden afzonderlijk schematisch aangesloten. Controleer zelf de beschikbare DC-ingangen en de aansluiting op de MPPT-trackers.</small>` : ''}
-      <p>Verdeeld: ${this.stringPanels.reduce((sum, count) => sum + Number(count), 0)} / ${this.values.panelCount || '0'} panelen.
-        Totaal DC: ${Number.isFinite(watts) && watts > 0 ? `${Number((watts / 1000).toFixed(3))} kWp` : '—'}</p>
-        ${this.values.kind === 'panels' ? html`<small>Panelen worden los geplaatst, niet op een AC-kamrail. Verbind de DC-aansluiting met de gewenste omvormer via Verbinding.</small>` : ''}
+      <small>${uiText('Changing the total or number of strings suggests a new distribution. Then adjust the panel count for each string.', 'Bij wijzigen van het totaal of het aantal strings wordt een nieuwe verdeling voorgesteld. Pas daarna elk stringaantal aan.')}</small>
+      ${this.values.kind === 'installation' ? html`<small>${uiText('Strings are drawn separately. Verify available DC inputs and MPPT connections.', 'Strings worden afzonderlijk schematisch aangesloten. Controleer zelf de beschikbare DC-ingangen en de aansluiting op de MPPT-trackers.')}</small>` : ''}
+      <p>${uiText('Assigned', 'Verdeeld:')} ${this.stringPanels.reduce((sum, count) => sum + Number(count), 0)} / ${this.values.panelCount || '0'} ${uiText('panels. Total DC power', 'panelen. Totaal DC:')} ${Number.isFinite(watts) && watts > 0 ? `${Number((watts / 1000).toFixed(3))} kWp` : '—'}</p>
+        ${this.values.kind === 'panels' ? html`<small>${uiText('Panels are placed independently of the AC busbar. Use Connection to link the DC terminal to the inverter.', 'Panelen worden los geplaatst, niet op een AC-kamrail. Verbind de DC-aansluiting met de gewenste omvormer via Verbinding.')}</small>` : ''}
       </fieldset>` : ''}
       ${this.values.kind !== 'panels' ? html`<fieldset data-equipment="inverter" ?disabled=${this.busy}>
-        <legend>Omvormer en aansluiting</legend>${this.#datasheet('inverter')}
-        ${this.inverters.length > 1 ? html`<label><span>Omvormervariant</span>
-          <select aria-label="Omvormervariant" required @change=${(event: Event) => {
+        <legend>${uiText('Inverter and connection', 'Omvormer en aansluiting')}</legend>${this.#datasheet('inverter')}
+        ${this.inverters.length > 1 ? html`<label><span>${uiText('Inverter variant', 'Omvormervariant')}</span>
+          <select aria-label="${uiText('Inverter variant', 'Omvormervariant')}" required @change=${(event: Event) => {
             const index = (event.target as HTMLSelectElement).value
             this.values = { ...this.values, inverterVariant: index }
             if (index !== '') this.#chooseInverter(this.inverters[Number(index)])
-          }}><option value="" .selected=${!this.values.inverterVariant}>Kies de juiste kolom</option>
+          }}><option value="" .selected=${!this.values.inverterVariant}>${uiText('Select the correct column', 'Kies de juiste kolom')}</option>
             ${this.inverters.map((inverter, index) => html`<option value=${String(index)}
               .selected=${this.values.inverterVariant === String(index)}>${inverter.inverterModel || `Variant ${index + 1}`} · ${inverter.inverterPowerW ?? '?'} W AC</option>`)}
           </select></label>` : ''}
         <div class="fields">
-        ${this.#field('inverterManufacturer', 'Merk omvormer')}
-        ${this.#field('inverterModel', 'Omvormermodel', false, true)}
-        ${this.#field('inverterSerial', 'Serienummer omvormer')}
-        ${this.#field('maxAcKva', 'Maximaal AC-vermogen (kVA)', true)}
-        ${this.#field('acVoltageV', 'AC-spanning (V)', true)}
-        ${this.#field('inverterPowerW', 'Nominaal AC-vermogen omvormer (W)', true, true)}
-        ${this.#field('maxDcVoltageV', 'Maximale DC-spanning (V)', true)}
-        ${this.#field('mpptCount', 'Aantal MPPT-trackers', true, false, true)}
-        <label><span>Fasen omvormer</span><select aria-label="Fasen omvormer" .value=${this.values.phases}
+        ${this.#field('inverterManufacturer', uiText('Inverter manufacturer', 'Merk omvormer'))}
+        ${this.#field('inverterModel', uiText('Inverter model', 'Omvormermodel'), false, true)}
+        ${this.#field('inverterSerial', uiText('Inverter serial number', 'Serienummer omvormer'))}
+        ${this.#field('maxAcKva', uiText('Maximum AC power (kVA)', 'Maximaal AC-vermogen (kVA)'), true)}
+        ${this.#field('acVoltageV', uiText('AC voltage (V)', 'AC-spanning (V)'), true)}
+        ${this.#field('inverterPowerW', uiText('Rated inverter AC power (W)', 'Nominaal AC-vermogen omvormer (W)'), true, true)}
+        ${this.#field('maxDcVoltageV', uiText('Maximum DC voltage (V)', 'Maximale DC-spanning (V)'), true)}
+        ${this.#field('mpptCount', uiText('MPPT tracker count', 'Aantal MPPT-trackers'), true, false, true)}
+        <label><span>${uiText('Inverter phases', 'Fasen omvormer')}</span><select aria-label="${uiText('Inverter phases', 'Fasen omvormer')}" .value=${this.values.phases}
           @change=${(event: Event) => { this.values = { ...this.values, phases: (event.target as HTMLSelectElement).value } }}>
-          <option value="1" .selected=${this.values.phases === '1'}>1 fase (L+N)</option>
-          <option value="3" .selected=${this.values.phases === '3'}>3 fasen (3L+N)</option></select></label>
-        ${this.#field('breakerCurrentA', 'PV-automaat (A)', true, true)}
-        <label><span>Aansluiten op</span><select aria-label="Aansluiten op" .value=${this.values.railId}
+          <option value="1" .selected=${this.values.phases === '1'}>${uiText('Single phase (L+N)', '1 fase (L+N)')}</option>
+          <option value="3" .selected=${this.values.phases === '3'}>${uiText('Three phases (3L+N)', '3 fasen (3L+N)')}</option></select></label>
+        ${this.#field('breakerCurrentA', uiText('PV breaker (A)', 'PV-automaat (A)'), true, true)}
+        <label><span>${uiText('Connect to', 'Aansluiten op')}</span><select aria-label="${uiText('Connect to', 'Aansluiten op')}" .value=${this.values.railId}
           @change=${(event: Event) => { this.values = { ...this.values, railId: (event.target as HTMLSelectElement).value } }}>
           ${this.#request.rails.length ? this.#request.rails.map((rail) => html`<option value=${rail.id} .selected=${this.values.railId === rail.id}>${rail.label}</option>`)
-            : html`<option value="">Nieuwe kamrail</option>`}</select></label>
+            : html`<option value="">${uiText('New busbar', 'Nieuwe kamrail')}</option>`}</select></label>
       </div>
-      <label class="battery-option"><input type="checkbox" aria-label="Batterij toevoegen" .checked=${this.values.batteryEnabled === 'true'}
-        @change=${(event: Event) => { this.values = { ...this.values, batteryEnabled: (event.target as HTMLInputElement).checked ? 'true' : 'false' } }}> Batterij toevoegen</label>
+      <label class="battery-option"><input type="checkbox" aria-label="${uiText('Add battery', 'Batterij toevoegen')}" .checked=${this.values.batteryEnabled === 'true'}
+        @change=${(event: Event) => { this.values = { ...this.values, batteryEnabled: (event.target as HTMLInputElement).checked ? 'true' : 'false' } }}> ${uiText('Add battery', 'Batterij toevoegen')}</label>
       ${this.values.batteryEnabled === 'true' ? html`<div data-equipment="battery">
         ${this.#datasheet('battery')}
-        ${this.batteries.length > 1 ? html`<label><span>Batterijvariant</span>
-          <select aria-label="Batterijvariant" required @change=${(event: Event) => {
+        ${this.batteries.length > 1 ? html`<label><span>${uiText('Battery variant', 'Batterijvariant')}</span>
+          <select aria-label="${uiText('Battery variant', 'Batterijvariant')}" required @change=${(event: Event) => {
             const index = (event.target as HTMLSelectElement).value
             this.values = { ...this.values, batteryVariant: index }
             if (index !== '') this.#chooseBattery(this.batteries[Number(index)])
-          }}><option value="" .selected=${!this.values.batteryVariant}>Kies de juiste kolom</option>
+          }}><option value="" .selected=${!this.values.batteryVariant}>${uiText('Select the correct column', 'Kies de juiste kolom')}</option>
           ${this.batteries.map((battery, i) => html`<option value=${String(i)}
             .selected=${this.values.batteryVariant === String(i)}>${battery.model || `Variant ${i+1}`} · ${battery.capacityKWh ?? '?'} kWh</option>`)}
           </select></label>` : ''}
         <div class="fields">
-        ${this.#field('batteryManufacturer', 'Merk batterij')}
-        ${this.#field('batteryModel', 'Batterijmodel')}
-        ${this.#field('batteryCapacityKWh', 'Batterijcapaciteit (kWh)', true)}
-        ${this.#field('chargeKW', 'Maximaal laadvermogen (kW)', true)}
-        ${this.#field('dischargeKW', 'Maximaal ontlaadvermogen (kW)', true)}
-        ${this.#field('nominalVoltageV', 'Nominale batterijspanning (V DC)', true)}
-        ${this.#field('batteryCable', 'DC-kabel batterij (type en sectie in mm²)')}
-        ${this.#disconnect('batteryDisconnect', 'DC-scheider batterij')}
+        ${this.#field('batteryManufacturer', uiText('Battery manufacturer', 'Merk batterij'))}
+        ${this.#field('batteryModel', uiText('Battery model', 'Batterijmodel'))}
+        ${this.#field('batteryCapacityKWh', uiText('Battery capacity (kWh)', 'Batterijcapaciteit (kWh)'), true)}
+        ${this.#field('chargeKW', uiText('Maximum charge power (kW)', 'Maximaal laadvermogen (kW)'), true)}
+        ${this.#field('dischargeKW', uiText('Maximum discharge power (kW)', 'Maximaal ontlaadvermogen (kW)'), true)}
+        ${this.#field('nominalVoltageV', uiText('Rated battery voltage (V DC)', 'Nominale batterijspanning (V DC)'), true)}
+        ${this.#field('batteryCable', uiText('Battery DC cable (type and cross-section in mm²)', 'DC-kabel batterij (type en sectie in mm²)'))}
+        ${this.#disconnect('batteryDisconnect', uiText('Battery DC isolator', 'DC-scheider batterij'))}
         </div>
-      </div><small>De batterij wordt schematisch op een afzonderlijke DC-batterijaansluiting van de omvormer getekend, niet in serie met de panelen. Controleer of de omvormer en batterij compatibel zijn en welke beveiliging en bedrading nodig zijn.</small>` : ''}
-      <small>Controleer de beveiliging, kabels, DC-schakeling en omvormercompatibiliteit zelf; dit is geen dimensioneringscontrole.</small></fieldset>` : ''}
+      </div><small>${uiText('The diagram uses a dedicated battery DC input on the inverter, separate from the panels. Check compatibility, protection and wiring requirements.', 'De batterij wordt schematisch op een afzonderlijke DC-batterijaansluiting van de omvormer getekend, niet in serie met de panelen. Controleer of de omvormer en batterij compatibel zijn en welke beveiliging en bedrading nodig zijn.')}</small>` : ''}
+      <small>${uiText('Verify protection, cables, DC switching and inverter compatibility. Cadle does not check sizing.', 'Controleer de beveiliging, kabels, DC-schakeling en omvormercompatibiliteit zelf; dit is geen dimensioneringscontrole.')}</small></fieldset>` : ''}
       ${this.status ? html`<p role="status">${this.status}</p>` : ''}
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : ''}
       <footer class="actions">
-        ${this.#request.installation ? html`<button type="button" ?disabled=${this.busy} @click=${this.#startNew}>Nieuw onderdeel toevoegen</button>` : ''}
-        <button type="button" @click=${() => this.#close()}>Annuleren</button>
-        <button type="submit" class="primary" ?disabled=${this.busy}>${this.#request.installation ? 'Installatie bijwerken' : 'Plaats PV-installatie'}</button></footer>
+        ${this.#request.installation ? html`<button type="button" ?disabled=${this.busy} @click=${this.#startNew}>${uiText('Add component', 'Nieuw onderdeel toevoegen')}</button>` : ''}
+        <button type="button" @click=${() => this.#close()}>${uiText('Cancel', 'Annuleren')}</button>
+        <button type="submit" class="primary" ?disabled=${this.busy}>${this.#request.installation ? uiText('Update installation', 'Installatie bijwerken') : uiText('Place PV installation', 'Plaats PV-installatie')}</button></footer>
     </form>`
   }
 }

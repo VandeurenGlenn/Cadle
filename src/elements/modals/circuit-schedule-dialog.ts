@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard } from '../../types.js'
 import {
@@ -104,7 +105,7 @@ export class CircuitScheduleDialog extends LiteElement {
       const destination = currentRows[target.row]
       if (ids.length > 1 || (destination && !destination.cells.some(({ item: device }) => device.id === item.id))) {
         this.announcement = destination ? `Onvoldoende vrije modules op ${cabinetRowTitle(destination, target.row).toLowerCase()}.`
-          : 'Onvoldoende vrije modules voor deze selectie.'
+          : uiText('Not enough free modules for this selection.', 'Onvoldoende vrije modules voor deze selectie.')
       }
       return false
     }
@@ -151,11 +152,11 @@ export class CircuitScheduleDialog extends LiteElement {
     }
     const selected = this.#selectedItem()
     if (selected?.boardId === item.boardId && (!canAssignCabinetRail(item) || !canAssignCabinetRail(selected) || item.boardId === 'unassigned')) {
-      this.announcement = 'Selecteer kringen, differentiëlen of PV-automaten in dezelfde kast om ze samen te verplaatsen.'
+      this.announcement = uiText('Select circuits, RCDs or PV breakers on the same board to move them together.', 'Selecteer kringen, differentiëlen of PV-automaten in dezelfde kast om ze samen te verplaatsen.')
       return
     }
     this.selectedIds = selected?.boardId === item.boardId ? [...this.selectedIds, item.id] : [item.id]
-    this.announcement = `${this.selectedIds.length} ${this.selectedIds.length === 1 ? 'toestel geselecteerd' : 'toestellen geselecteerd'}.`
+    this.announcement = `${this.selectedIds.length} ${this.selectedIds.length === 1 ? uiText('device selected', 'toestel geselecteerd') : uiText('devices selected', 'toestellen geselecteerd')}.`
   }
 
   #pointerDown(event: PointerEvent, item: CabinetItem, span: number) {
@@ -262,13 +263,13 @@ export class CircuitScheduleDialog extends LiteElement {
     if (!preview) return
     const printWindow = window.open('', '_blank')
     if (!printWindow) {
-      this.announcement = 'Sta het afdrukvenster toe om de kastlayout af te drukken.'
+      this.announcement = uiText('Allow the print window to print the board layout.', 'Sta het afdrukvenster toe om de kastlayout af te drukken.')
       return
     }
     printWindow.opener = null
     const document = printWindow.document
     document.documentElement.lang = 'nl'
-    document.title = this.projectName ? `Kastlayout · ${this.projectName}` : 'Kastlayout'
+    document.title = this.projectName ? `Kastlayout · ${this.projectName}` : uiText('Board layout', 'Kastlayout')
     const heading = document.createElement('h1')
     heading.textContent = document.title
     const style = document.createElement('style')
@@ -333,13 +334,13 @@ export class CircuitScheduleDialog extends LiteElement {
               @click=${(event: Event) => {
                 event.stopPropagation()
                 if (row.cells.length) {
-                  this.announcement = 'Deze rail is bezet. Verplaats de toestellen eerst en sla de indeling op.'
+                  this.announcement = uiText('This rail is occupied. Move the devices and save the layout first.', 'Deze rail is bezet. Verplaats de toestellen eerst en sla de indeling op.')
                   return
                 }
                 this.dispatchEvent(new CustomEvent('schedule-rail-removed', {
                   bubbles: true, composed: true, detail: { boardId, railId: row.railId }
                 }))
-              }}>Verwijderen</button>` : ''}
+              }}>${uiText('Delete', 'Verwijderen')}</button>` : ''}
           </span>
         </div>
         <div class="cabinet-row" data-row=${index} data-cabinet-row=${row.number ?? index + 1} style=${`--modules:${width}`}>
@@ -368,12 +369,12 @@ export class CircuitScheduleDialog extends LiteElement {
               </button>
               ${label ? html`
                 <button type="button" class="edit-description" style=${gridColumn}
-                  title="Omschrijving bewerken" aria-label=${`Omschrijving ${label} bewerken`}
+                  title="${uiText('Edit description', 'Omschrijving bewerken')}" aria-label=${`Omschrijving ${label} bewerken`}
                   @click=${() => this.#editNote(item)}><custom-icon icon="edit" aria-hidden="true"></custom-icon></button>` : ''}`
           })}
           ${this.#dropIndicator(boardId, index)}
         </div>
-        ${row.used > width ? html`<p class="overflow-warning">Een toestel is breder dan de gekozen rij. Controleer de kastbreedte.</p>` : ''}
+        ${row.used > width ? html`<p class="overflow-warning">${uiText('A device exceeds the selected row width. Check the board width.', 'Een toestel is breder dan de gekozen rij. Controleer de kastbreedte.')}</p>` : ''}
       </div>`
   }
 
@@ -381,27 +382,27 @@ export class CircuitScheduleDialog extends LiteElement {
     if (!this.open) return html``
 
     return html`
-      <div class="panel" role="dialog" aria-modal="true" aria-label="Kastlayoutplanner">
+      <div class="panel" role="dialog" aria-modal="true" aria-label="${uiText('Board layout planner', 'Kastlayoutplanner')}">
         <header>
-          <div><h3>Kastlayoutplanner</h3><p>Selecteer met Ctrl/Cmd-klik of zet meervoudig selecteren aan. Sleep daarna een geselecteerd toestel om de hele selectie te verplaatsen.</p></div>
-          <button type="button" @click=${this.#close}>Sluiten</button>
+          <div><h3>${uiText('Board layout planner', 'Kastlayoutplanner')}</h3><p>${uiText('Ctrl/Cmd-click or enable multiple selection. Drag a selected device to move the entire selection.', 'Selecteer met Ctrl/Cmd-klik of zet meervoudig selecteren aan. Sleep daarna een geselecteerd toestel om de hele selectie te verplaatsen.')}</p></div>
+          <button type="button" @click=${this.#close}>${uiText('Close', 'Sluiten')}</button>
         </header>
         <div class="settings">
           <label>
-            <span>Kastbreedte</span>
+            <span>${uiText('Board width', 'Kastbreedte')}</span>
             <select @change=${(event: Event) => this.#setWidth((event.target as HTMLSelectElement).value)}>
               <option value="18" .selected=${this.modulesPerRow === 18}>18 modules</option>
               <option value="24" .selected=${this.modulesPerRow === 24}>24 modules</option>
             </select>
           </label>
-          <p>Rij 1 staat onderaan. Alleen lege rails kunnen worden verwijderd. Gebruik Enter en de pijltjestoetsen om toestellen met het toetsenbord te verplaatsen.</p>
+          <p>${uiText('Row 1 is at the bottom. Only empty rails can be removed. Use Enter and the arrow keys to move devices with the keyboard.', 'Rij 1 staat onderaan. Alleen lege rails kunnen worden verwijderd. Gebruik Enter en de pijltjestoetsen om toestellen met het toetsenbord te verplaatsen.')}</p>
           <button type="button" class="selection-mode" aria-pressed=${String(this.multiSelect)} @click=${() => {
             this.multiSelect = !this.multiSelect
             if (!this.multiSelect) this.selectedIds = []
-          }}>Meervoudig selecteren</button>
+          }}>${uiText('Multiple selection', 'Meervoudig selecteren')}</button>
         </div>
         <div class="layout">
-          <div class="cabinet-preview" aria-label="Module-indeling per kast"
+          <div class="cabinet-preview" aria-label="${uiText('Module layout by board', 'Module-indeling per kast')}"
             @pointermove=${this.#pointerMove} @pointerup=${this.#pointerEnd} @pointercancel=${this.#pointerEnd}
             @lostpointercapture=${this.#pointerEnd} @click=${this.#placeSelected}>
             ${[...new Set([...this.rows.map((row) => row.boardId), ...this.boards.map((board) => board.id)])].map((boardId) => {
@@ -416,7 +417,7 @@ export class CircuitScheduleDialog extends LiteElement {
               return html`
                 <section class="cabinet-board" data-board-id=${boardId}>
                   <h4>${name}</h4>
-                  ${boardId !== 'unassigned' ? html`<label><span>Modules per rij</span>
+                  ${boardId !== 'unassigned' ? html`<label><span>${uiText('Modules per row', 'Modules per rij')}</span>
                     <select aria-label=${`Modules per rij voor ${name}`}
                       @change=${(event: Event) => this.#setWidth((event.target as HTMLSelectElement).value, boardId)}>
                       <option value="18" .selected=${width === 18}>18 modules</option>
@@ -428,11 +429,11 @@ export class CircuitScheduleDialog extends LiteElement {
                       @click=${() => this.dispatchEvent(new CustomEvent('schedule-rail-added', {
                         bubbles: true, composed: true, detail: { boardId }
                       }))}>
-                      <span>Rij ${nextRow} toevoegen</span>
+                      <span>${uiText('Row', 'Rij')} ${nextRow} ${uiText('add', 'toevoegen')}</span>
                       ${this.#dropIndicator(boardId, targetRow)}
                     </button>` : html`
                     <div class="cabinet-new-row" data-row=${targetRow} style=${`--modules:${width}`}>
-                      <span>Rij ${nextRow} toevoegen</span>
+                      <span>${uiText('Row', 'Rij')} ${nextRow} ${uiText('add', 'toevoegen')}</span>
                       ${this.#dropIndicator(boardId, targetRow)}
                     </div>`}
                   ${rows.map((row, index) => ({ row, index })).reverse()
@@ -444,13 +445,13 @@ export class CircuitScheduleDialog extends LiteElement {
                 </section>`
             })}
           </div>
-          ${!this.rows.length ? html`<p>Er zijn nog geen toestellen om in te delen.</p>` : ''}
+          ${!this.rows.length ? html`<p>${uiText('No devices to arrange yet.', 'Er zijn nog geen toestellen om in te delen.')}</p>` : ''}
         </div>
         <footer>
           <span class="announcement" role="status">${this.announcement}</span>
-          <button type="button" ?disabled=${!this.rows.length} @click=${this.#print}>Kastlayout afdrukken</button>
-          <button type="button" @click=${this.#close}>Annuleren</button>
-          <button class="primary" type="button" @click=${this.#save}>Indeling opslaan</button>
+          <button type="button" ?disabled=${!this.rows.length} @click=${this.#print}>${uiText('Print board layout', 'Kastlayout afdrukken')}</button>
+          <button type="button" @click=${this.#close}>${uiText('Cancel', 'Annuleren')}</button>
+          <button class="primary" type="button" @click=${this.#save}>${uiText('Save layout', 'Indeling opslaan')}</button>
         </footer>
       </div>
     `

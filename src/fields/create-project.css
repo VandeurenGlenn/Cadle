@@ -14,7 +14,7 @@ flex-container {
   align-items: stretch;
   --flex-display-max-width: 100%;
 }
-.panel {
+.project-form {
   width: 100%;
   border: 0;
   background: transparent;
@@ -141,7 +141,7 @@ custom-button {
   :host {
     padding: var(--cadle-space-3);
   }
-  .panel {
+  .project-form {
     padding: 0;
   }
   .sections {

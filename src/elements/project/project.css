@@ -22,7 +22,7 @@ custom-drawer-item {
   max-height: 36px !important;
   padding-left: var(--cadle-space-3) !important;
   padding-right: var(--cadle-space-3) !important;
-  border-radius: var(--cadle-radius-sm) !important;
+  border-radius: 10px !important;
   font: var(--cadle-navigation-font);
   color: var(--md-sys-color-on-surface);
   background: transparent;
@@ -37,8 +37,8 @@ custom-drawer-item:hover {
 }
 
 custom-drawer-item.custom-selected {
-  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
-  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
 }
 
 custom-drawer-item:focus-visible {
@@ -103,7 +103,7 @@ custom-drawer-item[data-drop-position='after'] {
   width: 100%;
   padding: var(--cadle-space-3);
   border-top: 1px solid var(--md-sys-color-outline-variant);
-  background: var(--md-sys-color-surface-container);
+  background: var(--md-sys-color-background);
 }
 
 .add-page {
@@ -113,10 +113,10 @@ custom-drawer-item[data-drop-position='after'] {
   width: 100%;
   min-height: 40px;
   padding: var(--cadle-space-2) var(--cadle-space-3);
-  border: 1px solid var(--md-sys-color-outline-variant);
+  border: 1px solid var(--md-sys-color-outline);
   border-radius: var(--cadle-radius-pill);
   background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
+  color: var(--md-sys-color-primary);
   font: var(--cadle-navigation-font);
   text-align: left;
   cursor: pointer;

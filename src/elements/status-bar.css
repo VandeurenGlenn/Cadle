@@ -1,17 +1,16 @@
 :host {
   line-height: var(--md-sys-typescale-label-medium-line-height);
   font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: normal;
   white-space: nowrap;
   overflow: hidden;
-  font-size: var(--md-sys-typescale-label-small-font-size);
+  font-size: 12px;
   color: var(--md-sys-color-on-surface-variant);
   display: flex;
   align-items: center;
   gap: var(--cadle-space-2);
   height: 100%;
-  background: var(--md-sys-color-surface-container);
+  background: var(--md-sys-color-background);
   border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
   box-sizing: border-box;
   padding: 0 var(--cadle-space-4);
@@ -24,7 +23,7 @@
 }
 .item .label {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: 10px;
+  font-size: 11px;
   opacity: 0.72;
   letter-spacing: 0.06em;
 }
@@ -129,6 +128,8 @@ button[aria-pressed='true'] {
     padding: 0 var(--cadle-space-2);
   }
 
+  .item.tool { min-width: 0; flex-shrink: 1; }
+  .item.tool .value { overflow: hidden; text-overflow: ellipsis; }
   .cursor-detail {
     display: none;
   }

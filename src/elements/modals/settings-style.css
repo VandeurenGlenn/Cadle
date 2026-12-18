@@ -1,11 +1,12 @@
-.panel, form, .dialog {
+:is(.panel, form, .dialog, .sheet, flex-container) {
   border-color: var(--md-sys-color-outline-variant);
+  box-sizing: border-box;
   border-radius: 18px;
   background: var(--md-sys-color-surface);
   color: var(--md-sys-color-on-surface);
 }
 
-:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card) > button:not(.scrim) {
+:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card, .toolbar, .correction-tools, .review-navigation, .review-next-actions) > button:not(.scrim, .icon, .icon-button, .device) {
   min-height: 38px;
   padding: 0 16px;
   border: 1px solid var(--md-sys-color-outline);
@@ -17,17 +18,17 @@
   cursor: pointer;
 }
 
-:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card) > button.primary {
+:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card, .toolbar, .correction-tools, .review-navigation, .review-next-actions) > button.primary {
   border-color: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
   background: var(--md-sys-color-primary);
 }
 
-:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card) > button:hover:not(:disabled) {
+:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card, .toolbar, .correction-tools, .review-navigation, .review-next-actions) > button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent);
 }
 
-:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card) > button.primary:hover:not(:disabled) {
+:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card, .toolbar, .correction-tools, .review-navigation, .review-next-actions) > button.primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--md-sys-color-primary) 88%, black);
 }
 
@@ -43,4 +44,53 @@ button:disabled {
 
 @media (max-width: 560px) {
   form { border-radius: 18px 18px 0 0; }
+}
+
+:host {
+  --cadle-panel-bg: var(--md-sys-color-background);
+  --cadle-panel-radius: 18px;
+  --cadle-panel-border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+:is(.panel, .dialog, form, flex-container) :is(header, .header, .title) :is(h2, h3),
+.dialog > h2, form h2 {
+  font: 700 21px/1.25 var(--cadle-font-sans);
+  letter-spacing: -0.02em;
+}
+
+:is(.panel, .dialog, form, flex-container) :is(header, .header, .title) p {
+  font: 400 13px/1.5 var(--cadle-font-sans);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+:is(.panel, .dialog, form, .project-form, .settings, .toolbar) :is(select, textarea, input:not([type='checkbox'], [type='radio'], [type='color'], [type='range'], [type='file'])) {
+  min-width: 0;
+  min-height: 38px;
+  box-sizing: border-box;
+  padding-inline: 12px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 10px;
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-background);
+  font: 400 14px/1.35 var(--cadle-font-sans);
+}
+
+input:is([type='checkbox'], [type='radio'], [type='range']) { accent-color: var(--md-sys-color-primary); }
+:is(.panel, .dialog, form) :is(fieldset, .card, .signature-card, .section) {
+  border-radius: 14px;
+  border-color: var(--md-sys-color-outline-variant);
+}
+:is(footer, .footer, .actions, .footer-actions, .toolbar) { flex-wrap: wrap; }
+custom-button {
+  --custom-button-label-text-color: var(--md-sys-color-primary);
+  --custom-button-label-text-weight: 650;
+}
+custom-button[type='filled'] {
+  --custom-button-container-color: var(--md-sys-color-primary);
+  --custom-button-label-text-color: var(--md-sys-color-on-primary);
+}
+.sheet { border-radius: 18px 18px 0 0; }
+@media (max-width: 560px) {
+  :is(.header, header, .actions, .footer, footer) { gap: 8px; flex-wrap: wrap; }
+  .panel, form, .dialog { max-width: 100%; }
 }

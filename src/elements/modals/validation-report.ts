@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, html, customElement, property } from '@vandeurenglenn/lite'
 import styles from './validation-report.css' with { type: 'css' }
 import settingsStyle from './settings-style.css' with { type: 'css' }
@@ -81,33 +82,32 @@ export class ValidationReportModal extends LiteElement {
         @click=${(event: Event) => event.stopPropagation()}>
         <div class="header">
           <div class="title">
-            <h3>Circuit check</h3>
-            <p>${this.projectName || 'Current project'} • everything needed for the one-wire diagram</p>
+            <h3>${uiText('Circuit check', 'Kringcontrole')}</h3>
+            <p>${this.projectName || uiText('Current project', 'Huidig project')} ${uiText('• everything needed for the one-wire diagram', '• alles voor het eendraadschema')}</p>
           </div>
-          <button @click=${this.#close}>Close</button>
+          <button @click=${this.#close}>${uiText('Close', 'Sluiten')}</button>
         </div>
         <div class="content">
           <div class="stats">
-            <div class="stat"><strong>${report.totalGroups}</strong><span>Circuits</span></div>
-            <div class="stat"><strong>${report.readyGroups}</strong><span>Ready</span></div>
-            <div class="stat"><strong>${report.errorCount}</strong><span>Errors</span></div>
-            <div class="stat"><strong>${report.warningCount}</strong><span>Warnings</span></div>
+            <div class="stat"><strong>${report.totalGroups}</strong><span>${uiText('Circuits', 'Kringen')}</span></div>
+            <div class="stat"><strong>${report.readyGroups}</strong><span>${uiText('Ready', 'Klaar')}</span></div>
+            <div class="stat"><strong>${report.errorCount}</strong><span>${uiText('Errors', 'Fouten')}</span></div>
+            <div class="stat"><strong>${report.warningCount}</strong><span>${uiText('Warnings', 'Waarschuwingen')}</span></div>
           </div>
           <div class="group">
-            <strong>Technical check</strong>
+            <strong>${uiText('Technical check', 'Technische controle')}</strong>
             <div>
-              Cadle checks missing links and conflicting circuit values before building the diagram. Confirm suggested
-              protection and cable values against the installation before inspection.
+              ${uiText('Cadle checks missing links and conflicting circuit values before building the diagram. Confirm suggested protection and cable values against the installation before inspection.', 'Cadle controleert ontbrekende koppelingen en tegenstrijdige kringwaarden. Controleer vóór de keuring de voorgestelde beveiligingen en kabelwaarden aan de hand van de installatie.')}
             </div>
           </div>
           <div class="issues">
             <div class="row">
-              <strong>Needs attention</strong>
-              <span>${report.issues.length} item${report.issues.length === 1 ? '' : 's'}</span>
+              <strong>${uiText('Needs attention', 'Aandacht nodig')}</strong>
+              <span>${report.issues.length} ${uiText('item', 'punt')}${report.issues.length === 1 ? '' : 's'}</span>
             </div>
             ${report.issues.length === 0
               ? html`<div class="group">
-                  <div class="row"><strong>All circuit data is complete</strong><span class="pill ok">ready</span></div>
+                  <div class="row"><strong>${uiText('All circuit data is complete', 'Alle kringgegevens zijn volledig')}</strong><span class="pill ok">${uiText('ready', 'klaar')}</span></div>
                 </div>`
               : report.issues.map(
                   (issue: ValidationIssue) => html`
@@ -115,10 +115,10 @@ export class ValidationReportModal extends LiteElement {
                       class="issue"
                       data-severity=${issue.severity}>
                       <div class="row">
-                        <strong>${issue.bindingId || 'Zonder kringlabel'}</strong>
+                        <strong>${issue.bindingId || uiText('No circuit label', 'Zonder kringlabel')}</strong>
                         <div class="issue-actions">
                           <span class="pill ${issue.severity === 'error' ? 'error' : 'warn'}">${issue.severity}</span>
-                          <button @click=${() => this.#focusBinding(issue)}>${issue.shapeId ? 'Toon op plan' : 'Review circuit'}</button>
+                          <button @click=${() => this.#focusBinding(issue)}>${issue.shapeId ? uiText('Show on plan', 'Toon op plan') : uiText('Review circuit', 'Kring controleren')}</button>
                         </div>
                       </div>
                       <div>${issue.message}</div>
@@ -127,7 +127,7 @@ export class ValidationReportModal extends LiteElement {
                 )}
           </div>
           <div class="groups">
-            <div class="row"><strong>Circuit details</strong></div>
+            <div class="row"><strong>${uiText('Circuit details', 'Kringgegevens')}</strong></div>
             ${report.groups.map(
               (group: ValidationGroup) => html`
                 <details class="group circuit-detail">
@@ -136,7 +136,7 @@ export class ValidationReportModal extends LiteElement {
                     <span class="pill ${group.ready ? 'ok' : 'warn'}">${group.ready ? 'ready' : 'incomplete'}</span>
                   </summary>
                   <div class="circuit-detail-body">
-                    <div>${group.switches} switches • ${group.loads} loads/sockets • ${group.neutral} other</div>
+                    <div>${group.switches} ${uiText('switches •', 'schakelaars •')} ${group.loads} ${uiText('loads/sockets •', 'verbruikers/stopcontacten •')} ${group.neutral} ${uiText('other', 'overige')}</div>
                     ${group.specification
                       ? html`
                           <div>
@@ -149,11 +149,11 @@ export class ValidationReportModal extends LiteElement {
                           <div>
                             ${group.specification.breakerCurve
                               ? `Curve ${group.specification.breakerCurve}`
-                              : 'Curve not set'}
+                              : uiText('Curve not set', 'Curve niet ingesteld')}
                             •
                             ${group.specification.rcdSensitivityMa
                               ? `${group.specification.rcdSensitivityMa} mA ${group.specification.rcdType ?? ''}`
-                              : 'No circuit-specific RCD'}
+                              : uiText('No circuit-specific RCD', 'Geen eigen differentieel voor deze kring')}
                             • ${group.specification.boardId ?? 'main'} / ${group.specification.railId ?? 'rail-1'}
                           </div>
                           ${group.specification.notes ? html`<div>${group.specification.notes}</div>` : ''}
@@ -168,16 +168,16 @@ export class ValidationReportModal extends LiteElement {
         <div class="footer">
           <div>
             ${report.valid
-              ? 'Everything is ready. Cadle can build the one-wire diagram now.'
-              : 'Review the errors above before creating the one-wire diagram.'}
+              ? uiText('Everything is ready. Cadle can build the one-wire diagram now.', 'Alles is klaar om het eendraadschema te maken.')
+              : uiText('Review the errors above before creating the one-wire diagram.', 'Los de bovenstaande fouten op voordat je het eendraadschema maakt.')}
           </div>
           <div class="footer-actions">
-            <button @click=${this.#close}>Close</button>
+            <button @click=${this.#close}>${uiText('Close', 'Sluiten')}</button>
             ${report.valid
               ? html`<button
                   class="primary"
                   @click=${this.#generate}>
-                  Create one-wire diagram
+                  ${uiText('Create one-wire diagram', 'Eendraadschema maken')}
                 </button>`
               : ''}
           </div>

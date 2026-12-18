@@ -4,13 +4,13 @@
   flex-direction: column;
   position: relative;
   width: 100%;
-  height: 76px;
-  min-height: 76px;
+  height: 61px;
+  min-height: 61px;
   box-sizing: border-box;
   cursor: pointer;
-  border-radius: var(--cadle-radius-sm);
+  border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 36%, transparent);
-  background: color-mix(in srgb, var(--md-sys-color-surface-container) 88%, transparent);
+  background: var(--md-sys-color-surface-container);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--md-sys-color-shadow) 4%, transparent);
   transition:
     background-color var(--cadle-motion-fast),
@@ -25,7 +25,7 @@
   width: 100%;
   height: 100%;
   box-sizing: border-box;
-  padding: var(--cadle-space-1);
+  padding: 7px;
 }
 .preview {
   display: flex;

@@ -32,9 +32,9 @@ test('keeps page context and tools visible, with accessible menus on wide and na
   await toolbar.getByRole('button', { name: 'Select', exact: true }).click()
   await expect(more).not.toHaveAttribute('active')
 
-  const connections = toolbar.getByRole('button', { name: 'Elektrische verbindingen', exact: true })
+  const connections = toolbar.getByRole('button', { name: 'Electrical connections', exact: true })
   await connections.click()
-  await expect(page.getByRole('button', { name: 'Teken kabel', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Draw cable', exact: true })).toBeVisible()
   await header.getByRole('heading').click()
   await expect(connections).toHaveAttribute('aria-expanded', 'false')
   await page.screenshot({ path: '/private/tmp/cadle-toolbar-desktop.png' })

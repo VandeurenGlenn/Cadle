@@ -1,8 +1,10 @@
 :host {
   display: inline-flex;
   width: 100%;
-  min-height: 36px;
-  border-radius: var(--cadle-radius-sm);
+  min-height: 38px;
+  box-sizing: border-box;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 10px;
   background: var(--md-sys-color-surface);
   align-items: center;
   overflow: hidden;
@@ -16,7 +18,7 @@ input {
   border-radius: inherit;
   background: transparent;
   color: var(--md-sys-color-on-surface);
-  font-size: 13px;
+  font: 13px var(--cadle-font-sans);
   font-weight: 500;
 }
 input::placeholder {

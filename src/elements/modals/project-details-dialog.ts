@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, html, customElement, property } from '@vandeurenglenn/lite'
 import styles from './project-details-dialog.css' with { type: 'css' }
 import settingsStyle from './settings-style.css' with { type: 'css' }
@@ -248,11 +249,11 @@ export class ProjectDetailsDialog extends LiteElement {
 
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader()
-      reader.onerror = () => reject(new Error('Unable to read logo file'))
+      reader.onerror = () => reject(new Error(uiText('Unable to read logo file', 'Logobestand lezen mislukt')))
       reader.onload = () => {
         const result = reader.result
         if (typeof result === 'string') resolve(result)
-        else reject(new Error('Unsupported logo file payload'))
+        else reject(new Error(uiText('Unsupported logo file payload', 'Onbekend logoformaat')))
       }
       reader.readAsDataURL(file)
     })
@@ -268,18 +269,18 @@ export class ProjectDetailsDialog extends LiteElement {
   #blobToDataUrl = (blob: Blob): Promise<string> =>
     new Promise<string>((resolve, reject) => {
       const reader = new FileReader()
-      reader.onerror = () => reject(new Error('Unable to encode signature image'))
+      reader.onerror = () => reject(new Error(uiText('Unable to encode signature image', 'Handtekening coderen mislukt')))
       reader.onload = () => {
         if (typeof reader.result === 'string') resolve(reader.result)
-        else reject(new Error('Unsupported signature image payload'))
+        else reject(new Error(uiText('Unsupported signature image payload', 'Onbekend afbeeldingsformaat voor handtekening')))
       }
       reader.readAsDataURL(blob)
     })
 
   #optimizedSignatureDataUrl = async (file: File): Promise<string> => {
     const acceptedTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
-    if (!acceptedTypes.has(file.type)) throw new Error('Use a PNG, JPEG or WebP image.')
-    if (file.size > 12 * 1024 * 1024) throw new Error('The signature image must be smaller than 12 MB.')
+    if (!acceptedTypes.has(file.type)) throw new Error(uiText('Use a PNG, JPEG or WebP image.', 'Gebruik een PNG-, JPEG- of WebP-afbeelding.'))
+    if (file.size > 12 * 1024 * 1024) throw new Error(uiText('The signature image must be smaller than 12 MB.', 'De handtekening moet kleiner zijn dan 12 MB.'))
 
     const objectUrl = URL.createObjectURL(file)
     const image = new Image()
@@ -287,13 +288,13 @@ export class ProjectDetailsDialog extends LiteElement {
     try {
       await new Promise<void>((resolve, reject) => {
         image.onload = () => resolve()
-        image.onerror = () => reject(new Error('Unable to decode signature image'))
+        image.onerror = () => reject(new Error(uiText('Unable to decode signature image', 'Handtekening inlezen mislukt')))
         image.src = objectUrl
       })
 
       const sourceWidth = image.naturalWidth
       const sourceHeight = image.naturalHeight
-      if (sourceWidth <= 0 || sourceHeight <= 0) throw new Error('The signature image has no visible dimensions.')
+      if (sourceWidth <= 0 || sourceHeight <= 0) throw new Error(uiText('The signature image has no visible dimensions.', 'De afbeelding heeft geen zichtbare afmetingen.'))
       const scale = Math.min(1, 1600 / sourceWidth, 600 / sourceHeight)
       const width = Math.max(1, Math.round(sourceWidth * scale))
       const height = Math.max(1, Math.round(sourceHeight * scale))
@@ -301,11 +302,11 @@ export class ProjectDetailsDialog extends LiteElement {
       canvas.width = width
       canvas.height = height
       const context = canvas.getContext('2d')
-      if (!context) throw new Error('Canvas is unavailable.')
+      if (!context) throw new Error(uiText('Canvas is unavailable.', 'Het tekenvlak is niet beschikbaar.'))
       context.drawImage(image, 0, 0, width, height)
       const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
-          (result) => (result ? resolve(result) : reject(new Error('Unable to optimize signature image'))),
+          (result) => (result ? resolve(result) : reject(new Error(uiText('Unable to optimize signature image', 'Handtekening optimaliseren mislukt')))),
           'image/png'
         )
       })
@@ -328,7 +329,7 @@ export class ProjectDetailsDialog extends LiteElement {
       if (role === 'installer') this.installerSignatureUrl = dataUrl
       else this.customerSignatureUrl = dataUrl
     } catch (error) {
-      globalThis.alert(error instanceof Error ? error.message : 'Unable to add signature image.')
+      globalThis.alert(error instanceof Error ? error.message : uiText('Unable to add signature image.', 'Handtekening toevoegen mislukt.'))
     } finally {
       if (input) input.value = ''
     }
@@ -457,7 +458,7 @@ export class ProjectDetailsDialog extends LiteElement {
         btw: nextProject.installer.btw ?? ''
       })
     } catch (error) {
-      console.warn('Project was saved, but the reusable installer profile could not be updated.', error)
+      console.warn(uiText('Project was saved, but the reusable installer profile could not be updated.', 'Project opgeslagen. Het installateursprofiel kon niet worden bijgewerkt.'), error)
     }
 
     const savedProject = await getProjectData(this.projectKey)
@@ -486,13 +487,13 @@ export class ProjectDetailsDialog extends LiteElement {
         @click=${(event: Event) => event.stopPropagation()}>
         <div class="header">
           <div>
-            <h3>Projectgegevens</h3>
-            <p>Bewerk de gegevens die gebruikt worden in het titelblok en exports.</p>
+            <h3>${uiText('Project details', 'Projectgegevens')}</h3>
+            <p>${uiText('Edit the information used in title blocks and exports.', 'Bewerk de gegevens die gebruikt worden in het titelblok en exports.')}</p>
           </div>
           <button
             type="button"
             @click=${this.#close}>
-            Sluiten
+            ${uiText('Close', 'Sluiten')}
           </button>
         </div>
         <div class="form-grid">
@@ -504,20 +505,20 @@ export class ProjectDetailsDialog extends LiteElement {
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Versie plannen</span>
+            <span>${uiText('Drawing revision', 'Versie plannen')}</span>
             <input .value=${this.drawingRevision} data-field="drawingRevision" @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Versiedatum</span>
+            <span>${uiText('Revision date', 'Versiedatum')}</span>
             <input type="date" .value=${this.drawingRevisionDate} data-field="drawingRevisionDate" @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Logo URL</span>
+            <span>${uiText('Logo URL', 'Logo-URL')}</span>
             <input
               .value=${this.logoUrl}
               data-field="logoUrl"
               @input=${this.#onMetaInput}
-              placeholder="https://... or data:image/..." />
+              placeholder="${uiText('https://... or data:image/...', 'https://... of data:image/...')}" />
           </label>
           <div class="logo-controls">
             <input
@@ -528,19 +529,19 @@ export class ProjectDetailsDialog extends LiteElement {
               type="button"
               class="clear-logo"
               @click=${this.#clearLogo}>
-              Remove logo
+              ${uiText('Remove logo', 'Logo verwijderen')}
             </button>
           </div>
           <div class="logo-style-controls">
             <label>
-              <span>Logo color</span>
+              <span>${uiText('Logo color', 'Logokleur')}</span>
               <input
                 type="color"
                 .value=${this.#logoPickerValue()}
                 @input=${this.#onLogoColorPick} />
             </label>
             <label>
-              <span>Logo scale</span>
+              <span>${uiText('Logo scale', 'Logogrootte')}</span>
               <input
                 type="number"
                 min="0.4"
@@ -552,60 +553,60 @@ export class ProjectDetailsDialog extends LiteElement {
             </label>
           </div>
           <label>
-            <span>Klant</span>
+            <span>${uiText('Customer', 'Klant')}</span>
             <input
               .value=${this.customer}
               data-field="customer"
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Installateur</span>
+            <span>${uiText('Installer', 'Installateur')}</span>
             <input
               .value=${this.installer}
               data-field="installer"
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Bedrijf</span>
+            <span>${uiText('Company', 'Bedrijf')}</span>
             <input
               .value=${this.company}
               data-field="company"
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Straat</span>
+            <span>${uiText('Street', 'Straat')}</span>
             <input
               .value=${this.street}
               data-field="street"
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Nummer</span>
+            <span>${uiText('Number', 'Nummer')}</span>
             <input
               .value=${this.houseNumber}
               data-field="houseNumber"
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Postcode</span>
+            <span>${uiText('Postal code', 'Postcode')}</span>
             <input
               .value=${this.postalCode}
               data-field="postalCode"
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Gemeente</span>
+            <span>${uiText('City', 'Gemeente')}</span>
             <input
               .value=${this.city}
               data-field="city"
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Hoedanigheid uitvoerder</span>
+            <span>${uiText('Installer role', 'Hoedanigheid uitvoerder')}</span>
             <input .value=${this.installerCapacity} data-field="installerCapacity" @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>BTW / KBO installateur</span>
+            <span>${uiText('Installer VAT / company number', 'BTW / KBO installateur')}</span>
             <input
               .value=${this.installerBtw}
               data-field="installerBtw"
@@ -613,7 +614,7 @@ export class ProjectDetailsDialog extends LiteElement {
               placeholder="BE 0xxx.xxx.xxx" />
           </label>
           <label>
-            <span>EAN-code (18 cijfers)</span>
+            <span>${uiText('EAN code (18 digits)', 'EAN-code (18 cijfers)')}</span>
             <input
               .value=${this.eanCode}
               data-field="eanCode"
@@ -621,7 +622,7 @@ export class ProjectDetailsDialog extends LiteElement {
               placeholder="541448860000000000" />
           </label>
           <label>
-            <span>Hoofdzekering (A)</span>
+            <span>${uiText('Main fuse (A)', 'Hoofdzekering (A)')}</span>
             <input
               type="number"
               min="0"
@@ -632,18 +633,18 @@ export class ProjectDetailsDialog extends LiteElement {
               placeholder="40" />
           </label>
           <div class="form-section">
-            <strong>Handtekeningen</strong>
-            <span>Teken ze hier of upload een afbeelding. Ze worden automatisch op de inleiding geplaatst.</span>
+            <strong>${uiText('Signatures', 'Handtekeningen')}</strong>
+            <span>${uiText('Draw here or upload an image. Signatures appear automatically on the introduction page.', 'Teken ze hier of upload een afbeelding. Ze worden automatisch op de inleiding geplaatst.')}</span>
           </div>
           <div class="signature-grid">
             <div class="signature-card">
-              <strong>Installateur</strong>
+              <strong>${uiText('Installer', 'Installateur')}</strong>
               <div class="signature-preview">
                 ${this.installerSignatureUrl
                   ? html`<img
                       src=${this.installerSignatureUrl}
-                      alt="Handtekening installateur" />`
-                  : html`<span>Geen handtekening toegevoegd</span>`}
+                      alt="${uiText('Installer signature', 'Handtekening installateur')}" />`
+                  : html`<span>${uiText('No signature added', 'Geen handtekening toegevoegd')}</span>`}
               </div>
               <input
                 class="signature-file"
@@ -656,35 +657,35 @@ export class ProjectDetailsDialog extends LiteElement {
                   type="button"
                   class="primary"
                   @click=${() => this.#openSignaturePad('installer')}>
-                  ${this.installerSignatureUrl ? 'Opnieuw tekenen' : 'Tekenen'}
+                  ${this.installerSignatureUrl ? uiText('Draw again', 'Opnieuw tekenen') : uiText('Draw', 'Tekenen')}
                 </button>
                 <button
                   type="button"
                   @click=${() => this.#openSignatureFilePicker('installer')}>
-                  Uploaden
+                  ${uiText('Upload', 'Uploaden')}
                 </button>
                 <button
                   type="button"
                   ?disabled=${!this.installerSignatureUrl}
                   @click=${() => this.#clearSignature('installer')}>
-                  Verwijderen
+                  ${uiText('Delete', 'Verwijderen')}
                 </button>
               </div>
               <label>
                 <input type="checkbox" .checked=${this.showInstallerSignatureOnPlans}
                   ?disabled=${!this.installerSignatureUrl}
                   @change=${(event: Event) => { this.showInstallerSignatureOnPlans = (event.target as HTMLInputElement).checked }} />
-                Ook in het vak Uitvoerder op alle plannen van dit project
+                ${uiText('Also include in the installer box on all drawings in this project', 'Ook in het vak Uitvoerder op alle plannen van dit project')}
               </label>
             </div>
             <div class="signature-card">
-              <strong>Eigenaar</strong>
+              <strong>${uiText('Owner', 'Eigenaar')}</strong>
               <div class="signature-preview">
                 ${this.customerSignatureUrl
                   ? html`<img
                       src=${this.customerSignatureUrl}
-                      alt="Handtekening eigenaar" />`
-                  : html`<span>Geen handtekening toegevoegd</span>`}
+                      alt="${uiText('Owner signature', 'Handtekening eigenaar')}" />`
+                  : html`<span>${uiText('No signature added', 'Geen handtekening toegevoegd')}</span>`}
               </div>
               <input
                 class="signature-file"
@@ -697,42 +698,42 @@ export class ProjectDetailsDialog extends LiteElement {
                   type="button"
                   class="primary"
                   @click=${() => this.#openSignaturePad('customer')}>
-                  ${this.customerSignatureUrl ? 'Opnieuw tekenen' : 'Tekenen'}
+                  ${this.customerSignatureUrl ? uiText('Draw again', 'Opnieuw tekenen') : uiText('Draw', 'Tekenen')}
                 </button>
                 <button
                   type="button"
                   @click=${() => this.#openSignatureFilePicker('customer')}>
-                  Uploaden
+                  ${uiText('Upload', 'Uploaden')}
                 </button>
                 <button
                   type="button"
                   ?disabled=${!this.customerSignatureUrl}
                   @click=${() => this.#clearSignature('customer')}>
-                  Verwijderen
+                  ${uiText('Delete', 'Verwijderen')}
                 </button>
               </div>
             </div>
           </div>
           <div class="form-section">
-            <strong>Elektrisch profiel</strong>
-            <span>AREI-georiënteerde projectdefaults; controleer de actuele uitgave en installatiegegevens.</span>
+            <strong>${uiText('Electrical profile', 'Elektrisch profiel')}</strong>
+            <span>${uiText('Project defaults based on AREI. Check the current edition and your installation details.', 'AREI-georiënteerde projectdefaults; controleer de actuele uitgave en installatiegegevens.')}</span>
           </div>
           <label
-            ><span>Norm</span
+            ><span>${uiText('Standard', 'Norm')}</span
             ><input
               value="AREI"
               disabled
           /></label>
           <label>
-            <span>Distributienetbeheerder</span>
+            <span>${uiText('Distribution system operator', 'Distributienetbeheerder')}</span>
             <input
               .value=${this.distributor}
               data-field="distributor"
               @input=${this.#onMetaInput}
-              placeholder="bv. Fluvius" />
+              placeholder="${uiText('e.g. Fluvius', 'bv. Fluvius')}" />
           </label>
           <label>
-            <span>Netaansluiting</span>
+            <span>${uiText('Grid connection', 'Netaansluiting')}</span>
             <select
               .value=${this.supplyConfiguration}
               data-field="supplyConfiguration"
@@ -740,18 +741,18 @@ export class ProjectDetailsDialog extends LiteElement {
               <option value="1x230V+N">1 × 230 V (L + N)</option>
               <option value="3x230V">3 × 230 V (L1 + L2 + L3)</option>
               <option value="3x400V+N">3 × 400 V + N (L1 + L2 + L3 + N)</option>
-              <option value="other">Andere / handmatig</option>
+              <option value="other">${uiText('Other / manual', 'Andere / handmatig')}</option>
             </select>
           </label>
           <label>
-            <span>Uitgave / referentie</span>
+            <span>${uiText('Edition / reference', 'Uitgave / referentie')}</span>
             <input
               .value=${this.electricalEdition}
               data-field="electricalEdition"
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Netspanning (V)</span>
+            <span>${uiText('Supply voltage (V)', 'Netspanning (V)')}</span>
             <input
               type="number"
               min="1"
@@ -760,7 +761,7 @@ export class ProjectDetailsDialog extends LiteElement {
               @input=${this.#onMetaInput} />
           </label>
           <label>
-            <span>Fasen</span>
+            <span>${uiText('Phases', 'Fasen')}</span>
             <select
               .value=${this.phaseConfiguration}
               data-field="phaseConfiguration"
@@ -773,19 +774,19 @@ export class ProjectDetailsDialog extends LiteElement {
             </select>
           </label>
           <label>
-            <span>Aardingsstelsel</span>
+            <span>${uiText('Earthing system', 'Aardingsstelsel')}</span>
             <select
               .value=${this.earthingSystem}
               data-field="earthingSystem"
               @change=${this.#onMetaInput}>
-              <option value="unknown">Nog te bevestigen</option>
+              <option value="unknown">${uiText('To be confirmed', 'Nog te bevestigen')}</option>
               <option value="TT">TT</option>
               <option value="TN">TN</option>
               <option value="IT">IT</option>
             </select>
           </label>
           <label>
-            <span>Standaard pooltal verdeelbord</span>
+            <span>${uiText('Default board pole count', 'Standaard pooltal verdeelbord')}</span>
             <input
               type="number"
               min="1"
@@ -794,16 +795,16 @@ export class ProjectDetailsDialog extends LiteElement {
               data-field="defaultPoles"
               @input=${this.#onMetaInput} />
           </label>
-          <div class="form-section"><strong>Verdeelbord en hoofddifferentieel</strong></div>
+          <div class="form-section"><strong>${uiText('Board and main RCD', 'Verdeelbord en hoofddifferentieel')}</strong></div>
           <label
-            ><span>Naam bord</span
+            ><span>${uiText('Board name', 'Naam bord')}</span
             ><input
               .value=${this.boardName}
               data-field="boardName"
               @input=${this.#onMetaInput}
           /></label>
           <label
-            ><span>Nominale stroom (A)</span
+            ><span>${uiText('Rated current (A)', 'Nominale stroom (A)')}</span
             ><input
               type="number"
               min="1"
@@ -812,7 +813,7 @@ export class ProjectDetailsDialog extends LiteElement {
               @input=${this.#onMetaInput}
           /></label>
           <label
-            ><span>Gevoeligheid (mA)</span
+            ><span>${uiText('Sensitivity (mA)', 'Gevoeligheid (mA)')}</span
             ><input
               type="number"
               min="1"
@@ -821,7 +822,7 @@ export class ProjectDetailsDialog extends LiteElement {
               @input=${this.#onMetaInput}
           /></label>
           <label
-            ><span>Polen</span
+            ><span>${uiText('Poles', 'Polen')}</span
             ><input
               type="number"
               min="1"
@@ -839,7 +840,7 @@ export class ProjectDetailsDialog extends LiteElement {
               <option value="A">A</option>
               <option value="F">F</option>
               <option value="B">B</option>
-              <option value="other">Andere</option>
+              <option value="other">${uiText('Other', 'Andere')}</option>
             </select></label
           >
         </div>
@@ -847,13 +848,13 @@ export class ProjectDetailsDialog extends LiteElement {
           <button
             type="button"
             @click=${this.#close}>
-            Annuleren
+            ${uiText('Cancel', 'Annuleren')}
           </button>
           <button
             type="button"
             class="primary"
             @click=${this.#save}>
-            Opslaan
+            ${uiText('Save', 'Opslaan')}
           </button>
         </div>
       </div>

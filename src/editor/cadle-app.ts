@@ -1,3 +1,4 @@
+import { uiText } from '../preferences/language.js'
 import type { PaperPresetConfig } from './constants.js'
 import { PAPER_WORLD_UNITS_PER_MM } from './constants.js'
 import { DEFAULT_DRAWING_SCALE, isDrawingScale, drawingUnitsForMetres, rescaleGroundPlan, scaleGroundPlanGeometry, type DrawingScale } from './layout/drawing-scale.js'
@@ -352,7 +353,7 @@ export class CadleApp extends LiteElement {
   #project: Project | null = null
   #persistence = new PersistenceQueue((state) => {
     if (this.readOnly || !this.#connected) return
-    if (state.status === 'error') console.error('Project opslaan mislukt.', state.error)
+    if (state.status === 'error') console.error(uiText('Could not save project.', 'Project opslaan mislukt.'), state.error)
     this.#publishNativeControlsState()
   })
   #circuitUpdatePromise: Promise<void> = Promise.resolve()
@@ -635,7 +636,7 @@ export class CadleApp extends LiteElement {
     }))
 
     if (mode === 'replace' && replaceOptions.length === 0) {
-      window.alert('No custom catalog symbols available to replace.')
+      window.alert(uiText('No custom catalog symbols available to replace.', 'Geen eigen catalogussymbolen om te vervangen.'))
       return false
     }
 
@@ -686,7 +687,7 @@ export class CadleApp extends LiteElement {
       const targetPath = this.#catalogDialogTargetPath
       const index = symbols.findIndex((entry) => entry.path === targetPath)
       if (index < 0) {
-        window.alert('Selected catalog symbol was not found anymore.')
+        window.alert(uiText('Selected catalog symbol was not found anymore.', 'Het geselecteerde symbool is niet meer beschikbaar.'))
         return
       }
       const target = symbols[index]
@@ -713,7 +714,7 @@ export class CadleApp extends LiteElement {
 
     const name = this.#catalogDialogName.trim()
     if (!name) {
-      window.alert('Please provide a symbol name.')
+      window.alert(uiText('Please provide a symbol name.', 'Geef een symboolnaam op.'))
       return
     }
 
@@ -1103,7 +1104,7 @@ export class CadleApp extends LiteElement {
   #onCircuitOperation = (request: { kind: CircuitOperationKind; targetFamily: string }) => {
     const currentPageType = this.#pageKey ? this.#project?.pages?.[this.#pageKey]?.pageType : undefined
     if (currentPageType === 'onewire' || currentPageType === 'circuit-schedule') {
-      globalThis.alert('Circuit operations are available on floor plans.')
+      globalThis.alert(uiText('Circuit operations are available on floor plans.', 'Kringbewerkingen zijn beschikbaar op grondplannen.'))
       return
     }
     const result = applyCircuitOperation(
@@ -1142,7 +1143,7 @@ export class CadleApp extends LiteElement {
     }
     this.#pushHistory()
     this.#render()
-    const action = request.kind === 'replace' ? 'Replaced' : request.kind === 'combine' ? 'Combined' : 'Split'
+    const action = request.kind === 'replace' ? uiText('Replaced', 'Vervangen') : request.kind === 'combine' ? uiText('Combined', 'Samengevoegd') : uiText('Split', 'Gesplitst')
     globalThis.alert(
       `${action} ${result.changedShapeCount} objects into circuit ${result.targetFamily}. Regenerate the one-wire diagram to apply the change.`
     )
@@ -1272,7 +1273,7 @@ export class CadleApp extends LiteElement {
       const { params } = parseHash(window.location.hash)
       if (params.page !== this.#pageKey || params.project !== this.#projectKey) this.#startInitialize()
     } catch (error) {
-      console.error('Project opnieuw opslaan mislukt.', error)
+      console.error(uiText('Failed to save the project again.', 'Project opnieuw opslaan mislukt.'), error)
     }
   }
 
@@ -1293,20 +1294,20 @@ export class CadleApp extends LiteElement {
   }
 
   async createRecoveryPoint(label = 'Handmatig herstelpunt'): Promise<void> {
-    if (this.readOnly) throw new Error('Een alleen-lezen project kan niet worden gewijzigd.')
+    if (this.readOnly) throw new Error(uiText('Read-only projects cannot be edited.', 'Een alleen-lezen project kan niet worden gewijzigd.'))
     const projectKey = this.#projectKey
     const pageKey = this.#pageKey
-    if (!projectKey || !pageKey) throw new Error('Open eerst een project.')
+    if (!projectKey || !pageKey) throw new Error(uiText('Open a project first.', 'Open eerst een project.'))
     await this.flushPendingCircuitUpdates()
     await this.flushPendingSave()
     const project = cadleShell.project
     if (this.#projectKey !== projectKey || this.#pageKey !== pageKey || cadleShell.projectKey !== projectKey || !project) {
-      throw new Error('De actieve pagina is gewijzigd. Maak het herstelpunt opnieuw op het gewenste blad.')
+      throw new Error(uiText('The active page changed. Create a new restore point on the desired page.', 'De actieve pagina is gewijzigd. Maak het herstelpunt opnieuw op het gewenste blad.'))
     }
     this.#project = project
     this.#persist()
     await this.flushPendingSave()
-    if (!this.#project || !this.#pageKey) throw new Error('Open eerst een project.')
+    if (!this.#project || !this.#pageKey) throw new Error(uiText('Open a project first.', 'Open eerst een project.'))
     this.#project.recovery = projectWithRecoveryPoint(this.#project, this.#pageKey, label).recovery
     await this.#persistProjectMetadata()
     await this.flushPendingSave()
@@ -1314,9 +1315,9 @@ export class CadleApp extends LiteElement {
   }
 
   async restoreRecoveryPoint(id: string): Promise<UUID> {
-    if (this.readOnly) throw new Error('Een alleen-lezen project kan niet worden gewijzigd.')
-    if (!this.#project || !this.#projectKey) throw new Error('Open eerst een project.')
-    if (this.#restoringProject) throw new Error('Het project wordt al hersteld.')
+    if (this.readOnly) throw new Error(uiText('Read-only projects cannot be edited.', 'Een alleen-lezen project kan niet worden gewijzigd.'))
+    if (!this.#project || !this.#projectKey) throw new Error(uiText('Open a project first.', 'Open eerst een project.'))
+    if (this.#restoringProject) throw new Error(uiText('Project restoration is already in progress.', 'Het project wordt al hersteld.'))
     this.#restoringProject = true
     const wasInert = cadleShell.inert
     cadleShell.inert = true
@@ -2600,9 +2601,9 @@ export class CadleApp extends LiteElement {
 
     if (shape.kind === 'text') {
       const values = await globalThis.cadleShell.requestInput({
-        title: 'Edit text',
-        submitLabel: 'Update text',
-        fields: [{ name: 'text', label: 'Text', type: 'textarea', preserveWhitespace: true, value: shape.text, required: true }]
+        title: uiText('Edit text', 'Tekst bewerken'),
+        submitLabel: uiText('Update text', 'Tekst bijwerken'),
+        fields: [{ name: 'text', label: uiText('Text', 'Tekst'), type: 'textarea', preserveWhitespace: true, value: shape.text, required: true }]
       })
       const nextText = values?.text
       if (!nextText?.trim() || nextText === shape.text) {
@@ -3550,7 +3551,7 @@ export class CadleApp extends LiteElement {
         Math.hypot(shape.end.x - shape.start.x, shape.end.y - shape.start.y) >
           Math.hypot(requested.end.x - requested.start.x, requested.end.y - requested.start.y) + 0.01
     })) {
-      globalThis.alert('De kamrail kan niet verder worden ingekort zonder een aansluiting los te maken.')
+      globalThis.alert(uiText('The busbar cannot be shortened without disconnecting a terminal.', 'De kamrail kan niet verder worden ingekort zonder een aansluiting los te maken.'))
     }
     return result
   }
@@ -3955,7 +3956,7 @@ export class CadleApp extends LiteElement {
   }
 
   refreshProjectContext(project: Project): void {
-    if (project.uuid !== this.#projectKey) throw new Error('De installatie hoort niet bij het actieve project.')
+    if (project.uuid !== this.#projectKey) throw new Error(uiText('Installation does not belong to this project.', 'De installatie hoort niet bij het actieve project.'))
     this.#project = project
     this.#render()
   }
@@ -4133,12 +4134,12 @@ export class CadleApp extends LiteElement {
   autoNameElectrical(lightingCircuitCount: number): { labeled: number; circuitCount: number; message: string } {
     const currentPageType = this.#pageKey ? this.#project?.pages?.[this.#pageKey]?.pageType : undefined
     if (currentPageType === 'onewire' || currentPageType === 'circuit-schedule') {
-      return { labeled: 0, circuitCount: 0, message: 'Open a floor plan before automatically naming circuits.' }
+      return { labeled: 0, circuitCount: 0, message: uiText('Open a floor plan before automatically naming circuits.', 'Open eerst een grondplan voor automatische kringnamen.') }
     }
 
     const plan = planAutomaticBindings(this.#document.shapes, lightingCircuitCount, this.#bindingOrigin())
     if (!plan.assignments.size) {
-      return { labeled: 0, circuitCount: 0, message: 'All recognized electrical symbols already have a label.' }
+      return { labeled: 0, circuitCount: 0, message: uiText('All recognized electrical symbols already have a label.', 'Alle herkende elektrische symbolen hebben al een label.') }
     }
 
     this.#document.shapes = this.#document.shapes.map((shape) => {
@@ -4161,7 +4162,7 @@ export class CadleApp extends LiteElement {
   getCircuitScheduleEditorItems(): CircuitScheduleEditorItem[] {
     const scope = this.#project?.pages[this.#pageKey]?.circuitScheduleOf
     if (scope && !this.#project?.pages[scope]) {
-      console.error('De installatie van het kringenoverzicht bestaat niet meer.', scope)
+      console.error(uiText('Installation for the circuit overview no longer exists.', 'De installatie van het kringenoverzicht bestaat niet meer.'), scope)
       return []
     }
     const project = this.#project && circuitScheduleProject(this.#project, scope)
@@ -4240,7 +4241,7 @@ export class CadleApp extends LiteElement {
   } {
     const currentPageType = this.#pageKey ? this.#project?.pages?.[this.#pageKey]?.pageType : undefined
     if (currentPageType !== 'onewire') {
-      return { generated: false, circuitCount: 0, message: 'Open a one-wire page before generating.' }
+      return { generated: false, circuitCount: 0, message: uiText('Open a one-wire page before generating.', 'Open eerst een eendraadsblad om te genereren.') }
     }
 
     const analysis = this.analyzeBindings()
@@ -4249,7 +4250,7 @@ export class CadleApp extends LiteElement {
       return {
         generated: false,
         circuitCount: analysis.totalGroups,
-        message: detail ?? 'No valid bound floor-plan circuits were found.'
+        message: detail ?? uiText('No valid bound floor-plan circuits were found.', 'Geen geldige gekoppelde kringen gevonden.')
       }
     }
 
@@ -4330,7 +4331,7 @@ export class CadleApp extends LiteElement {
           generated: false,
           circuitCount: analysis.totalGroups,
           pageCount: totalPageCount,
-          message: 'No circuits are assigned to this one-wire page.'
+          message: uiText('No circuits are assigned to this one-wire page.', 'Geen kringen aan dit eendraadsblad toegewezen.')
         }
       }
 
@@ -4430,7 +4431,7 @@ export class CadleApp extends LiteElement {
         generatedFamilies += 1
       }
       if (generatedFamilies !== visiblePlacements.length) {
-        throw new Error('One-wire regeneration produced an incomplete result.')
+        throw new Error(uiText('One-wire regeneration produced an incomplete result.', 'Het nieuwe eendraadschema is onvolledig.'))
       }
       const familyGap = visiblePlacements[0]?.familyGap
       this.#compactExistingOneWireRail(false, undefined, undefined, familyGap)
@@ -4456,11 +4457,11 @@ export class CadleApp extends LiteElement {
       this.#document.selectedId = previousSelectedId
       this.#document.selectedIds = previousSelectedIds
       this.#render()
-      console.error('One-wire regeneration failed; keeping the existing drawing.', error)
+      console.error(uiText('One-wire regeneration failed; keeping the existing drawing.', 'Genereren mislukt. De bestaande tekening blijft behouden.'), error)
       return {
         generated: false,
         circuitCount: analysis.totalGroups,
-        message: error instanceof Error ? error.message : 'One-wire regeneration failed.'
+        message: error instanceof Error ? error.message : uiText('One-wire regeneration failed.', 'Eendraadschema genereren mislukt.')
       }
     }
   }
@@ -5568,7 +5569,7 @@ export class CadleApp extends LiteElement {
       const nativeShapes =
         parsed && typeof parsed === 'object' && 'shapes' in parsed ? (parsed as { shapes?: unknown }).shapes : null
 
-      if (!Array.isArray(nativeShapes)) throw new Error('Het bestand bevat geen tekening.')
+      if (!Array.isArray(nativeShapes)) throw new Error(uiText('File contains no drawing.', 'Het bestand bevat geen tekening.'))
       await this.createRecoveryPoint('Vóór tekening importeren')
       this.#applyPersistedState(asNativeState(parsed) ?? { shapes: nativeShapes })
       this.#document.selectedId = null
@@ -5578,7 +5579,7 @@ export class CadleApp extends LiteElement {
       this.#pushHistory()
       this.#render()
     } catch (error) {
-      console.error('Tekening importeren mislukt.', error)
+      console.error(uiText('Drawing import failed.', 'Tekening importeren mislukt.'), error)
       window.alert(`Tekening importeren mislukt: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
@@ -5608,8 +5609,8 @@ export class CadleApp extends LiteElement {
         <div class="stage-shell">
           <div class="panel">
             ${this.#tools.current === 'stairs-route' ? html`<div class="stair-route-status" role="status">
-              <span>${this.#stairRouteError ?? 'Klik vanaf de onderste trede het traptraject en de bochten. De zichtbare trap stopt bij de eerste gekruiste muur.'}</span>
-              <label>Breedte (cm) <input aria-label="Trapbreedte (cm)" type="number" min="1" step="any" required
+              <span>${this.#stairRouteError ?? uiText('Click the stair path and turns from the bottom step. Stairs stop at the first crossing wall.', 'Klik vanaf de onderste trede het traptraject en de bochten. De zichtbare trap stopt bij de eerste gekruiste muur.')}</span>
+              <label>${uiText('Width (cm)', 'Breedte (cm)')} <input aria-label="${uiText('Stair width (cm)', 'Trapbreedte (cm)')}" type="number" min="1" step="any" required
                 .value=${String(this.#stairWidthCm)} @change=${(event: Event) => {
                   const input = event.target as HTMLInputElement
                   if (input.checkValidity() && Number.isFinite(input.valueAsNumber)) {
@@ -5618,21 +5619,21 @@ export class CadleApp extends LiteElement {
                     this.#render()
                   } else input.reportValidity()
                 }} /></label>
-              <button type="button" @click=${() => this.#commitStairRoute()}>Trap bewaren</button>
-              <button type="button" @click=${() => this.#activateTool('select')}>Annuleren</button>
+              <button type="button" @click=${() => this.#commitStairRoute()}>${uiText('Save stairs', 'Trap bewaren')}</button>
+              <button type="button" @click=${() => this.#activateTool('select')}>${uiText('Cancel', 'Annuleren')}</button>
             </div>` : ''}
             ${this.#tools.current === 'driveway-route' ? html`<div class="stair-route-status driveway-route-status" role="status">
               <span>${this.#stairRouteError ?? (this.#drivewayClosed
-                ? 'Klik de hoeken van het vlak. Klik opnieuw op de eerste hoek, druk Enter of dubbelklik om het volledige vlak te vullen.'
-                : 'Klik de punten van de oprit. Enter of dubbelklik om te bewaren; Backspace verwijdert het laatste punt.')}</span>
-              <label>Vorm <select aria-label="Vorm oprit" .value=${this.#drivewayClosed ? 'area' : 'route'} @change=${(event: Event) => {
+                ? uiText('Click the corners. Click the first corner again, press Enter or double-click to fill the area.', 'Klik de hoeken van het vlak. Klik opnieuw op de eerste hoek, druk Enter of dubbelklik om het volledige vlak te vullen.')
+                : uiText('Click driveway points. Enter or double-click saves. Backspace removes the last point.', 'Klik de punten van de oprit. Enter of dubbelklik om te bewaren; Backspace verwijdert het laatste punt.'))}</span>
+              <label>${uiText('Shape', 'Vorm')} <select aria-label="${uiText('Driveway shape', 'Vorm oprit')}" .value=${this.#drivewayClosed ? 'area' : 'route'} @change=${(event: Event) => {
                 this.#drivewayClosed = (event.target as HTMLSelectElement).value === 'area'
                 this.#stairRouteError = null
                 this.#render()
               }}>
-                <option value="route">Traject met breedte</option><option value="area">Vlak vullen</option>
+                <option value="route">${uiText('Path with width', 'Traject met breedte')}</option><option value="area">${uiText('Fill area', 'Vlak vullen')}</option>
               </select></label>
-              ${!this.#drivewayClosed ? html`<label>Breedte (cm) <input aria-label="Opritbreedte (cm)" type="number" min="1" step="any" required
+              ${!this.#drivewayClosed ? html`<label>${uiText('Width (cm)', 'Breedte (cm)')} <input aria-label="${uiText('Driveway width (cm)', 'Opritbreedte (cm)')}" type="number" min="1" step="any" required
                 .value=${String(this.#drivewayWidthCm)} @change=${(event: Event) => {
                   const input = event.target as HTMLInputElement
                   if (input.checkValidity() && Number.isFinite(input.valueAsNumber)) {
@@ -5641,40 +5642,40 @@ export class CadleApp extends LiteElement {
                     this.#render()
                   } else input.reportValidity()
                 }} /></label>` : ''}
-              <label>Verharding <select aria-label="Verharding oprit" .value=${this.#drivewayMaterial} @change=${(event: Event) => {
+              <label>${uiText('Paving', 'Verharding')} <select aria-label="${uiText('Driveway surface', 'Verharding oprit')}" .value=${this.#drivewayMaterial} @change=${(event: Event) => {
                 const value = (event.target as HTMLSelectElement).value
                 if (isDrivewayMaterial(value)) { this.#drivewayMaterial = value; this.#render() }
               }}>
-                <option value="cobbles">Kasseien</option><option value="gravel">Kiezels</option><option value="pavers">Klinkers</option>
+                <option value="cobbles">${uiText('Cobbles', 'Kasseien')}</option><option value="gravel">${uiText('Gravel', 'Kiezels')}</option><option value="pavers">${uiText('Pavers', 'Klinkers')}</option>
               </select></label>
-              ${!this.#drivewayClosed ? html`<label>Bochten <select aria-label="Bochten oprit" .value=${this.#drivewayCurved ? 'rounded' : 'angular'} @change=${(event: Event) => {
+              ${!this.#drivewayClosed ? html`<label>${uiText('Bends', 'Bochten')} <select aria-label="${uiText('Driveway bends', 'Bochten oprit')}" .value=${this.#drivewayCurved ? 'rounded' : 'angular'} @change=${(event: Event) => {
                 this.#drivewayCurved = (event.target as HTMLSelectElement).value === 'rounded'
                 this.#render()
               }}>
-                <option value="rounded">Afgerond</option><option value="angular">Hoekig</option>
+                <option value="rounded">${uiText('Rounded', 'Afgerond')}</option><option value="angular">${uiText('Angular', 'Hoekig')}</option>
               </select></label>` : ''}
-              <button type="button" @click=${() => this.#commitDriveway()}>Oprit bewaren</button>
-              <button type="button" @click=${() => this.#activateTool('select')}>Annuleren</button>
+              <button type="button" @click=${() => this.#commitDriveway()}>${uiText('Save driveway', 'Oprit bewaren')}</button>
+              <button type="button" @click=${() => this.#activateTool('select')}>${uiText('Cancel', 'Annuleren')}</button>
             </div>` : ''}
             ${this.#tools.current === 'room-label' || this.#roomLabelError ? html`<div class="room-label-status" role=${this.#roomLabelError ? 'alert' : 'status'}>
               ${this.#roomLabelError ?? 'Klik in een gesloten ruimte om een ID en naam toe te voegen of te wijzigen.'}
             </div>` : ''}
             ${this.#automaticHeatingSettings || this.#automaticHeatingBusy || this.#heatingPipeReplacement ? html`<div class="heating-planner-status" role="status">
-              ${this.#automaticHeatingResume ? 'De berekening lijkt erg lang te duren en is gepauzeerd. Hervat om verder te rekenen; het berekende werk blijft bewaard.' : this.#automaticHeatingBusy ? heatingProgressText(this.#automaticHeatingProgress) : this.#heatingPipeReplacement ? 'Traject opnieuw tekenen: klik de punten van begin tot einde. Enter bewaart; Escape annuleert.' : 'Klik het startpunt van de verdeler aan. Escape om te annuleren.'}
-              ${this.#automaticHeatingResume ? html`<button type="button" @click=${() => this.#automaticHeatingResume?.()}>Hervatten</button>` : ''}
-              ${this.#automaticHeatingBusy ? html`<button type="button" @click=${() => { this.#cancelHeatingCalculation(); this.#activateTool('select') }}>Berekening annuleren</button>` : ''}
-              ${this.#automaticHeatingSettings && !this.#automaticHeatingBusy ? html`<button type="button" @click=${() => this.#configureHeatingPlacement()}>Verdelerinstellingen</button>` : ''}
+              ${this.#automaticHeatingResume ? uiText('Calculation paused because it is taking a long time. Resume to continue with the work already completed.', 'De berekening lijkt erg lang te duren en is gepauzeerd. Hervat om verder te rekenen; het berekende werk blijft bewaard.') : this.#automaticHeatingBusy ? heatingProgressText(this.#automaticHeatingProgress) : this.#heatingPipeReplacement ? uiText('Click route points from start to finish. Enter saves. Escape cancels.', 'Traject opnieuw tekenen: klik de punten van begin tot einde. Enter bewaart; Escape annuleert.') : uiText('Click the manifold starting point. Escape cancels.', 'Klik het startpunt van de verdeler aan. Escape om te annuleren.')}
+              ${this.#automaticHeatingResume ? html`<button type="button" @click=${() => this.#automaticHeatingResume?.()}>${uiText('Resume', 'Hervatten')}</button>` : ''}
+              ${this.#automaticHeatingBusy ? html`<button type="button" @click=${() => { this.#cancelHeatingCalculation(); this.#activateTool('select') }}>${uiText('Cancel calculation', 'Berekening annuleren')}</button>` : ''}
+              ${this.#automaticHeatingSettings && !this.#automaticHeatingBusy ? html`<button type="button" @click=${() => this.#configureHeatingPlacement()}>${uiText('Manifold settings', 'Verdelerinstellingen')}</button>` : ''}
             </div>` : ''}
             ${this.#automaticHeatingError ? html`<div class="heating-planner-status heating-planner-error" role="alert">
               <span>${this.#automaticHeatingError}</span>
-              ${this.#automaticHeatingRetry ? html`<button type="button" @click=${() => { const retry = this.#automaticHeatingRetry!; void this.#generateHeatingAt(retry.point, retry.settings, retry.onlyRoom, retry.onlyCircuitId) }}>Opnieuw proberen</button>` : ''}
-              ${this.#automaticHeatingRetry ? html`<button type="button" @click=${() => this.#configureHeatingPlacement(true)}>Instellingen aanpassen</button>` : ''}
-              <button type="button" @click=${() => { this.#automaticHeatingError = null; this.#automaticHeatingDiagnostic = null; this.#heatingDiagnosticRoom = null; this.#automaticHeatingRetry = null; this.#render() }}>Sluiten</button>
+              ${this.#automaticHeatingRetry ? html`<button type="button" @click=${() => { const retry = this.#automaticHeatingRetry!; void this.#generateHeatingAt(retry.point, retry.settings, retry.onlyRoom, retry.onlyCircuitId) }}>${uiText('Try again', 'Opnieuw proberen')}</button>` : ''}
+              ${this.#automaticHeatingRetry ? html`<button type="button" @click=${() => this.#configureHeatingPlacement(true)}>${uiText('Adjust settings', 'Instellingen aanpassen')}</button>` : ''}
+              <button type="button" @click=${() => { this.#automaticHeatingError = null; this.#automaticHeatingDiagnostic = null; this.#heatingDiagnosticRoom = null; this.#automaticHeatingRetry = null; this.#render() }}>${uiText('Close', 'Sluiten')}</button>
               ${this.#heatingDiagnosticTemplate()}
             </div>` : ''}
             ${heatingAudit && !this.#automaticHeatingSettings && !this.#automaticHeatingBusy && !this.#heatingPipeReplacement && !this.readOnly ? html`<button type="button" class="heating-quality-status"
               @click=${() => { this.#document.selectedId = heatingManifold!.id; this.#document.selectedIds = new Set([heatingManifold!.id]); this.#render() }}>
-              Concept · ${heatingAudit.errors} fouten · ${heatingAudit.reviews} controles — bekijk
+              ${uiText('Draft ·', 'Concept ·')} ${heatingAudit.errors} ${uiText('errors ·', 'fouten ·')} ${heatingAudit.reviews} ${uiText('checks — review', 'controles — bekijk')}
             </button>` : ''}
             <div
               class="grid"
@@ -5711,26 +5712,26 @@ export class CadleApp extends LiteElement {
             <div
               class="zoom-controls"
               role="group"
-              aria-label="Zoom controls">
+              aria-label="${uiText('Zoom controls', 'Zoomregelaars')}">
               <button
                 type="button"
-                aria-label="Zoom out"
-                title="Zoom out"
+                aria-label="${uiText('Zoom out', 'Uitzoomen')}"
+                title="${uiText('Zoom out', 'Uitzoomen')}"
                 @click=${this.#zoomOut}>
                 <custom-icon icon="zoom_out"></custom-icon>
               </button>
-              <output aria-label="Current zoom">${Math.round(zoom * 100)}%</output>
+              <output aria-label="${uiText('Current zoom', 'Huidige zoom')}">${Math.round(zoom * 100)}%</output>
               <button
                 type="button"
-                aria-label="Zoom in"
-                title="Zoom in"
+                aria-label="${uiText('Zoom in', 'Inzoomen')}"
+                title="${uiText('Zoom in', 'Inzoomen')}"
                 @click=${this.#zoomIn}>
                 <custom-icon icon="zoom_in"></custom-icon>
               </button>
               <button
                 type="button"
-                aria-label="Fit page"
-                title="Fit page"
+                aria-label="${uiText('Fit page', 'Blad passend maken')}"
+                title="${uiText('Fit page', 'Blad passend maken')}"
                 @click=${this.#fitViewport}>
                 <custom-icon icon="zoom_in_map"></custom-icon>
               </button>
@@ -5745,19 +5746,19 @@ export class CadleApp extends LiteElement {
                     <button
                       class="stage-context-menu-item"
                       data-stage-menu-action="copy">
-                      Copy
+                      ${uiText('Copy', 'Kopiëren')}
                     </button>
                     <button
                       class="stage-context-menu-item"
                       data-stage-menu-action="paste"
                       ?disabled=${!this.#nativeClipboard.length}>
-                      Paste
+                      ${uiText('Paste', 'Plakken')}
                     </button>
                     <button
                       class="stage-context-menu-item"
                       data-stage-menu-action="delete"
                       ?disabled=${!this.#selectedShapeIds().length}>
-                      Delete
+                      ${uiText('Delete', 'Verwijderen')}
                     </button>
                     <button
                       class="stage-context-menu-item"
@@ -5767,24 +5768,24 @@ export class CadleApp extends LiteElement {
                         selectedShape.kind === 'symbol' &&
                         this.#selectedShapeIds().length === 1
                       )}>
-                      Save symbol defaults
+                      ${uiText('Save symbol defaults', 'Standaardwaarden symbool bewaren')}
                     </button>
                     <button
                       class="stage-context-menu-item"
                       data-stage-menu-action="add-selection-to-catalog"
                       ?disabled=${!this.#selectedShapeIds().length}>
-                      Add selection to catalog
+                      ${uiText('Add selection to catalog', 'Selectie aan catalogus toevoegen')}
                     </button>
                     <button
                       class="stage-context-menu-item"
                       data-stage-menu-action="replace-selection-in-catalog"
                       ?disabled=${!this.#selectedShapeIds().length}>
-                      Replace catalog symbol
+                      ${uiText('Replace catalog symbol', 'Catalogussymbool vervangen')}
                     </button>
                     <button
                       class="stage-context-menu-item"
                       data-stage-menu-action="toggle-transform">
-                      Transform
+                      ${uiText('Transform', 'Transformeren')}
                     </button>
                     ${this.#stageContextSubmenu === 'transform'
                       ? html`
@@ -5792,44 +5793,44 @@ export class CadleApp extends LiteElement {
                             class="stage-context-menu-item stage-context-subitem"
                             data-stage-menu-action="flip-horizontal"
                             ?disabled=${!this.#selectedShapeIds().length}>
-                            Flip horizontal
+                            ${uiText('Flip horizontal', 'Horizontaal spiegelen')}
                           </button>
                           <button
                             class="stage-context-menu-item stage-context-subitem"
                             data-stage-menu-action="flip-vertical"
                             ?disabled=${!this.#selectedShapeIds().length}>
-                            Flip vertical
+                            ${uiText('Flip vertical', 'Verticaal spiegelen')}
                           </button>
                           <button
                             class="stage-context-menu-item stage-context-subitem"
                             data-stage-menu-action="rotate-left"
                             ?disabled=${!this.#selectedShapeIds().length}>
-                            Rotate left
+                            ${uiText('Rotate left', 'Links draaien')}
                           </button>
                           <button
                             class="stage-context-menu-item stage-context-subitem"
                             data-stage-menu-action="rotate-right"
                             ?disabled=${!this.#selectedShapeIds().length}>
-                            Rotate right
+                            ${uiText('Rotate right', 'Rechts draaien')}
                           </button>
                           <button
                             class="stage-context-menu-item stage-context-subitem"
                             data-stage-menu-action="scale-up"
                             ?disabled=${!this.#selectedShapeIds().length}>
-                            Scale up
+                            ${uiText('Scale up', 'Vergroten')}
                           </button>
                           <button
                             class="stage-context-menu-item stage-context-subitem"
                             data-stage-menu-action="scale-down"
                             ?disabled=${!this.#selectedShapeIds().length}>
-                            Scale down
+                            ${uiText('Scale down', 'Verkleinen')}
                           </button>
                         `
                       : nothing}
                     <button
                       class="stage-context-menu-item"
                       data-stage-menu-action="toggle-arrange">
-                      Arrange
+                      ${uiText('Arrange', 'Schikken')}
                     </button>
                     ${this.#stageContextSubmenu === 'arrange'
                       ? html`
@@ -5837,13 +5838,13 @@ export class CadleApp extends LiteElement {
                             class="stage-context-menu-item stage-context-subitem"
                             data-stage-menu-action="group"
                             ?disabled=${this.#selectedShapeIds().length < 2}>
-                            Group
+                            ${uiText('Group', 'Groeperen')}
                           </button>
                           <button
                             class="stage-context-menu-item stage-context-subitem"
                             data-stage-menu-action="ungroup"
                             ?disabled=${!this.#selectedGroupIds().length}>
-                            Ungroup
+                            ${uiText('Ungroup', 'Groep opheffen')}
                           </button>
                         `
                       : nothing}
@@ -5851,7 +5852,7 @@ export class CadleApp extends LiteElement {
                       class="stage-context-menu-item"
                       data-stage-menu-action="flip-side"
                       ?disabled=${!(selectedShape && (selectedShape.kind === 'door' || selectedShape.kind === 'gate'))}>
-                      Flip side
+                      ${uiText('Flip side', 'Zijde wisselen')}
                     </button>
                   </div>
                 `
@@ -5861,12 +5862,12 @@ export class CadleApp extends LiteElement {
                   <div class="catalog-dialog-backdrop">
                     <div class="catalog-dialog">
                       <h3>
-                        ${this.#catalogDialogMode === 'replace' ? 'Replace catalog symbol' : 'Add selection to catalog'}
+                        ${this.#catalogDialogMode === 'replace' ? uiText('Replace catalog symbol', 'Catalogussymbool vervangen') : uiText('Add selection to catalog', 'Selectie aan catalogus toevoegen')}
                       </h3>
                       ${this.#catalogDialogMode === 'replace'
                         ? html`
                             <label>
-                              Existing symbol
+                              ${uiText('Existing symbol', 'Bestaand symbool')}
                               <select
                                 .value=${this.#catalogDialogTargetPath}
                                 @change=${(event: Event) => {
@@ -5896,7 +5897,7 @@ export class CadleApp extends LiteElement {
                           `
                         : html`
                             <label>
-                              Symbol name
+                              ${uiText('Symbol name', 'Symboolnaam')}
                               <input
                                 type="text"
                                 .value=${this.#catalogDialogName}
@@ -5906,7 +5907,7 @@ export class CadleApp extends LiteElement {
                                 }} />
                             </label>
                             <label>
-                              Folder (optional)
+                              ${uiText('Folder (optional)', 'Map (optioneel)')}
                               <select
                                 .value=${this.#catalogDialogFolder}
                                 @change=${(event: Event) => {
@@ -5918,14 +5919,14 @@ export class CadleApp extends LiteElement {
                                   }
                                   this.#renderPreviewOnly()
                                 }}>
-                                <option value="">No folder</option>
+                                <option value="">${uiText('No folder', 'Geen map')}</option>
                                 ${this.#catalogDialogFolderOptions.map(
                                   (folder) => html`<option value=${folder}>${folder}</option>`
                                 )}
                               </select>
                             </label>
                             <label>
-                              Category
+                              ${uiText('Category', 'Categorie')}
                               <select
                                 .value=${this.#catalogDialogCategory}
                                 @change=${(event: Event) => {
@@ -5943,13 +5944,13 @@ export class CadleApp extends LiteElement {
                           type="button"
                           class="stage-context-menu-item"
                           @click=${this.#closeCatalogDialog}>
-                          Cancel
+                          ${uiText('Cancel', 'Annuleren')}
                         </button>
                         <button
                           type="button"
                           class="stage-context-menu-item"
                           @click=${this.#saveCatalogDialog}>
-                          ${this.#catalogDialogMode === 'replace' ? 'Replace' : 'Add'}
+                          ${this.#catalogDialogMode === 'replace' ? uiText('Replace', 'Vervangen') : uiText('Add', 'Toevoegen')}
                         </button>
                       </div>
                     </div>
@@ -5997,14 +5998,14 @@ export class CadleApp extends LiteElement {
       Math.max(...boxes.map((box) => box.y + box.height)) - Math.min(...boxes.map((box) => box.y)) > area.height)
     return svg`<g class="onewire-connection-issues" data-issue-count=${this.#issueCache.length} pointer-events="none" aria-label="Losse aansluitingen">
       ${this.#issueCache.map((issue) => svg`<g data-wire-id=${issue.shapeId} data-endpoint=${issue.endpoint}>
-        <title>${issue.nearby ? 'Aansluiting net gemist' : 'Los draaduiteinde'}</title>
+        <title>${issue.nearby ? uiText('Missed connection', 'Aansluiting net gemist') : uiText('Loose wire end', 'Los draaduiteinde')}</title>
         ${issue.nearby ? svg`<line x1=${issue.point.x} y1=${issue.point.y} x2=${issue.nearby.x} y2=${issue.nearby.y}
           stroke="#d97706" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>` : nothing}
         <circle cx=${issue.point.x} cy=${issue.point.y} r="6" fill="#ffffff" fill-opacity="0.85"
           stroke=${issue.nearby ? '#d97706' : '#dc2626'} stroke-width="1.5" vector-effect="non-scaling-stroke"/>
       </g>`)}
       ${this.#issueCache.length || tooLarge ? svg`<text class="connection-guidance" x=${area.x + 12} y=${area.y + 24}
-        fill="#92400e" stroke="none" font-size="18">${tooLarge ? 'Tekening past niet op dit blad. Verdeel de te brede kring.' : `${this.#issueCache.length} losse aansluiting${this.#issueCache.length === 1 ? '' : 'en'}`}</text>` : nothing}
+        fill="#92400e" stroke="none" font-size="18">${tooLarge ? uiText('Drawing does not fit. Split the wide circuit.', 'Tekening past niet op dit blad. Verdeel de te brede kring.') : `${this.#issueCache.length} losse aansluiting${this.#issueCache.length === 1 ? '' : 'en'}`}</text>` : nothing}
     </g>`
   }
 
@@ -6012,14 +6013,14 @@ export class CadleApp extends LiteElement {
     const report = this.#automaticHeatingDiagnostic
     if (!report) return ''
     return html`<details class="heating-diagnostic" open>
-      <summary>Ruimteberekening · ${report.areaM2.toFixed(1)} m² · 1:${report.scale}</summary>
-      <p>Ø${report.diameterMm} · h.o.h. ${report.spacingMm} mm · maximaal ${report.maxCircuitLengthM} m per kring, inclusief aansluitingen en reserve.</p>
-      <div class="heating-diagnostic-scroll"><table><thead><tr><th>Ruimte</th><th>Vrije vloer</th><th>Buisraming*</th><th>Deelkringen in zone**</th></tr></thead><tbody>
+      <summary>${uiText('Room calculations ·', 'Ruimteberekening ·')} ${report.areaM2.toFixed(1)} m² · 1:${report.scale}</summary>
+      <p>Ø${report.diameterMm} · h.o.h. ${report.spacingMm} ${uiText('mm · maximum', 'mm · maximaal')} ${report.maxCircuitLengthM} ${uiText('m per circuit, including connections and spare.', 'm per kring, inclusief aansluitingen en reserve.')}</p>
+      <div class="heating-diagnostic-scroll"><table><thead><tr><th>${uiText('Room', 'Ruimte')}</th><th>${uiText('Clear floor area', 'Vrije vloer')}</th><th>${uiText('Estimated pipe*', 'Buisraming*')}</th><th>${uiText('Circuits in zone**', 'Deelkringen in zone**')}</th></tr></thead><tbody>
         ${report.rooms.map((room) => html`<tr><td><button type="button" aria-pressed=${this.#heatingDiagnosticRoom === room.key} @click=${() => { this.#heatingDiagnosticRoom = this.#heatingDiagnosticRoom === room.key ? null : room.key; this.#render() }}>${room.name}</button></td><td>${room.areaM2.toFixed(1)} m²</td><td>${room.estimatedFloorPipeM.toFixed(0)} m</td><td title=${room.zoneName}>${room.candidateCircuits}</td></tr>`)}
       </tbody></table></div>
-      <p>* Oppervlakte / legafstand, zonder aansluitingen. ** Een gedeelde zone kan bij meerdere ruimtes staan; deze aantallen niet optellen. Klik op een ruimte om haar plaats op het plan te markeren.</p>
+      <p>${uiText('* Area divided by spacing, excluding connections. ** A shared zone may appear in several rooms. Do not add these counts. Select a room to locate it on the plan.', '* Oppervlakte / legafstand, zonder aansluitingen. ** Een gedeelde zone kan bij meerdere ruimtes staan; deze aantallen niet optellen. Klik op een ruimte om haar plaats op het plan te markeren.')}</p>
       ${report.issues.map((issue) => html`<p>${issue.message}</p>`)}
-      <button type="button" @click=${() => this.#download('vloerverwarming-diagnose.json', JSON.stringify({ report, settings: this.#automaticHeatingRetry?.settings, position: this.#automaticHeatingRetry?.point, drawing: this.#nativeDocumentState() }, null, 2), 'application/json;charset=utf-8')}>Diagnose downloaden</button>
+      <button type="button" @click=${() => this.#download('vloerverwarming-diagnose.json', JSON.stringify({ report, settings: this.#automaticHeatingRetry?.settings, position: this.#automaticHeatingRetry?.point, drawing: this.#nativeDocumentState() }, null, 2), 'application/json;charset=utf-8')}>${uiText('Download diagnostics', 'Diagnose downloaden')}</button>
     </details>`
   }
 
@@ -6221,12 +6222,12 @@ export class CadleApp extends LiteElement {
     const length = connectionSegments(reference).reduce((sum, segment) => sum + Math.hypot(segment.end.x - segment.start.x, segment.end.y - segment.start.y), 0)
     if (length <= 0) return
     const values = await globalThis.cadleShell.requestInput({
-      title: 'Planschaal kalibreren',
-      description: 'Vul de werkelijke lengte van de geselecteerde muur of lijn in. Het hele plan wordt daarop aangepast; symbolen en tekst behouden hun papiergrootte.',
-      submitLabel: 'Kalibreren',
+      title: uiText('Calibrate drawing scale', 'Planschaal kalibreren'),
+      description: uiText('Enter the actual length of the selected wall or line. The whole plan updates while symbols and text retain their printed sizes.', 'Vul de werkelijke lengte van de geselecteerde muur of lijn in. Het hele plan wordt daarop aangepast; symbolen en tekst behouden hun papiergrootte.'),
+      submitLabel: uiText('Calibrate', 'Kalibreren'),
       fields: [
-        { name: 'length', label: 'Werkelijke lengte (m)', type: 'number', step: 'any', min: 0.001, required: true, placeholder: 'Bijv. 5' },
-        { name: 'scale', label: 'Planschaal', value: String(this.#drawingScale ?? DEFAULT_DRAWING_SCALE), required: true,
+        { name: 'length', label: uiText('Actual length (m)', 'Werkelijke lengte (m)'), type: 'number', step: 'any', min: 0.001, required: true, placeholder: uiText('e.g. 5', 'Bijv. 5') },
+        { name: 'scale', label: uiText('Drawing scale', 'Planschaal'), value: String(this.#drawingScale ?? DEFAULT_DRAWING_SCALE), required: true,
           options: [{ label: '1:50', value: '50' }, { label: '1:100', value: '100' }] }
       ]
     })
@@ -6257,7 +6258,7 @@ export class CadleApp extends LiteElement {
     const previousBreaker = groupId ? this.#document.shapes.find((shape): shape is SymbolShape =>
       shape.kind === 'symbol' && shape.groupId === groupId && shape.name === 'PV automaat') : undefined
     if (groupId && this.#document.shapes.some((shape) => shape.groupId === groupId && shape.locked)) {
-      globalThis.alert('Ontgrendel de PV-installatie voordat je deze bijwerkt.')
+      globalThis.alert(uiText('Unlock the PV installation before editing.', 'Ontgrendel de PV-installatie voordat je deze bijwerkt.'))
       return
     }
     const rails = this.#document.shapes.filter((shape): shape is LineShape =>
@@ -6268,7 +6269,7 @@ export class CadleApp extends LiteElement {
     })
     if (!result) return
     if (pageKey !== this.#pageKey || project !== this.#project || this.readOnly) {
-      globalThis.alert('De actieve pagina is gewijzigd. Open de PV-installatie opnieuw op het gewenste blad.')
+      globalThis.alert(uiText('Active page changed. Reopen PV installation on the desired page.', 'De actieve pagina is gewijzigd. Open de PV-installatie opnieuw op het gewenste blad.'))
       return
     }
     if (result.newEquipment) {
@@ -6307,14 +6308,14 @@ export class CadleApp extends LiteElement {
         this.#render()
         return
       }
-      globalThis.alert('Geen vrije ruimte voor de panelen op dit blad. Bestaande onderdelen en DC-aansluitingen zijn niet verplaatst.')
+      globalThis.alert(uiText('No room for panels here. Existing components and DC connections have not moved.', 'Geen vrije ruimte voor de panelen op dit blad. Bestaande onderdelen en DC-aansluitingen zijn niet verplaatst.'))
       return
     }
     let rail = result.railId ? occupied.find((shape): shape is LineShape =>
       shape.id === result.railId && this.#isKamrailShape(shape) && !shape.locked) : undefined
     const newRail = !result.railId
     if (!rail && !newRail) {
-      globalThis.alert('De gekozen kamrail is niet meer beschikbaar.')
+      globalThis.alert(uiText('Selected busbar no longer available.', 'De gekozen kamrail is niet meer beschikbaar.'))
       return
     }
     rail ??= { id: nextShapeId(), kind: 'line', start: { x: area.x + 40, y: area.y + 40 },
@@ -6333,7 +6334,7 @@ export class CadleApp extends LiteElement {
       dx = solarInstallationPlacement(generated, occupied, rail, area)
     }
     if (dx === undefined) {
-      globalThis.alert('Geen vrije ruimte voor de PV-installatie op dit blad. Gebruik een vrij blad of vergroot het papierformaat. Bestaande kringen zijn niet verplaatst.')
+      globalThis.alert(uiText('No room for the PV installation. Choose an empty page or larger paper. Existing circuits have not moved.', 'Geen vrije ruimte voor de PV-installatie op dit blad. Gebruik een vrij blad of vergroot het papierformaat. Bestaande kringen zijn niet verplaatst.'))
       return
     }
     const added = generated.map((shape) => translateShape(shape, dx, 0))
@@ -6356,7 +6357,7 @@ export class CadleApp extends LiteElement {
     if (pending.pageKey !== this.#pageKey || pending.project !== this.#project || this.readOnly) {
       this.#pendingSolarPlacement = null
       this.#activateTool('select')
-      globalThis.alert('De actieve pagina is gewijzigd. Start de PV-installatie opnieuw op het gewenste blad.')
+      globalThis.alert(uiText('Active page changed. Restart PV placement on the desired page.', 'De actieve pagina is gewijzigd. Start de PV-installatie opnieuw op het gewenste blad.'))
       return true
     }
 
@@ -6374,7 +6375,7 @@ export class CadleApp extends LiteElement {
           !shape.hidden && !shape.locked)
         : undefined
       if (pending.railId && !rail) {
-        globalThis.alert('De gekozen kamrail is niet meer beschikbaar. Open de PV-installatie opnieuw.')
+        globalThis.alert(uiText('Selected busbar unavailable. Reopen PV installation.', 'De gekozen kamrail is niet meer beschikbaar. Open de PV-installatie opnieuw.'))
         this.#pendingSolarPlacement = null
         this.#activateTool('select')
         return true
@@ -6383,7 +6384,7 @@ export class CadleApp extends LiteElement {
       if (rail) {
         tap = this.#closestPointOnSegment(point, rail.start, rail.end)
         if (Math.hypot(point.x - tap.x, point.y - tap.y) > 72) {
-          globalThis.alert('Klik op de geselecteerde kamrail om de PV-installatie te plaatsen.')
+          globalThis.alert(uiText('Click the selected busbar to place the PV installation.', 'Klik op de geselecteerde kamrail om de PV-installatie te plaatsen.'))
           return true
         }
       } else {
@@ -6413,7 +6414,7 @@ export class CadleApp extends LiteElement {
       dx = solarInstallationPlacement(generated, occupied, rail, area, tap.x)
     }
     if (dx === undefined) {
-      globalThis.alert('Geen vrije ruimte bij deze plaats. Kies een andere plek of vergroot het papierformaat. Bestaande onderdelen zijn niet verplaatst.')
+      globalThis.alert(uiText('No room here. Choose a different location or larger paper. Existing components have not moved.', 'Geen vrije ruimte bij deze plaats. Kies een andere plek of vergroot het papierformaat. Bestaande onderdelen zijn niet verplaatst.'))
       return true
     }
 
@@ -6611,7 +6612,7 @@ export class CadleApp extends LiteElement {
         else this.#render()
         return
       case 'onewire-realign':
-        if (!this.#realignExistingOneWire()) window.alert('No one-wire elements to realign on this page.')
+        if (!this.#realignExistingOneWire()) window.alert(uiText('No one-wire elements to realign on this page.', 'Geen eendraadselementen om opnieuw uit te lijnen.'))
         return
       case 'focus-selection':
         this.#focusSelection()
@@ -6620,7 +6621,7 @@ export class CadleApp extends LiteElement {
         this.#download('cadle-drawing.json', this.#serialize(), 'application/json;charset=utf-8')
         return
       case 'export-pdf':
-        void globalThis.cadleShell.exportProjectPdf().catch(() => window.alert('Unable to export PDF'))
+        void globalThis.cadleShell.exportProjectPdf().catch(() => window.alert(uiText('Unable to export PDF', 'PDF exporteren mislukt')))
         return
       case 'print-svg':
         void this.#printSvg().catch(() => window.alert('Unable to print SVG'))
@@ -6629,7 +6630,7 @@ export class CadleApp extends LiteElement {
         this.shadowRoot?.querySelector<HTMLInputElement>('.file-input')?.click()
         return
       case 'clear':
-        if (!window.confirm('Clear the drawing?')) return
+        if (!window.confirm(uiText('Clear the drawing?', 'Tekening wissen?'))) return
         this.#document.shapes = []
         this.#document.selectedId = null
         this.#draft = null
@@ -6718,31 +6719,31 @@ export class CadleApp extends LiteElement {
     try {
       const grid = buildHeatingGrid(this.#document.shapes, this.#drawingScale ?? DEFAULT_DRAWING_SCALE, 200, point, undefined, { includeClosedRooms: true })
       const region = grid.rooms.find((room) => room.id === grid.room[grid.index(point)])
-      if (!region) throw new Error('Klik binnen een gesloten ruimte. Controleer de muren en deuropeningen.')
+      if (!region) throw new Error(uiText('Click inside an enclosed room. Check walls and doorways.', 'Klik binnen een gesloten ruimte. Controleer de muren en deuropeningen.'))
       const existing = roomLabelInRegion(this.#document.shapes, grid, region.id)
       const values = await globalThis.cadleShell.requestInput({
-        title: existing ? 'Ruimte wijzigen' : 'Ruimte benoemen', submitLabel: 'Ruimte bewaren',
-        description: 'De ID en naam verschijnen op het plan en in het kringenoverzicht.',
+        title: existing ? uiText('Edit room', 'Ruimte wijzigen') : uiText('Name room', 'Ruimte benoemen'), submitLabel: uiText('Save room', 'Ruimte bewaren'),
+        description: uiText('ID and name appear on the plan and in the circuit overview.', 'De ID en naam verschijnen op het plan en in het kringenoverzicht.'),
         fields: [
-          { name: 'roomId', label: 'Ruimte-ID', value: existing?.roomLabel.id ?? nextRoomLabelId(this.#document.shapes), required: true, maxLength: 32 },
-          { name: 'roomName', label: 'Ruimtenaam', value: existing?.roomLabel.name ?? (/^Ruimte \d+$/.test(region.name) ? '' : region.name), required: true, maxLength: 100 }
+          { name: 'roomId', label: uiText('Room ID', 'Ruimte-ID'), value: existing?.roomLabel.id ?? nextRoomLabelId(this.#document.shapes), required: true, maxLength: 32 },
+          { name: 'roomName', label: uiText('Room name', 'Ruimtenaam'), value: existing?.roomLabel.name ?? (/^Ruimte \d+$/.test(region.name) ? '' : region.name), required: true, maxLength: 100 }
         ],
         validate: (values) => {
-          if (!values.roomId?.trim() || !values.roomName?.trim()) return 'Vul een ruimte-ID en naam in.'
-          if (values.roomId.length > 32 || values.roomName.length > 100) return 'Gebruik maximaal 32 tekens voor de ID en 100 voor de naam.'
+          if (!values.roomId?.trim() || !values.roomName?.trim()) return uiText('Enter a room ID and name.', 'Vul een ruimte-ID en naam in.')
+          if (values.roomId.length > 32 || values.roomName.length > 100) return uiText('Use up to 32 characters for the ID and 100 for the name.', 'Gebruik maximaal 32 tekens voor de ID en 100 voor de naam.')
           return this.#document.shapes.some((shape) => isRoomLabel(shape) && shape.id !== existing?.id &&
-            shape.roomLabel.id.toUpperCase() === values.roomId.trim().toUpperCase()) ? 'Deze ruimte-ID is al in gebruik.' : null
+            shape.roomLabel.id.toUpperCase() === values.roomId.trim().toUpperCase()) ? uiText('Room ID already in use.', 'Deze ruimte-ID is al in gebruik.') : null
         }
       })
       if (!values || job !== this.#roomLabelJob || pageKey !== this.#pageKey || project !== this.#project) return
-      if (signature !== JSON.stringify(this.#document.shapes)) throw new Error('De tekening is gewijzigd. Klik opnieuw in de ruimte.')
+      if (signature !== JSON.stringify(this.#document.shapes)) throw new Error(uiText('Drawing changed. Click inside the room again.', 'De tekening is gewijzigd. Klik opnieuw in de ruimte.'))
       const result = assignRoomLabel(this.#document.shapes, grid, point, { id: values.roomId, name: values.roomName }, nextShapeId)
       this.#document.shapes = result.shapes
       this.#document.selectedId = result.annotation.id
       this.#document.selectedIds = new Set([result.annotation.id])
       this.#pushHistory()
     } catch (error) {
-      if (job === this.#roomLabelJob) this.#roomLabelError = error instanceof Error ? error.message : 'De ruimte kon niet worden benoemd.'
+      if (job === this.#roomLabelJob) this.#roomLabelError = error instanceof Error ? error.message : uiText('Could not name room.', 'De ruimte kon niet worden benoemd.')
     } finally {
       if (job === this.#roomLabelJob) { this.#roomLabelBusy = false; this.#render() }
     }
@@ -6783,17 +6784,17 @@ export class CadleApp extends LiteElement {
     const previous = pending?.settings ?? this.#automaticHeatingSettings
     if (!previous) return
     const page = this.#pageKey
-    const values = await globalThis.cadleShell.requestInput({ title: 'Verdelerinstellingen', submitLabel: retry ? 'Opnieuw berekenen' : 'Toepassen', fields: [
-      { name: 'capacity', label: 'Beschikbare verdelergroepen', type: 'number', min: 1, max: 24, value: String(previous.capacity ?? 12), required: true },
-      { name: 'allowExtraCircuit', label: 'Eén extra kring', value: previous.allowExtraCircuit ? 'yes' : 'no', options: [{ value: 'yes', label: 'Toevoegen als dat een beter plan geeft' }, { value: 'no', label: 'Binnen het ingestelde aantal blijven' }] },
-      { name: 'allowLongerCircuits', label: 'Langere kringen', value: previous.allowLongerCircuits ? 'yes' : 'no', options: [{ value: 'yes', label: 'Tot 120 m als laatste terugval' }, { value: 'no', label: 'De ingestelde lengtegrens aanhouden' }] },
-      { name: 'allowWallPassages', label: 'Muurdoorvoeren', value: previous.allowWallPassages !== false ? 'yes' : 'no', options: [{ value: 'yes', label: 'Beperkt, bij een grote omweg via deuren' }, { value: 'no', label: 'Alleen bestaande doorgangen' }] },
-      { name: 'edgeMm', label: 'Randafstand tot muren (mm)', type: 'number', min: 0, max: 1000, value: String(previous.edgeMm ?? 100), required: true, description: 'Afstand voor de verwarmingslussen. De aansluitbuizen zoeken doorgangen en houden rekening met de beschikbare ruimte.' },
-      { name: 'heatSourceRoom', label: 'Ruimte van de verdeler', value: previous.heatSourceRoom === false ? 'no' : 'yes', options: [{ value: 'no', label: 'Alleen doorvoer, geen eigen verwarmingslus' }, { value: 'yes', label: 'Ook verwarmen' }] },
-      { name: 'shareSmallRooms', label: 'Kleine aangrenzende ruimtes', value: previous.shareSmallRooms ? 'yes' : 'no', options: [{ value: 'yes', label: 'Mogen een kring delen' }, { value: 'no', label: 'Afzonderlijke kringen' }] },
-      { name: 'manifoldSide', label: 'Aansluitzijde verdeler', value: previous.manifoldSide ?? 'auto', options: [{ value: 'auto', label: 'Automatisch richting doorgang' }, { value: 'top', label: 'Bovenkant op plan' }, { value: 'bottom', label: 'Onderkant op plan' }] },
-      { name: 'maxCircuitLengthM', label: 'Maximale kringlengte incl. aansluitingen (m)', type: 'number', min: 20, max: 300, value: String(previous.design?.maxCircuitLengthM ?? 100), required: true, description: 'Alleen aanpassen volgens het gekozen buisproduct en de hydraulische berekening.' },
-      ...(readHeatingPipeProfiles().length ? [{ name: 'profile', label: 'Buisprofiel', value: '', options: [{ value: '', label: 'Huidige productgegevens behouden' }, ...readHeatingPipeProfiles().map((p) => ({ value: p.id, label: p.name }))] }] : [])
+    const values = await globalThis.cadleShell.requestInput({ title: uiText('Manifold settings', 'Verdelerinstellingen'), submitLabel: retry ? uiText('Recalculate', 'Opnieuw berekenen') : uiText('Apply', 'Toepassen'), fields: [
+      { name: 'capacity', label: uiText('Available manifold outlets', 'Beschikbare verdelergroepen'), type: 'number', min: 1, max: 24, value: String(previous.capacity ?? 12), required: true },
+      { name: 'allowExtraCircuit', label: uiText('One extra circuit', 'Eén extra kring'), value: previous.allowExtraCircuit ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('Add if it improves the layout', 'Toevoegen als dat een beter plan geeft') }, { value: 'no', label: uiText('Stay within the selected count', 'Binnen het ingestelde aantal blijven') }] },
+      { name: 'allowLongerCircuits', label: uiText('Longer circuits', 'Langere kringen'), value: previous.allowLongerCircuits ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('Up to 120 m as a last resort', 'Tot 120 m als laatste terugval') }, { value: 'no', label: uiText('Keep the selected length limit', 'De ingestelde lengtegrens aanhouden') }] },
+      { name: 'allowWallPassages', label: uiText('Wall penetrations', 'Muurdoorvoeren'), value: previous.allowWallPassages !== false ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('Limited use for long detours via doors', 'Beperkt, bij een grote omweg via deuren') }, { value: 'no', label: uiText('Existing openings only', 'Alleen bestaande doorgangen') }] },
+      { name: 'edgeMm', label: uiText('Wall clearance (mm)', 'Randafstand tot muren (mm)'), type: 'number', min: 0, max: 1000, value: String(previous.edgeMm ?? 100), required: true, description: uiText('Clearance for heating loops. Connections use openings and account for available space.', 'Afstand voor de verwarmingslussen. De aansluitbuizen zoeken doorgangen en houden rekening met de beschikbare ruimte.') },
+      { name: 'heatSourceRoom', label: uiText('Manifold room', 'Ruimte van de verdeler'), value: previous.heatSourceRoom === false ? 'no' : 'yes', options: [{ value: 'no', label: uiText('Connections only, no dedicated loop', 'Alleen doorvoer, geen eigen verwarmingslus') }, { value: 'yes', label: uiText('Heat this room too', 'Ook verwarmen') }] },
+      { name: 'shareSmallRooms', label: uiText('Small adjacent rooms', 'Kleine aangrenzende ruimtes'), value: previous.shareSmallRooms ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('May share a circuit', 'Mogen een kring delen') }, { value: 'no', label: uiText('Separate circuits', 'Afzonderlijke kringen') }] },
+      { name: 'manifoldSide', label: uiText('Manifold connection side', 'Aansluitzijde verdeler'), value: previous.manifoldSide ?? 'auto', options: [{ value: 'auto', label: uiText('Automatically towards opening', 'Automatisch richting doorgang') }, { value: 'top', label: uiText('Top of plan', 'Bovenkant op plan') }, { value: 'bottom', label: uiText('Bottom of plan', 'Onderkant op plan') }] },
+      { name: 'maxCircuitLengthM', label: uiText('Maximum circuit length including connections (m)', 'Maximale kringlengte incl. aansluitingen (m)'), type: 'number', min: 20, max: 300, value: String(previous.design?.maxCircuitLengthM ?? 100), required: true, description: uiText('Only adjust using the selected pipe specifications and hydraulic calculations.', 'Alleen aanpassen volgens het gekozen buisproduct en de hydraulische berekening.') },
+      ...(readHeatingPipeProfiles().length ? [{ name: 'profile', label: uiText('Pipe profile', 'Buisprofiel'), value: '', options: [{ value: '', label: uiText('Keep current product data', 'Huidige productgegevens behouden') }, ...readHeatingPipeProfiles().map((p) => ({ value: p.id, label: p.name }))] }] : [])
     ] })
     if (!values || page !== this.#pageKey) return
     const capacity = Number(values.capacity), edgeMm = Number(values.edgeMm)
@@ -6839,7 +6840,7 @@ export class CadleApp extends LiteElement {
       const existingManifold = this.#document.shapes.find((shape): shape is RectShape => shape.kind === 'rect' && shape.heating?.kind === 'manifold' && shape.heating.automatic)
       const oldPipes = this.#document.shapes.filter((shape): shape is RectShape => shape.kind === 'rect' && shape.heating?.kind === 'pipe' && shape.heating.automatic)
       const reflowCircuit = onlyCircuitId ? oldPipes.filter((pipe) => pipe.heating!.circuitId === onlyCircuitId) : undefined
-      if (onlyCircuitId && (!reflowCircuit?.length || reflowCircuit.some((p) => p.heating!.circuitLocked))) throw new Error('Maak de kring eerst los om de legafstand te wijzigen.')
+      if (onlyCircuitId && (!reflowCircuit?.length || reflowCircuit.some((p) => p.heating!.circuitLocked))) throw new Error(uiText('Unlock this circuit before changing spacing.', 'Maak de kring eerst los om de legafstand te wijzigen.'))
       const scope = onlyRoom ? heatingRoomScope(oldPipes.map((pipe) => pipe.heating!), onlyRoom) : undefined
       const locked = new Set(oldPipes.filter((pipe) => pipe.heating!.circuitLocked || (onlyCircuitId ? pipe.heating!.circuitId !== onlyCircuitId : settings.circuitSpacingMm?.[pipe.heating!.circuitId!] !== undefined || (scope && !scope.has(pipe.heating!.roomKey ?? '')))).map((pipe) => pipe.heating!.circuitId))
       const preserved = oldPipes.filter((pipe) => locked.has(pipe.heating!.circuitId))
@@ -6864,7 +6865,7 @@ export class CadleApp extends LiteElement {
           this.#automaticHeatingResume = () => {
             if (signature !== JSON.stringify(this.#nativeDocumentState())) {
               this.#cancelHeatingCalculation()
-              this.#automaticHeatingError = 'De tekening is gewijzigd. Bereken het legplan opnieuw met de aangepaste tekening.'
+              this.#automaticHeatingError = uiText('Drawing changed. Recalculate with the updated drawing.', 'De tekening is gewijzigd. Bereken het legplan opnieuw met de aangepaste tekening.')
               this.#render(); return
             }
             this.#automaticHeatingResume = null; this.#render(); resume()
@@ -6885,7 +6886,7 @@ export class CadleApp extends LiteElement {
         }
       })
       if (this.#automaticHeatingAbort !== controller || pageKey !== this.#pageKey || project !== this.#project) return
-      if (signature !== JSON.stringify(this.#nativeDocumentState())) throw new Error('De tekening is tijdens de berekening gewijzigd. Bereken het legplan opnieuw met de aangepaste tekening.')
+      if (signature !== JSON.stringify(this.#nativeDocumentState())) throw new Error(uiText('Drawing changed during calculation. Recalculate with the updated drawing.', 'De tekening is tijdens de berekening gewijzigd. Bereken het legplan opnieuw met de aangepaste tekening.'))
       const oldTables = Object.entries(this.#project.pages).filter(([, page]) => page.heatingScheduleOf === pageKey).sort((a, b) => (a[1].order ?? 0) - (b[1].order ?? 0))
       const tables = result.shapes.filter((shape) => shape.heating?.kind === 'table')
       for (const table of tables) table.heating!.sourcePageKey = pageKey
@@ -6912,7 +6913,7 @@ export class CadleApp extends LiteElement {
     } catch (error) {
       if (this.#automaticHeatingAbort !== controller || controller.signal.aborted) return
       this.#automaticHeatingDiagnostic = error instanceof HeatingPlanningFailure ? error.diagnostics : null
-      this.#automaticHeatingError = error instanceof Error ? error.message : 'Het legplan kon niet worden gemaakt.'
+      this.#automaticHeatingError = error instanceof Error ? error.message : uiText('Could not generate layout.', 'Het legplan kon niet worden gemaakt.')
       this.#activateTool('select')
     } finally {
       if (this.#automaticHeatingAbort === controller) {
@@ -7161,9 +7162,9 @@ export class CadleApp extends LiteElement {
 
     if (this.#tools.current === 'text') {
       const values = await globalThis.cadleShell.requestInput({
-        title: 'Add text',
-        submitLabel: 'Place text',
-        fields: [{ name: 'text', label: 'Text', type: 'textarea', preserveWhitespace: true, value: 'Label', required: true }]
+        title: uiText('Add text', 'Tekst toevoegen'),
+        submitLabel: uiText('Place text', 'Tekst plaatsen'),
+        fields: [{ name: 'text', label: uiText('Text', 'Tekst'), type: 'textarea', preserveWhitespace: true, value: 'Label', required: true }]
       })
       const value = values?.text
       if (!value?.trim()) return
@@ -7277,12 +7278,12 @@ export class CadleApp extends LiteElement {
 
         const defaultFamily = this.#normalizeBindingFamily(this.#oneWireBindingId) ?? 'A'
         const values = await globalThis.cadleShell.requestInput({
-          title: followUpKind ? 'Add breaker first' : 'Add breaker',
+          title: followUpKind ? uiText('Add breaker first', 'Eerst automaat toevoegen') : 'Add breaker',
           description: followUpKind
             ? `A ${followUpKind === 'switch' ? 'switch' : 'load'} must be connected after a breaker. Add the breaker here and Cadle will connect the selected component automatically.`
-            : 'Use a circuit family such as A, B or C. Leave it blank for an unlabelled breaker.',
+            : uiText('Use a circuit family such as A, B or C. Leave it blank for an unlabelled breaker.', 'Gebruik een kringletter zoals A, B of C. Laat leeg voor een automaat zonder label.'),
           submitLabel: 'Add breaker',
-          fields: [{ name: 'family', label: 'Circuit family', value: defaultFamily, placeholder: 'A' }]
+          fields: [{ name: 'family', label: uiText('Circuit family', 'Kringletter'), value: defaultFamily, placeholder: 'A' }]
         })
         const familyInput = values?.family
         if (familyInput === undefined) return

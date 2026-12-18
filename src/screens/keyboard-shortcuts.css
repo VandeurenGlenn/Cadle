@@ -21,17 +21,16 @@ flex-container {
   gap: 16px;
   overflow-y: auto;
   max-height: 80%;
-  min-width: 320px;
+  min-width: 0;
+  border: 1px solid var(--md-sys-color-outline-variant);
   max-width: 840px !important;
 }
 kbd {
-  background-color: #eee;
-  border-radius: 3px;
-  border: 1px solid #b4b4b4;
-  box-shadow:
-    0 1px 1px rgba(0, 0, 0, 0.2),
-    0 2px 0 0 rgba(255, 255, 255, 0.7) inset;
-  color: #333;
+  background-color: var(--md-sys-color-surface-container-high);
+  border-radius: 6px;
+  border: 1px solid var(--md-sys-color-outline);
+  box-shadow: none;
+  color: var(--md-sys-color-on-surface);
   display: inline-block;
   font-size: 0.85em;
   font-weight: 700;

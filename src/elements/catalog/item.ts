@@ -1,3 +1,5 @@
+import menuStyle from '../../ui/menu.css' with { type: 'css' }
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, html, customElement, property } from '@vandeurenglenn/lite'
 import styles from './styles/item.css' with { type: 'css' }
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js'
@@ -65,7 +67,7 @@ export class CatalogItem extends LiteElement {
   set headline(value: string) {
     if (value === this._headline) return
     this._headline = value
-    this.setAttribute('aria-label', `Place ${value}`)
+    this.setAttribute('aria-label', uiText(`Place ${value}`, `${value} plaatsen`))
     this.requestRender()
   }
 
@@ -75,7 +77,7 @@ export class CatalogItem extends LiteElement {
 
   private _headline: string = ''
 
-  static styles = [styles]
+  static styles = [styles, menuStyle]
 
   #openMagnifier = (event: MouseEvent | PointerEvent) => {
     if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
@@ -277,7 +279,7 @@ export class CatalogItem extends LiteElement {
       this._cardSvgPreview = preview.compact
     } catch (error) {
       if (request !== this.#previewRequest) return
-      console.error('Symboolvoorbeeld laden mislukt.', sourcePath, error)
+      console.error(uiText('Failed to load the symbol preview.', 'Symboolvoorbeeld laden mislukt.'), sourcePath, error)
       this._svgPreview = ''
       this._cardSvgPreview = ''
     } finally {
@@ -471,7 +473,7 @@ export class CatalogItem extends LiteElement {
             <custom-icon
               slot="start"
               icon="download"></custom-icon>
-            export symbol
+            ${uiText('export symbol', 'Symbool exporteren')}
           </custom-list-item>
         </custom-menu>
       </custom-dropdown>

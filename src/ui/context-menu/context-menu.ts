@@ -1,3 +1,5 @@
+import menuStyle from '../menu.css' with { type: 'css' }
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, html, customElement, property } from '@vandeurenglenn/lite'
 import styles from './context-menu.css' with { type: 'css' }
 import '@vandeurenglenn/lite-elements/menu.js'
@@ -70,7 +72,7 @@ export class Contextmenu extends LiteElement {
     this.hide()
   }
 
-  static styles = [styles]
+  static styles = [styles, menuStyle]
 
   render() {
     const canGroup = this.selectedCount > 1 || this.currentTarget?.type === 'activeSelection'
@@ -91,7 +93,7 @@ export class Contextmenu extends LiteElement {
                 <custom-icon
                   slot="start"
                   icon="group"></custom-icon>
-                group
+                ${uiText('group', 'groeperen')}
               </custom-list-item>`
             : ''}
           ${canUngroup
@@ -101,7 +103,7 @@ export class Contextmenu extends LiteElement {
                 <custom-icon
                   slot="start"
                   icon="ungroup"></custom-icon>
-                ungroup
+                ${uiText('ungroup', 'groep opheffen')}
               </custom-list-item>`
             : ''}
           <custom-list-item
@@ -111,7 +113,7 @@ export class Contextmenu extends LiteElement {
             <custom-icon
               slot="start"
               icon=${flipOpen ? 'keyboard_arrow_up' : 'keyboard_arrow_down'}></custom-icon>
-            flip
+            ${uiText('flip', 'spiegelen')}
           </custom-list-item>
           <custom-list-item
             class="submenu-item ${flipOpen ? '' : 'submenu-hidden'}"
@@ -121,7 +123,7 @@ export class Contextmenu extends LiteElement {
             <custom-icon
               slot="start"
               icon="flip"></custom-icon>
-            mirror horizontal
+            ${uiText('mirror horizontal', 'horizontaal spiegelen')}
           </custom-list-item>
           <custom-list-item
             class="submenu-item ${flipOpen ? '' : 'submenu-hidden'}"
@@ -131,7 +133,7 @@ export class Contextmenu extends LiteElement {
             <custom-icon
               slot="start"
               icon="flip"></custom-icon>
-            mirror vertical
+            ${uiText('mirror vertical', 'verticaal spiegelen')}
           </custom-list-item>
           <custom-list-item
             class="submenu-toggle"
@@ -140,7 +142,7 @@ export class Contextmenu extends LiteElement {
             <custom-icon
               slot="start"
               icon=${rotateOpen ? 'keyboard_arrow_up' : 'keyboard_arrow_down'}></custom-icon>
-            rotate
+            ${uiText('rotate', 'draaien')}
           </custom-list-item>
           <custom-list-item
             class="submenu-item ${rotateOpen ? '' : 'submenu-hidden'}"
@@ -150,7 +152,7 @@ export class Contextmenu extends LiteElement {
             <custom-icon
               slot="start"
               icon="rotate_left"></custom-icon>
-            rotate left
+            ${uiText('rotate left', 'links draaien')}
           </custom-list-item>
           <custom-list-item
             class="submenu-item ${rotateOpen ? '' : 'submenu-hidden'}"
@@ -160,7 +162,7 @@ export class Contextmenu extends LiteElement {
             <custom-icon
               slot="start"
               icon="rotate_right"></custom-icon>
-            rotate right
+            ${uiText('rotate right', 'rechts draaien')}
           </custom-list-item>
         </custom-menu>
       </custom-dropdown>

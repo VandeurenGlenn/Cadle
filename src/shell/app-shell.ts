@@ -1,3 +1,4 @@
+import { uiText } from '../preferences/language.js'
 import { LiteElement, html, property, customElement, query, listen } from '@vandeurenglenn/lite'
 import { shellStyles } from './styles.js'
 import { ref } from 'lit/directives/ref.js'
@@ -479,7 +480,7 @@ export class AppShell extends LiteElement {
     this.previousProjectKey = resumeProject
     this.previousPageKey = resumePage
     const projectEntry = this.projects.find(([key]) => key === resumeProject)
-    this.previousProjectName = projectEntry?.[1] ?? 'Previous project'
+    this.previousProjectName = projectEntry?.[1] ?? uiText('Previous project', 'Vorig project')
     this.showReopenPreviousProjectPrompt = true
     pubsub.publish('shell.reopen-previous-project-prompt', {
       open: true,
@@ -628,8 +629,8 @@ export class AppShell extends LiteElement {
       const app = this.shadowRoot?.querySelector('.linked-editor-pane cadle-app') as NativeAppElement | null
       await app?.loadReadOnlyPage?.(projectKey, key)
     } catch (error) {
-      console.error('Vergelijkingsblad laden mislukt.', error)
-      globalThis.alert('Het vergelijkingsblad kon niet worden geladen. Probeer opnieuw.')
+      console.error(uiText('Failed to load comparison page.', 'Vergelijkingsblad laden mislukt.'), error)
+      globalThis.alert(uiText('Could not load comparison page. Try again.', 'Het vergelijkingsblad kon niet worden geladen. Probeer opnieuw.'))
     }
   }
 
@@ -661,7 +662,7 @@ export class AppShell extends LiteElement {
       app?.refreshProjectContext?.(updatedProject)
       if (!this.linkedPageKey) this.splitViewOpen = false
     } catch (error) {
-      console.error('Installatie koppelen mislukt.', error)
+      console.error(uiText('Failed to link installation.', 'Installatie koppelen mislukt.'), error)
       globalThis.alert(`De installatie kon niet worden gekoppeld: ${error instanceof Error ? error.message : String(error)}`)
       const select = event.currentTarget as HTMLSelectElement
       select.value = currentPage.pageType === 'onewire'
@@ -683,7 +684,7 @@ export class AppShell extends LiteElement {
       await this.savePage()
       const project = await getProjectData(projectKey)
       const rootKey = oneWireInstallationRootKey(project, currentPageKey)
-      if (!rootKey) throw new Error('Koppel eerst een eendraadsblad aan deze installatie.')
+      if (!rootKey) throw new Error(uiText('Link a diagram to this installation first.', 'Koppel eerst een eendraadsblad aan deze installatie.'))
       const currentPages = installationOneWirePageKeys(project, rootKey)
       const currentMembers = currentPages.filter((key) =>
         key !== rootKey && !project.pages[key]?.oneWireOverflowOf)
@@ -704,7 +705,7 @@ export class AppShell extends LiteElement {
       const app = this.shadowRoot?.querySelector('cadle-app:not([read-only])') as NativeAppElement | null
       app?.refreshProjectContext?.(updatedProject)
     } catch (error) {
-      console.error('Eendraadsbladen koppelen mislukt.', error)
+      console.error(uiText('Could not link diagrams.', 'Eendraadsbladen koppelen mislukt.'), error)
       globalThis.alert(`De eendraadsbladen konden niet worden gekoppeld: ${error instanceof Error ? error.message : String(error)}`)
       this.requestRender()
     }
@@ -784,7 +785,7 @@ export class AppShell extends LiteElement {
     if (!pageEntry) {
       const key = await addPage(
         this.projectKey,
-        scope ? `Kringenoverzicht - ${this.project.pages[scope].name}` : 'Kringenoverzicht',
+        scope ? `Kringenoverzicht - ${this.project.pages[scope].name}` : uiText('Circuit overview', 'Kringenoverzicht'),
         { version: 'circuit-schedule-1', objects: [] },
         'circuit-schedule'
       )
@@ -818,17 +819,17 @@ export class AppShell extends LiteElement {
       await setProjectData(projectKey, next)
       if (this.projectKey === projectKey) this.project = next
     }).catch((error) => {
-      console.error('Kast toevoegen mislukt.', error)
+      console.error(uiText('Could not add board.', 'Kast toevoegen mislukt.'), error)
       globalThis.alert(`Kast toevoegen mislukt. ${error instanceof Error ? error.message : String(error)}`)
     })
   }
 
   async addInspectorBoard(name: string): Promise<string> {
-    if (!this.projectKey || !this.project) throw new Error('Geen project geopend.')
+    if (!this.projectKey || !this.project) throw new Error(uiText('No project open.', 'Geen project geopend.'))
     const projectKey = this.projectKey, pageKey = this.currentPageKey
     await this.savePage()
     if (!this.project || this.projectKey !== projectKey || this.currentPageKey !== pageKey) {
-      throw new Error('De pagina is gewijzigd; voeg de kast opnieuw toe.')
+      throw new Error(uiText('Page changed. Add the board again.', 'De pagina is gewijzigd; voeg de kast opnieuw toe.'))
     }
     const settingsKey = this.#buildingSettingsPageKey()
     const profile = this.#buildingSettingsPage()?.electricalProfile ??
@@ -840,7 +841,7 @@ export class AppShell extends LiteElement {
       : { ...this.project, electricalProfile: result.profile }
     await setProjectData(projectKey, project)
     if (this.projectKey !== projectKey || this.currentPageKey !== pageKey) {
-      throw new Error('De pagina is gewijzigd tijdens het opslaan. De kast is aangemaakt maar niet toegewezen.')
+      throw new Error(uiText('Page changed while saving. The board was created but not assigned.', 'De pagina is gewijzigd tijdens het opslaan. De kast is aangemaakt maar niet toegewezen.'))
     }
     this.project = project
     const app = this.shadowRoot?.querySelector('cadle-app:not([read-only])') as NativeAppElement | null
@@ -849,11 +850,11 @@ export class AppShell extends LiteElement {
   }
 
   async addInspectorRail(boardId: string, sourceRailId?: string): Promise<string> {
-    if (!this.projectKey || !this.project) throw new Error('Geen project geopend.')
+    if (!this.projectKey || !this.project) throw new Error(uiText('No project open.', 'Geen project geopend.'))
     const projectKey = this.projectKey, pageKey = this.currentPageKey
     await this.savePage()
     if (!this.project || this.projectKey !== projectKey || this.currentPageKey !== pageKey) {
-      throw new Error('De pagina is gewijzigd; voeg de rail opnieuw toe.')
+      throw new Error(uiText('Page changed. Add the rail again.', 'De pagina is gewijzigd; voeg de rail opnieuw toe.'))
     }
     const settingsKey = this.#buildingSettingsPageKey()
     const profile = this.#buildingSettingsPage()?.electricalProfile ??
@@ -861,7 +862,7 @@ export class AppShell extends LiteElement {
     const source = sourceRailId
       ? this.project.electricalProfile?.boards?.find((board) => board.id === boardId)?.rails.find((rail) => rail.id === sourceRailId)
       : undefined
-    if (sourceRailId && !source) throw new Error('De projectrail bestaat niet meer.')
+    if (sourceRailId && !source) throw new Error(uiText('Project rail no longer exists.', 'De projectrail bestaat niet meer.'))
     const result = addElectricalRail(profile, boardId, source)
     const project = settingsKey && this.project.pages[settingsKey]
       ? { ...this.project, pages: { ...this.project.pages,
@@ -869,7 +870,7 @@ export class AppShell extends LiteElement {
       : { ...this.project, electricalProfile: result.profile }
     await setProjectData(projectKey, project)
     if (this.projectKey !== projectKey || this.currentPageKey !== pageKey) {
-      throw new Error('De pagina is gewijzigd tijdens het opslaan. De rail is aangemaakt maar niet toegewezen.')
+      throw new Error(uiText('Page changed while saving. The rail was created but not assigned.', 'De pagina is gewijzigd tijdens het opslaan. De rail is aangemaakt maar niet toegewezen.'))
     }
     this.project = project
     this.shadowRoot?.querySelector<NativeAppElement>('cadle-app:not([read-only])')?.refreshProjectContext?.(project)
@@ -888,7 +889,7 @@ export class AppShell extends LiteElement {
       const original = circuitScheduleProject(this.project, scope)
       const profile = normalizeElectricalProfile(original.electricalProfile)
       const board = profile.boards?.find(({ id }) => id === boardId)
-      if (!board) throw new Error('De gekozen kast bestaat niet meer.')
+      if (!board) throw new Error(uiText('Selected board no longer exists.', 'De gekozen kast bestaat niet meer.'))
       const rails = this.#scheduleRailOptions(board)
       const layout = original.circuitScheduleLayout ?? {}
       const items = configuredCabinetItems(this.circuitScheduleItems, layout).filter((item) => item.boardId === boardId)
@@ -920,7 +921,7 @@ export class AppShell extends LiteElement {
         this.shadowRoot?.querySelector<NativeAppElement>('cadle-app:not([read-only])')?.refreshProjectContext?.(next)
       }
     }).catch((error) => {
-      console.error('Rail verwijderen mislukt.', error)
+      console.error(uiText('Could not remove rail.', 'Rail verwijderen mislukt.'), error)
       globalThis.alert(`Rail verwijderen mislukt. ${error instanceof Error ? error.message : String(error)}`)
     })
   }
@@ -954,23 +955,23 @@ export class AppShell extends LiteElement {
     if (!board) return
     const projectKey = this.projectKey
     const values = await this.requestInput({
-      title: `Differentieel toevoegen aan ${board.name}`,
+      title: uiText(`Add RCD to ${board.name}`, `Differentieel toevoegen aan ${board.name}`),
       description:
-        'Voeg een beveiliging toe aan de kast en moduleplanner. Dit tekent geen nieuwe bedrading op het eendraads. Een elektrische rij is niet hetzelfde als een fysieke modulerij.',
-      submitLabel: 'Differentieel toevoegen',
+        uiText('Adds protection to the board and module planner. Wiring is unchanged. An electrical row can differ from a physical module row.', 'Voeg een beveiliging toe aan de kast en moduleplanner. Dit tekent geen nieuwe bedrading op het eendraads. Een elektrische rij is niet hetzelfde als een fysieke modulerij.'),
+      submitLabel: uiText('Add RCD', 'Differentieel toevoegen'),
       fields: [
         {
           name: 'function',
-          label: 'Functie',
+          label: uiText('Function', 'Functie'),
           value: 'additional',
           options: [
-            { value: 'additional', label: 'Bijkomend differentieel' },
-            { value: 'main', label: 'Hoofddifferentieel' }
+            { value: 'additional', label: uiText('Additional RCD', 'Bijkomend differentieel') },
+            { value: 'main', label: uiText('Main RCD', 'Hoofddifferentieel') }
           ]
         },
         {
           name: 'current',
-          label: 'Nominale stroom (A)',
+          label: uiText('Rated current (A)', 'Nominale stroom (A)'),
           type: 'number',
           min: 1,
           step: 'any',
@@ -979,7 +980,7 @@ export class AppShell extends LiteElement {
         },
         {
           name: 'sensitivity',
-          label: 'Gevoeligheid (mA)',
+          label: uiText('Sensitivity (mA)', 'Gevoeligheid (mA)'),
           type: 'number',
           min: 1,
           step: 'any',
@@ -988,7 +989,7 @@ export class AppShell extends LiteElement {
         },
         {
           name: 'poles',
-          label: 'Pooltal',
+          label: uiText('Pole count', 'Pooltal'),
           value: String(scheduleProject.electricalProfile?.defaultPoles ?? 2),
           options: [
             { value: '2', label: '2P' },
@@ -1002,16 +1003,16 @@ export class AppShell extends LiteElement {
           value: 'A',
           options: ['AC', 'A', 'F', 'B', 'other'].map((value) => ({
             value,
-            label: value === 'other' ? 'Ander type' : value
+            label: value === 'other' ? uiText('Other type', 'Ander type') : value
           }))
         },
         {
           name: 'railId',
-          label: 'Elektrische rij',
+          label: uiText('Electrical row', 'Elektrische rij'),
           value: '',
-          description: 'Voor een bijkomend differentieel. Kies geen rij als de koppeling nog niet bekend is.',
+          description: uiText('For an additional RCD, leave the row blank if the assignment is unknown.', 'Voor een bijkomend differentieel. Kies geen rij als de koppeling nog niet bekend is.'),
           options: [
-            { value: '', label: 'Nog niet gekoppeld' },
+            { value: '', label: uiText('Unassigned', 'Nog niet gekoppeld') },
             ...this.#scheduleRailOptions(board).map((rail) => ({ value: rail.id, label: rail.name }))
           ]
         }
@@ -1019,7 +1020,7 @@ export class AppShell extends LiteElement {
     })
     if (!values || this.projectKey !== projectKey || !this.project) return
     try {
-      if (!isRcdType(values.type)) throw new Error('Kies een geldig differentieeltype.')
+      if (!isRcdType(values.type)) throw new Error(uiText('Select a valid RCD type.', 'Kies een geldig differentieeltype.'))
       const protection = {
         id: crypto.randomUUID(),
         ratedCurrentA: Number(values.current),
@@ -1042,7 +1043,7 @@ export class AppShell extends LiteElement {
         this.circuitScheduleItems = refreshCircuitScheduleItems(updated, this.circuitScheduleItems)
       })
     } catch (error) {
-      console.error('Differentieel toevoegen mislukt.', error)
+      console.error(uiText('Could not add RCD.', 'Differentieel toevoegen mislukt.'), error)
       globalThis.alert(`Differentieel toevoegen mislukt: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
@@ -1052,11 +1053,11 @@ export class AppShell extends LiteElement {
     if (!label) return null
     const projectKey = this.projectKey
     const values = await this.requestInput({
-      title: `Omschrijving ${label}`,
-      submitLabel: 'Omschrijving toepassen',
+      title: uiText(`Description ${label}`, `Omschrijving ${label}`),
+      submitLabel: uiText('Apply description', 'Omschrijving toepassen'),
       fields: [
-        { name: 'note', label: 'Omschrijving', type: 'textarea', value: circuitScheduleDescription(item) },
-        ...(item.kind === 'circuit' ? [{ name: 'symbol', label: 'Symbool op de kastlayout', value: item.symbolChoice ?? 'auto', options: cabinetSymbolOptions }] : [])
+        { name: 'note', label: uiText('Description', 'Omschrijving'), type: 'textarea', value: circuitScheduleDescription(item) },
+        ...(item.kind === 'circuit' ? [{ name: 'symbol', label: uiText('Symbol on board layout', 'Symbool op de kastlayout'), value: item.symbolChoice ?? 'auto', options: cabinetSymbolOptions }] : [])
       ]
     })
     if (!values || this.projectKey !== projectKey) return null
@@ -1111,9 +1112,9 @@ export class AppShell extends LiteElement {
       if (this.project === previous && !rails.length && !notes.length) {
         this.project = { ...previous }
       }
-      console.error('Kastindeling opslaan mislukt.', error)
+      console.error(uiText('Could not save board layout.', 'Kastindeling opslaan mislukt.'), error)
       globalThis.alert(rails.length && error instanceof Error ? `Kastindeling opslaan mislukt. ${error.message}`
-        : layout ? 'De kastindeling kon niet worden opgeslagen. Probeer opnieuw.' : 'De omschrijving kon niet worden opgeslagen. Probeer opnieuw.')
+        : layout ? uiText('Could not save the board layout. Try again.', 'De kastindeling kon niet worden opgeslagen. Probeer opnieuw.') : uiText('Could not save the description. Try again.', 'De omschrijving kon niet worden opgeslagen. Probeer opnieuw.'))
       return false
     }
     if (this.projectKey !== projectKey) return false
@@ -1133,16 +1134,16 @@ export class AppShell extends LiteElement {
     if (!item || !board) return
     const projectKey = this.projectKey
     const values = await this.requestInput({
-      title: `Differentieel toewijzen aan ${board.name}`,
-      description: 'Dit bewaart de kastkoppeling en laat alle symbolen en draden op hun plaats.',
-      submitLabel: 'Kastkoppeling opslaan',
+      title: uiText(`Assign RCD to ${board.name}`, `Differentieel toewijzen aan ${board.name}`),
+      description: uiText('This saves the board assignment without moving symbols or wires.', 'Dit bewaart de kastkoppeling en laat alle symbolen en draden op hun plaats.'),
+      submitLabel: uiText('Save board assignment', 'Kastkoppeling opslaan'),
       fields: [
         {
           name: 'railId',
-          label: 'Elektrische rij',
+          label: uiText('Electrical row', 'Elektrische rij'),
           value: item.railId ?? '',
           options: [
-            { value: '', label: item.mainDifferential ? 'Hele kast (hoofddifferentieel)' : 'Nog niet gekoppeld' },
+            { value: '', label: item.mainDifferential ? uiText('Entire board (main RCD)', 'Hele kast (hoofddifferentieel)') : uiText('Unassigned', 'Nog niet gekoppeld') },
             ...this.#scheduleRailOptions(board).map((rail) => ({ value: rail.id, label: rail.name }))
           ]
         }
@@ -1170,8 +1171,8 @@ export class AppShell extends LiteElement {
         if (this.projectKey === projectKey) this.project = next
       })
     } catch (error) {
-      console.error('Kastpositie opslaan mislukt.', error)
-      globalThis.alert('De kastpositie kon niet worden opgeslagen. Probeer opnieuw.')
+      console.error(uiText('Could not save board location.', 'Kastpositie opslaan mislukt.'), error)
+      globalThis.alert(uiText('Could not save the board location. Try again.', 'De kastpositie kon niet worden opgeslagen. Probeer opnieuw.'))
     }
   }
 
@@ -1198,8 +1199,8 @@ export class AppShell extends LiteElement {
     try {
       await this.savePage()
     } catch (error) {
-      console.error('Schema-opbouw opslaan geannuleerd: de tekening kon niet worden opgeslagen.', error)
-      globalThis.alert('De tekening kon niet worden opgeslagen. De schema-opbouw is niet gewijzigd.')
+      console.error(uiText('Layout save cancelled because the drawing could not be saved.', 'Schema-opbouw opslaan geannuleerd: de tekening kon niet worden opgeslagen.'), error)
+      globalThis.alert(uiText('Could not save drawing. The layout is unchanged.', 'De tekening kon niet worden opgeslagen. De schema-opbouw is niet gewijzigd.'))
       return
     }
     const validation = validateOneWireTopology(detail.topology)
@@ -1208,7 +1209,7 @@ export class AppShell extends LiteElement {
       return
     }
     if (!validation.value.mainDifferential) {
-      globalThis.alert('Vul de hoofddifferentieel volledig in, met de nominale stroom in A en de gevoeligheid in mA.')
+      globalThis.alert(uiText('Enter the main RCD current rating in A and sensitivity in mA.', 'Vul de hoofddifferentieel volledig in, met de nominale stroom in A en de gevoeligheid in mA.'))
       return
     }
     const topology = validation.value
@@ -1280,16 +1281,16 @@ export class AppShell extends LiteElement {
       await setProjectData(this.projectKey, this.project)
     } catch (error) {
       this.project = previous
-      console.error('Schema-opbouw opslaan mislukt.', error)
+      console.error(uiText('Failed to save layout.', 'Schema-opbouw opslaan mislukt.'), error)
       globalThis.alert(
-        'De schema-opbouw kon niet worden opgeslagen. Probeer opnieuw; de bestaande tekening is behouden.'
+        uiText('Could not save layout. Try again. The existing drawing has been preserved.', 'De schema-opbouw kon niet worden opgeslagen. Probeer opnieuw; de bestaande tekening is behouden.')
       )
       return
     }
     try {
       await storeOneWireTrainingExample(detail.prompt, detail.parserTopology, validation.value)
     } catch (error) {
-      console.warn('Unable to store local one-wire training example.', error)
+      console.warn(uiText('Unable to store local one-wire training example.', 'Lokaal trainingsvoorbeeld opslaan mislukt.'), error)
     }
     this.oneWirePromptDialogOpen = false
     await this.generateAutoOneWireSchema()
@@ -1308,14 +1309,14 @@ export class AppShell extends LiteElement {
 
     if (boundSymbols.length > 0) {
       nextCatalog.unshift({
-        category: 'Bound Situation Elements',
+        category: uiText('Bound Situation Elements', 'Gekoppelde situatie-elementen'),
         symbols: boundSymbols
       })
     }
 
     if (groupSymbols.length > 0) {
       nextCatalog.unshift({
-        category: 'Bindings',
+        category: uiText('Bindings', 'Koppelingen'),
         symbols: groupSymbols
       })
     }
@@ -1375,10 +1376,10 @@ export class AppShell extends LiteElement {
   #createRecoveryPoint = async () => {
     try {
       const app = await this.#nativeAppForPage(this.loadedPage)
-      if (!app?.createRecoveryPoint) throw new Error('De editor is nog niet klaar.')
+      if (!app?.createRecoveryPoint) throw new Error(uiText('The editor is not ready yet.', 'De editor is nog niet klaar.'))
       await app.createRecoveryPoint()
     } catch (error) {
-      console.error('Herstelpunt maken mislukt.', error)
+      console.error(uiText('Could not create restore point.', 'Herstelpunt maken mislukt.'), error)
       globalThis.alert(`Herstelpunt maken mislukt: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
@@ -1386,20 +1387,20 @@ export class AppShell extends LiteElement {
   #restoreRecoveryPoint = async (event: CustomEvent<{ id: string }>) => {
     if (
       !globalThis.confirm(
-        'Het volledige project wordt hersteld, inclusief andere pagina’s en kringgegevens. De huidige toestand wordt eerst als herstelpunt bewaard. Doorgaan?'
+        uiText('The entire project will be restored, including other pages and circuit data. Cadle saves a restore point first. Continue?', 'Het volledige project wordt hersteld, inclusief andere pagina’s en kringgegevens. De huidige toestand wordt eerst als herstelpunt bewaard. Doorgaan?')
       )
     )
       return
     try {
       const app = await this.#nativeAppForPage(this.loadedPage)
-      if (!app?.restoreRecoveryPoint) throw new Error('De editor is nog niet klaar.')
+      if (!app?.restoreRecoveryPoint) throw new Error(uiText('The editor is not ready yet.', 'De editor is nog niet klaar.'))
       const pageKey = await app.restoreRecoveryPoint(event.detail.id)
       this.project = await getProjectData(this.projectKey)
       this.projectName = this.project.name
       await this.loadPage(pageKey)
       this.historyPanelOpen = false
     } catch (error) {
-      console.error('Project herstellen mislukt.', error)
+      console.error(uiText('Could not restore project.', 'Project herstellen mislukt.'), error)
       globalThis.alert(`Project herstellen mislukt: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
@@ -1426,31 +1427,31 @@ export class AppShell extends LiteElement {
   async importCustomSymbolFile(file: File) {
     const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')
     if (!isSvg) {
-      globalThis.alert('Only SVG files can be imported as custom symbols.')
+      globalThis.alert(uiText('Only SVG files can be imported as custom symbols.', 'Alleen SVG-bestanden kunnen als eigen symbool worden geïmporteerd.'))
       return
     }
 
     const markup = await file.text()
     const fallbackName = file.name.replace(/\.svg$/i, '')
     const values = await this.requestInput({
-      title: 'Import custom symbol',
-      description: 'Choose where the symbol belongs and how it behaves in a circuit.',
-      submitLabel: 'Import symbol',
+      title: uiText('Import custom symbol', 'Eigen symbool importeren'),
+      description: uiText('Choose where the symbol belongs and how it behaves in a circuit.', 'Kies de locatie van het symbool en zijn functie in een kring.'),
+      submitLabel: uiText('Import symbol', 'Symbool importeren'),
       fields: [
-        { name: 'name', label: 'Symbol name', value: fallbackName, required: true },
-        { name: 'folder', label: 'Catalog folder', description: 'Optional' },
-        { name: 'category', label: 'Catalog category', value: 'My Symbols', required: true },
+        { name: 'name', label: uiText('Symbol name', 'Symboolnaam'), value: fallbackName, required: true },
+        { name: 'folder', label: uiText('Catalog folder', 'Catalogusmap'), description: uiText('Optional', 'Optioneel') },
+        { name: 'category', label: uiText('Catalog category', 'Cataloguscategorie'), value: 'My Symbols', required: true },
         {
           name: 'bindingRole',
-          label: 'Circuit role',
+          label: uiText('Circuit role', 'Kringfunctie'),
           value: 'neutral',
           options: [
-            { label: 'Neutral', value: 'neutral' },
+            { label: uiText('Neutral', 'Neutraal'), value: 'neutral' },
             { label: 'Switch', value: 'switch' },
             { label: 'Load', value: 'load' }
           ]
         },
-        { name: 'situationElementType', label: 'Situation element type', description: 'Optional' }
+        { name: 'situationElementType', label: uiText('Situation element type', 'Type situatie-element'), description: uiText('Optional', 'Optioneel') }
       ]
     })
     if (!values) return
@@ -1488,13 +1489,13 @@ export class AppShell extends LiteElement {
     await import('../elements/modals/solar-installation-dialog.js')
     await this.rendered
     const dialog = this.shadowRoot?.querySelector<SolarInstallationDialog>('solar-installation-dialog')
-    if (!dialog) throw new Error('Het PV-venster is niet beschikbaar op deze pagina.')
+    if (!dialog) throw new Error(uiText('The PV dialog is unavailable on this page.', 'Het PV-venster is niet beschikbaar op deze pagina.'))
     return dialog.show(request)
   }
 
   async loadTemplate(templateId: string) {
     if (!this.project || !this.projectKey) {
-      globalThis.alert('Create or open a project before loading a template.')
+      globalThis.alert(uiText('Create or open a project before loading a template.', 'Maak of open een project voordat je een sjabloon laadt.'))
       return
     }
 
@@ -1563,7 +1564,7 @@ export class AppShell extends LiteElement {
 
   #checkServiceWorkerUpdate = () => {
     void this.#serviceWorkerRegistration?.update().catch((error) => {
-      console.warn('Controleren op een app-update is mislukt.', error)
+      console.warn(uiText('Failed to check for updates.', 'Controleren op een app-update is mislukt.'), error)
     })
   }
 
@@ -1575,9 +1576,9 @@ export class AppShell extends LiteElement {
       await this.savePage()
       location.reload()
     } catch (error) {
-      console.error('Herladen na app-update geannuleerd: opslaan mislukt.', error)
+      console.error(uiText('Update reload cancelled. Save failed.', 'Herladen na app-update geannuleerd: opslaan mislukt.'), error)
       this._serviceWorkerReloadError =
-        'Opslaan mislukt. De app is niet herladen. Probeer opnieuw of download eerst een herstelbestand.'
+        uiText('Could not save. The app did not reload. Try again or download a recovery file first.', 'Opslaan mislukt. De app is niet herladen. Probeer opnieuw of download eerst een herstelbestand.')
     } finally {
       this._reloadingForUpdate = false
     }
@@ -1711,7 +1712,7 @@ export class AppShell extends LiteElement {
       await connectGoogleDrive()
       this.googleDriveAuthRequired = false
     } catch (error) {
-      console.warn('Google Drive opnieuw aanmelden is mislukt', error)
+      console.warn(uiText('Could not sign in to Google Drive again', 'Google Drive opnieuw aanmelden is mislukt'), error)
     }
   }
 
@@ -1724,18 +1725,18 @@ export class AppShell extends LiteElement {
         aria-live="assertive">
         <custom-icon icon="cloud_off"></custom-icon>
         <div>
-          <strong>Google Drive opnieuw aanmelden</strong
-          ><span>Je sessie is verlopen. Meld opnieuw aan zodat automatische back-ups blijven werken.</span>
+          <strong>${uiText('Sign in to Google Drive again', 'Google Drive opnieuw aanmelden')}</strong
+          ><span>${uiText('Your session has expired. Sign in again to continue automatic backups.', 'Je sessie is verlopen. Meld opnieuw aan zodat automatische back-ups blijven werken.')}</span>
         </div>
         <button
           type="button"
           @click=${this.#reauthorizeGoogleDrive}>
-          Opnieuw aanmelden
+          ${uiText('Sign in again', 'Opnieuw aanmelden')}
         </button>
         <button
           class="notice-close"
           type="button"
-          aria-label="Melding sluiten"
+          aria-label="${uiText('Dismiss notification', 'Melding sluiten')}"
           @click=${() => (this.googleDriveAuthRequired = false)}>
           ×
         </button>
@@ -1748,21 +1749,21 @@ export class AppShell extends LiteElement {
       <div class="app-notices">
         ${this.#googleDriveAuthNotice()}
         ${this.driveBackupFailed ? html`<aside class="app-notice drive-auth-notice" role="alert">
-          <div><strong>Drive-back-up mislukt</strong><span>Controleer je projecten en maak een aparte kopie via Instellingen.</span></div>
-          <button type="button" @click=${() => (location.hash = '#!/settings')}>Instellingen</button>
-          <button class="notice-close" type="button" aria-label="Melding sluiten" @click=${() => (this.driveBackupFailed = false)}>×</button>
+          <div><strong>${uiText('Drive backup failed', 'Drive-back-up mislukt')}</strong><span>${uiText('Check your projects and make a separate copy in Settings.', 'Controleer je projecten en maak een aparte kopie via Instellingen.')}</span></div>
+          <button type="button" @click=${() => (location.hash = '#!/settings')}>${uiText('Settings', 'Instellingen')}</button>
+          <button class="notice-close" type="button" aria-label="${uiText('Dismiss notification', 'Melding sluiten')}" @click=${() => (this.driveBackupFailed = false)}>×</button>
         </aside>` : ''}
         ${this._serviceWorkerUpdateReady
           ? html`
               <aside
                 class="app-notice update-notice"
                 role="status"
-                aria-label="App-update"
+                aria-label="${uiText('App update', 'App-update')}"
                 aria-live="polite">
                 <custom-icon icon="update"></custom-icon>
                 <div>
-                  <strong>Update klaar: herladen nodig</strong>
-                  <span>Je kunt verder werken. Bij herladen slaan we eerst je tekening op.</span>
+                  <strong>${uiText('Update ready to install', 'Update klaar: herladen nodig')}</strong>
+                  <span>${uiText('You can keep working. Cadle saves the drawing before reloading.', 'Je kunt verder werken. Bij herladen slaan we eerst je tekening op.')}</span>
                   ${this._serviceWorkerReloadError
                     ? html`<span role="alert">${this._serviceWorkerReloadError}</span>`
                     : ''}
@@ -1771,7 +1772,7 @@ export class AppShell extends LiteElement {
                   type="button"
                   ?disabled=${this._reloadingForUpdate}
                   @click=${this.#reloadForServiceWorkerUpdate}>
-                  ${this._reloadingForUpdate ? 'Bezig met opslaan...' : 'Opslaan en herladen'}
+                  ${this._reloadingForUpdate ? uiText('Saving…', 'Bezig met opslaan...') : uiText('Save and reload', 'Opslaan en herladen')}
                 </button>
               </aside>
             `
@@ -1862,14 +1863,14 @@ export class AppShell extends LiteElement {
   async createUnderfloorHeatingPlan() {
     if (!this.projectKey) return
     const settings = await this.requestInput({
-      title: 'Legplan vloerverwarming',
+      title: uiText('Underfloor heating layout', 'Legplan vloerverwarming'),
       description:
-        'Automatisch slakkenhuispatroon met aanvoer en retour naast elkaar. Vul de buisdiameter en legafstand in en klik daarna waar de verdeler moet komen. Bij 16 mm buis geldt voorlopig minimaal R80 voor alle buisbochten.',
+        uiText('Automatic spiral with adjacent supply and return pipes. Enter diameter and spacing, then select the manifold location. A 16 mm pipe currently uses a minimum bend radius of 80 mm.', 'Automatisch slakkenhuispatroon met aanvoer en retour naast elkaar. Vul de buisdiameter en legafstand in en klik daarna waar de verdeler moet komen. Bij 16 mm buis geldt voorlopig minimaal R80 voor alle buisbochten.'),
       submitLabel: 'Verdeler plaatsen',
       fields: [
         {
           name: 'diameterMm',
-          label: 'Buisdiameter (mm)',
+          label: uiText('Pipe diameter (mm)', 'Buisdiameter (mm)'),
           type: 'number',
           value: '16',
           min: 6,
@@ -1878,7 +1879,7 @@ export class AppShell extends LiteElement {
         },
         {
           name: 'spacingMm',
-          label: 'Legafstand h.o.h. (mm)',
+          label: uiText('Centre spacing (mm)', 'Legafstand h.o.h. (mm)'),
           type: 'number',
           value: '100',
           min: 50,
@@ -1929,7 +1930,7 @@ export class AppShell extends LiteElement {
           ]
         }
       : { version: 'native-svg-1', objects: [] }
-    const base = 'Legplan vloerverwarming'
+    const base = uiText('Underfloor heating layout', 'Legplan vloerverwarming')
     const names = new Set(Object.values(project.pages).map((page) => page.name))
     let name = base,
       index = 2
@@ -2078,9 +2079,9 @@ export class AppShell extends LiteElement {
     try {
       await this.savePage()
     } catch (error) {
-      console.error('Pagina wisselen geannuleerd: opslaan mislukt.', error)
+      console.error(uiText('Page switch cancelled. Save failed.', 'Pagina wisselen geannuleerd: opslaan mislukt.'), error)
       globalThis.alert(
-        'De huidige pagina kon niet worden opgeslagen. Probeer opnieuw op te slaan of download een herstelbestand voordat je wisselt.'
+        uiText('Could not save this page. Retry or download a recovery file before switching.', 'De huidige pagina kon niet worden opgeslagen. Probeer opnieuw op te slaan of download een herstelbestand voordat je wisselt.')
       )
       return
     }
@@ -2117,7 +2118,7 @@ export class AppShell extends LiteElement {
 
   async generateAutoOneWireSchema() {
     if (!this.projectKey) {
-      globalThis.alert('Create or open a project before generating a one-wire plan.')
+      globalThis.alert(uiText('Create or open a project before generating a one-wire plan.', 'Maak of open een project voor je een eendraadschema genereert.'))
       return
     }
 
@@ -2126,7 +2127,7 @@ export class AppShell extends LiteElement {
       await nativeApp?.flushPendingCircuitUpdates?.()
       await nativeApp?.flushPendingSave?.()
     } catch {
-      globalThis.alert('The floor plan could not be saved. One-wire generation was cancelled to protect your work.')
+      globalThis.alert(uiText('The floor plan could not be saved. One-wire generation was cancelled to protect your work.', 'Het grondplan kon niet worden opgeslagen. Het genereren is geannuleerd om je werk te beschermen.'))
       return
     }
     this.project = await getProjectData(this.projectKey)
@@ -2162,12 +2163,12 @@ export class AppShell extends LiteElement {
         ? { project: this.project, pageKey: currentRoot }
         : await ensureOneWirePage(this.projectKey, this.project, undefined, buildingPageKey)
     } catch (error) {
-      console.error('Failed to create the one-wire page.', error)
-      globalThis.alert('The one-wire page could not be created. Please try again.')
+      console.error(uiText('Failed to create the one-wire page.', 'Eendraadsblad maken mislukt.'), error)
+      globalThis.alert(uiText('The one-wire page could not be created. Please try again.', 'Het eendraadsblad kon niet worden gemaakt. Probeer opnieuw.'))
       return
     }
     if (!oneWirePage) {
-      globalThis.alert('The one-wire page could not be created. Please try again.')
+      globalThis.alert(uiText('The one-wire page could not be created. Please try again.', 'Het eendraadsblad kon niet worden gemaakt. Probeer opnieuw.'))
       return
     }
     this.project = oneWirePage.project
@@ -2180,11 +2181,11 @@ export class AppShell extends LiteElement {
     await this.loadPage(oneWirePage.pageKey)
     let activeApp = await this.#nativeAppForPage(oneWirePage.pageKey)
     if (!activeApp) {
-      globalThis.alert('The one-wire page did not finish loading. Please try again.')
+      globalThis.alert(uiText('The one-wire page did not finish loading. Please try again.', 'Het eendraadsblad is niet geladen. Probeer opnieuw.'))
       return
     }
     const result = activeApp.generateAutoOneWire?.(0, regenerationSources)
-    if (!result?.generated) globalThis.alert(result?.message ?? 'Unable to generate the one-wire diagram.')
+    if (!result?.generated) globalThis.alert(result?.message ?? uiText('Unable to generate the one-wire diagram.', 'Eendraadschema genereren mislukt.'))
     if (!result?.generated || !result.pageCount) return
 
     await activeApp.flushPendingSave?.()
@@ -2235,9 +2236,9 @@ export class AppShell extends LiteElement {
         await setProjectData(this.projectKey, compacted)
         this.project = compacted
       } catch (error) {
-        console.error('Overbodige eendraadsbladen konden niet worden verwijderd.', error)
+        console.error(uiText('Could not remove redundant diagrams.', 'Overbodige eendraadsbladen konden niet worden verwijderd.'), error)
         globalThis.alert(
-          'De nieuwe indeling is opgeslagen, maar de oude vervolgbladen konden niet worden opgeruimd. Probeer opnieuw.'
+          uiText('New layout saved. Could not remove old continuation pages. Try again.', 'De nieuwe indeling is opgeslagen, maar de oude vervolgbladen konden niet worden opgeruimd. Probeer opnieuw.')
         )
       }
     }
@@ -2246,18 +2247,18 @@ export class AppShell extends LiteElement {
 
   async autoNameElectricalCircuits() {
     if (!this.projectKey || !this.project) {
-      globalThis.alert('Create or open a project before automatically naming circuits.')
+      globalThis.alert(uiText('Create or open a project before automatically naming circuits.', 'Maak of open een project voor je kringen automatisch benoemt.'))
       return
     }
 
     const values = await this.requestInput({
-      title: 'Auto-number circuits',
-      description: 'Lighting circuits are assigned first; remaining circuits follow automatically.',
-      submitLabel: 'Number circuits',
+      title: uiText('Auto-number circuits', 'Kringen automatisch nummeren'),
+      description: uiText('Lighting circuits are assigned first; remaining circuits follow automatically.', 'Verlichtingskringen worden eerst toegewezen. Daarna volgen de overige kringen.'),
+      submitLabel: uiText('Number circuits', 'Kringen nummeren'),
       fields: [
         {
           name: 'lightingCircuitCount',
-          label: 'Number of lighting circuits',
+          label: uiText('Number of lighting circuits', 'Aantal verlichtingskringen'),
           type: 'number',
           value: '1',
           min: 1,
@@ -2269,7 +2270,7 @@ export class AppShell extends LiteElement {
     if (!values) return
     const lightingCircuitCount = Number(values.lightingCircuitCount)
     if (!Number.isInteger(lightingCircuitCount) || lightingCircuitCount < 1 || lightingCircuitCount > 20) {
-      globalThis.alert('Enter a whole number between 1 and 20.')
+      globalThis.alert(uiText('Enter a whole number between 1 and 20.', 'Vul een geheel getal van 1 tot 20 in.'))
       return
     }
 
@@ -2280,14 +2281,14 @@ export class AppShell extends LiteElement {
       ([, page]) => page.pageType !== 'onewire' && page.pageType !== 'circuit-schedule'
     )?.[0]
     if (!groundPlanPageKey) {
-      globalThis.alert('No floor plan is available to label.')
+      globalThis.alert(uiText('No floor plan is available to label.', 'Geen grondplan beschikbaar om te labelen.'))
       return
     }
 
     if (this.loadedPage !== groundPlanPageKey) await this.loadPage(groundPlanPageKey)
     const activeApp = await this.#nativeAppForPage(groundPlanPageKey)
     if (!activeApp?.autoNameElectrical) {
-      globalThis.alert('The floor plan did not finish loading. Please try again.')
+      globalThis.alert(uiText('The floor plan did not finish loading. Please try again.', 'Het grondplan is niet geladen. Probeer opnieuw.'))
       return
     }
     const result = activeApp.autoNameElectrical(lightingCircuitCount)
@@ -2306,7 +2307,7 @@ export class AppShell extends LiteElement {
     const nativeApp = this.shadowRoot?.querySelector('cadle-app') as NativeAppElement | null
     const rows = nativeApp?.getBOMRows?.() ?? []
     if (!downloadBom(rows, this.projectName || this.project?.name || 'cadle-project')) {
-      globalThis.alert('No bound floor-plan symbols were found for the BOM.')
+      globalThis.alert(uiText('No bound floor-plan symbols were found for the BOM.', 'Geen gekoppelde symbolen voor de materiaallijst.'))
     }
   }
 
@@ -2328,7 +2329,7 @@ export class AppShell extends LiteElement {
 
   pickColor = async (): Promise<Color> => {
     const pickerDialog = this.shadowRoot?.querySelector('color-picker-dialog')
-    if (!pickerDialog) throw new Error('Color picker not found')
+    if (!pickerDialog) throw new Error(uiText('Color picker not found', 'Kleurkiezer ontbreekt'))
     const color = (await pickerDialog.pick(this.#normalizeColorInput(state.styling.fill))) as Color
     state.styling.fill = color
     this.actions.fill = color
@@ -2368,7 +2369,7 @@ export class AppShell extends LiteElement {
       const page = pages[key]
       if (page.name === pageName) {
         if (Object.values(pages).some((entry) => entry.circuitScheduleOf === key)) {
-          globalThis.alert('Verwijder eerst het kringenoverzicht dat bij deze installatie hoort.')
+          globalThis.alert(uiText('First delete the circuit overview for this installation.', 'Verwijder eerst het kringenoverzicht dat bij deze installatie hoort.'))
           return
         }
         delete pages[key]
@@ -2385,7 +2386,7 @@ export class AppShell extends LiteElement {
         : route === 'add-page'
           ? html`<add-page-field data-route="add-page"></add-page-field>`
           : route === 'settings'
-            ? html`<settings-field data-route="settings"></settings-field>`
+            ? html`<settings-field data-route="settings" @language-change=${() => this.requestRender()}></settings-field>`
             : route === 'home'
               ? html`<home-field data-route="home"></home-field>`
               : html`<projects-field data-route="projects"></projects-field>`
@@ -2550,23 +2551,23 @@ export class AppShell extends LiteElement {
                 class="rail-tab"
                 role="tab"
                 type="button"
-                title="Project pages"
-                aria-label="Project pages"
+                title="${uiText('Project pages', 'Projectbladen')}"
+                aria-label="${uiText('Project pages', 'Projectbladen')}"
                 data-selected="project"
                 aria-selected=${this.railView === 'project'}
                 @click=${() => this.#selectRailView('project')}>
-                <custom-icon icon="folder"></custom-icon>
+                <custom-icon icon="folder"></custom-icon>${uiText('Pages', 'Bladen')}
               </button>
               <button
                 class="rail-tab"
                 role="tab"
                 type="button"
-                title="Symbols catalog"
-                aria-label="Symbols catalog"
+                title="${uiText('Symbols catalog', 'Symbolencatalogus')}"
+                aria-label="${uiText('Symbols catalog', 'Symbolencatalogus')}"
                 data-selected="symbols"
                 aria-selected=${this.railView === 'symbols'}
                 @click=${() => this.#selectRailView('symbols')}>
-                <custom-icon icon="format_shapes"></custom-icon>
+                <custom-icon icon="format_shapes"></custom-icon>${uiText('Symbols', 'Symbolen')}
               </button>
             </custom-selector>
             <project-pane
@@ -2577,7 +2578,7 @@ export class AppShell extends LiteElement {
               class="drawer-resize-handle"
               role="separator"
               tabindex="0"
-              aria-label="Breedte projectpaneel aanpassen"
+              aria-label="${uiText('Resize project panel', 'Breedte projectpaneel aanpassen')}"
               aria-orientation="vertical"
               aria-controls="project-drawer"
               aria-valuemin=${Math.round(this.#drawerLimits().min)}
@@ -2598,7 +2599,7 @@ export class AppShell extends LiteElement {
                 <button
                   class="mobile-drawer-toggle"
                   type="button"
-                  aria-label="Open project menu"
+                  aria-label="${uiText('Open project menu', 'Projectmenu openen')}"
                   aria-controls="project-drawer"
                   aria-expanded=${this.mobileDrawerOpen ? 'true' : 'false'}
                   @click=${this.#toggleMobileDrawer}>
@@ -2618,48 +2619,48 @@ export class AppShell extends LiteElement {
                   <h1
                     class="drawing-title"
                     title=${this.currentPageName}>
-                    ${this.currentPageName || 'Drawing'}
+                    ${this.currentPageName || uiText('Drawing', 'Tekening')}
                   </h1>
                 </div>
                 <drawing-scale-control></drawing-scale-control>
                 <span class="drawing-kind"
                   >${circuitSchedulePage
-                    ? 'Circuit overview'
+                    ? uiText('Circuit overview', 'Kringenoverzicht')
                     : this.currentPage?.pageType === 'onewire'
-                      ? 'One-wire'
-                      : 'Floor plan'}</span
+                      ? uiText('Single-line diagram', 'Eendraadschema')
+                      : uiText('Floor plan', 'Grondplan')}</span
                 >
                 ${showOneWirePageLink ? html`
                   <label class="page-link-control">
-                    <span>Installatie</span>
+                    <span>${uiText('Installation', 'Installatie')}</span>
                     <select
-                      aria-label="Installatie van dit blad"
-                      title="Groepeer alle situatie- en eendraadsbladen van dezelfde installatie."
+                      aria-label="${uiText('Installation for this page', 'Installatie van dit blad')}"
+                      title="${uiText('Group all floor plans and single-line diagrams for this installation.', 'Groepeer alle situatie- en eendraadsbladen van dezelfde installatie.')}"
                       @change=${this.#onInstallationChange}>
                       ${this.currentPage?.pageType === 'groundplan' ? html`
-                        <option value="" .selected=${oneWirePageLinkValue === ''}>Niet gekoppeld</option>` : ''}
+                        <option value="" .selected=${oneWirePageLinkValue === ''}>${uiText('Unassigned', 'Niet gekoppeld')}</option>` : ''}
                       ${installationOptions.map(([pageKey, page]) => {
                         const plans = linkedGroundplanPageKeys(this.project!, pageKey).length
                         const schematics = installationOneWirePageKeys(this.project!, pageKey).length
-                        return html`<option value=${pageKey} .selected=${oneWirePageLinkValue === pageKey}>${page.name} · ${plans} situatie / ${schematics} eendraads${pageKey === this.currentPageKey && this.currentPage?.pageType === 'onewire' && oneWirePageLinkValue !== pageKey ? ' · Eigen installatie' : ''}</option>`
+                        return html`<option value=${pageKey} .selected=${oneWirePageLinkValue === pageKey}>${page.name} · ${plans} ${uiText('floor plans /', 'situatie /')} ${schematics} ${uiText('diagrams', 'eendraads')}${pageKey === this.currentPageKey && this.currentPage?.pageType === 'onewire' && oneWirePageLinkValue !== pageKey ? uiText(' · Separate installation', ' · Eigen installatie') : ''}</option>`
                       })}
                     </select>
                   </label>
                 ` : ''}
                 ${installationRootKey && installationSheetOptions.length ? html`
                   <details class="installation-sheets-picker">
-                    <summary aria-label="Koppel meerdere eendraadsbladen aan deze installatie">
-                      <span>Eendraadsbladen</span>
+                    <summary aria-label="${uiText('Link multiple diagrams to this installation', 'Koppel meerdere eendraadsbladen aan deze installatie')}">
+                      <span>${uiText('Diagrams', 'Eendraadsbladen')}</span>
                       <strong>${installationSheetCount}</strong>
                     </summary>
                     <div class="installation-sheets-menu">
-                      <strong>Koppel eendraadsbladen aan deze installatie</strong>
+                      <strong>${uiText('Link single-line diagrams to this installation', 'Koppel eendraadsbladen aan deze installatie')}</strong>
                       ${installationSheetOptions.map(([pageKey, page]) => html`
                         <label>
                           <input
                             type="checkbox"
                             data-page-key=${pageKey}
-                            aria-label=${`Koppel ${page.name}`}
+                            aria-label=${uiText(`Link ${page.name}`, `Koppel ${page.name}`)}
                             .checked=${oneWireInstallationRootKey(this.project!, pageKey) === installationRootKey}
                             @change=${this.#onInstallationSheetsChange}>
                           <span>${page.name}</span>
@@ -2671,13 +2672,13 @@ export class AppShell extends LiteElement {
                 <button
                   class="settings-navigation"
                   type="button"
-                  title="Instellingen en back-ups"
-                  aria-label="Instellingen en back-ups"
+                  title="${uiText('Settings and backups', 'Instellingen en back-ups')}"
+                  aria-label="${uiText('Settings and backups', 'Instellingen en back-ups')}"
                   @click=${() => (location.hash = '#!/settings')}>
                   <custom-icon icon="settings"></custom-icon>
                 </button>
                 ${circuitSchedulePage && invalidScheduleScope
-                  ? html`<p role="alert">De installatie van dit kringenoverzicht bestaat niet meer.</p>`
+                  ? html`<p role="alert">${uiText('The installation for this circuit overview no longer exists.', 'De installatie van dit kringenoverzicht bestaat niet meer.')}</p>`
                   : circuitSchedulePage
                   ? ''
                   : html`
@@ -2686,10 +2687,10 @@ export class AppShell extends LiteElement {
                         type="button"
                         title=${linkedPageKey
                           ? this.splitViewOpen
-                            ? 'Close linked view'
-                            : 'Compare with linked page'
-                          : 'No linked page available'}
-                        aria-label=${this.splitViewOpen ? 'Close linked view' : 'Compare with linked page'}
+                            ? uiText('Close linked view', 'Gekoppelde weergave sluiten')
+                            : uiText('Compare with linked page', 'Vergelijken met gekoppeld blad')
+                          : uiText('No linked page available', 'Geen gekoppeld blad beschikbaar')}
+                        aria-label=${this.splitViewOpen ? uiText('Close linked view', 'Gekoppelde weergave sluiten') : uiText('Compare with linked page', 'Vergelijken met gekoppeld blad')}
                         aria-pressed=${this.splitViewOpen ? 'true' : 'false'}
                         ?disabled=${!linkedPageKey}
                         @click=${this.#toggleSplitView}>
@@ -2703,7 +2704,7 @@ export class AppShell extends LiteElement {
                     <div
                       class="center-stage-toolbar"
                       role="toolbar"
-                      aria-label="Drawing toolbar">
+                      aria-label="${uiText('Drawing toolbar', 'Tekenwerkbalk')}">
                       <cadle-actions page-type=${this.currentPage?.pageType ?? 'groundplan'}>
                         ${this.currentPage?.pageType === 'onewire' ? html`<onewire-actions></onewire-actions>` : ''}
                       </cadle-actions>
@@ -2727,12 +2728,12 @@ export class AppShell extends LiteElement {
                   ? html`
                       <div class="editor-pane linked-editor-pane">
                         <div class="editor-pane-label">
-                          <select aria-label="Vergelijkingsblad" .value=${linkedPageKey}
+                          <select aria-label="${uiText('Comparison page', 'Vergelijkingsblad')}" .value=${linkedPageKey}
                             @change=${this.#onComparisonPageChange}>
                             ${(comparisonKeys.length ? comparisonKeys : [linkedPageKey]).map((key) =>
-                              html`<option value=${key}>${this.project?.pages[key]?.name ?? 'Linked page'}</option>`)}
+                              html`<option value=${key}>${this.project?.pages[key]?.name ?? uiText('Linked page', 'Gekoppeld blad')}</option>`)}
                           </select>
-                          <span>Linked view</span>
+                          <span>${uiText('Linked view', 'Gekoppelde weergave')}</span>
                         </div>
                         <cadle-app
                           read-only
@@ -2776,20 +2777,20 @@ export class AppShell extends LiteElement {
                   <nav
                     class="object-action-rail"
                     data-inspector-open=${this.objectInspectorOpen ? 'true' : 'false'}
-                    aria-label="Selection tools">
+                    aria-label="${uiText('Selection tools', 'Selectiegereedschap')}">
                     <button
                       class="symbol-picker-toggle"
                       type="button"
-                      title="Add symbol"
-                      aria-label="Add symbol"
+                      title="${uiText('Add symbol', 'Symbool toevoegen')}"
+                      aria-label="${uiText('Add symbol', 'Symbool toevoegen')}"
                       aria-expanded=${this.symbolPickerOpen ? 'true' : 'false'}
                       @click=${this.#openSymbolPicker}>
                       <custom-icon icon="category"></custom-icon>
                     </button>
                     <button
                       type="button"
-                      title="Object properties"
-                      aria-label="Object properties"
+                      title="${uiText('Object properties', 'Objecteigenschappen')}"
+                      aria-label="${uiText('Object properties', 'Objecteigenschappen')}"
                       aria-expanded=${this.objectInspectorOpen ? 'true' : 'false'}
                       @click=${this.#toggleObjectInspector}>
                       <custom-icon icon="edit"></custom-icon>
@@ -2799,8 +2800,8 @@ export class AppShell extends LiteElement {
                     </button>
                     <button
                       type="button"
-                      title="Focus selection"
-                      aria-label="Focus selection"
+                      title="${uiText('Focus selection', 'Selectie centreren')}"
+                      aria-label="${uiText('Focus selection', 'Selectie centreren')}"
                       ?disabled=${this.selectedObjectCount === 0}
                       @click=${this.#focusSelection}>
                       <custom-icon icon="filter_center_focus"></custom-icon>
@@ -2816,11 +2817,11 @@ export class AppShell extends LiteElement {
                   class="right-rail"
                   data-open=${this.objectInspectorOpen ? 'true' : 'false'}>
                   <header class="object-inspector-header">
-                    <strong>Object properties</strong>
+                    <strong>${uiText('Object properties', 'Objecteigenschappen')}</strong>
                     <button
                       type="button"
-                      title="Close properties"
-                      aria-label="Close properties"
+                      title="${uiText('Close properties', 'Eigenschappen sluiten')}"
+                      aria-label="${uiText('Close properties', 'Eigenschappen sluiten')}"
                       @click=${this.#closeObjectInspector}>
                       <custom-icon icon="close"></custom-icon>
                     </button>
@@ -2834,7 +2835,7 @@ export class AppShell extends LiteElement {
           <button
             class="mobile-drawer-backdrop"
             type="button"
-            aria-label="Close project menu"
+            aria-label="${uiText('Close project menu', 'Projectmenu sluiten')}"
             data-open=${this.mobileDrawerOpen ? 'true' : 'false'}
             @click=${this.#closeMobileDrawer}></button>
         </section>

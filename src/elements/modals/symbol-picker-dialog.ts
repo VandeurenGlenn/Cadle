@@ -1,3 +1,5 @@
+import settingsStyle from './settings-style.css' with { type: 'css' }
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { Catalog } from '../../types.js'
 import '../catalog/catalog.js'
@@ -9,7 +11,7 @@ export class SymbolPickerDialog extends LiteElement {
   @property({ type: Boolean }) accessor open = false
   @property({ attribute: false }) accessor catalog: Catalog = []
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   onChange(property: string) {
     if (property !== 'open') return
@@ -31,7 +33,7 @@ export class SymbolPickerDialog extends LiteElement {
       <button
         class="scrim"
         type="button"
-        aria-label="Close symbol picker"
+        aria-label="${uiText('Close symbol picker', 'Symboolkiezer sluiten')}"
         @click=${this.#close}></button>
       <section
         class="sheet"
@@ -40,14 +42,14 @@ export class SymbolPickerDialog extends LiteElement {
         aria-labelledby="symbol-picker-title">
         <header>
           <div>
-            <h2 id="symbol-picker-title">Add symbol</h2>
-            <p>Choose a symbol, then tap the plan to place it.</p>
+            <h2 id="symbol-picker-title">${uiText('Add symbol', 'Symbool toevoegen')}</h2>
+            <p>${uiText('Choose a symbol, then tap the plan to place it.', 'Kies een symbool en tik op het plan om het te plaatsen.')}</p>
           </div>
           <button
             class="close-button"
             type="button"
-            title="Close"
-            aria-label="Close symbol picker"
+            title="${uiText('Close', 'Sluiten')}"
+            aria-label="${uiText('Close symbol picker', 'Symboolkiezer sluiten')}"
             @click=${this.#close}>
             <custom-icon icon="close"></custom-icon>
           </button>

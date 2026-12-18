@@ -1,3 +1,5 @@
+import settingsStyle from '../modals/settings-style.css' with { type: 'css' }
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/button.js'
 import styles from './onewire-training-panel.css' with { type: 'css' }
@@ -15,7 +17,7 @@ export class OneWireTrainingPanel extends LiteElement {
   @property({ type: Array }) accessor examples: OneWireTrainingExample[] = []
   @property({ type: Boolean }) accessor loading = false
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   onChange(property: string) {
     if (property !== 'open') return
@@ -54,43 +56,43 @@ export class OneWireTrainingPanel extends LiteElement {
       <section class="panel" role="dialog" aria-modal="true" aria-labelledby="training-title">
         <header>
           <div>
-            <h3 id="training-title">One-wire trainingsdata</h3>
-            <p>${this.examples.length} voorbeelden · ${corrected} gecorrigeerd</p>
+            <h3 id="training-title">${uiText('Single-line training data', 'One-wire trainingsdata')}</h3>
+            <p>${this.examples.length} ${uiText('examples ·', 'voorbeelden ·')} ${corrected} ${uiText('corrected', 'gecorrigeerd')}</p>
           </div>
-          <custom-button type="text" label="Sluiten" @click=${this.#close}></custom-button>
+          <custom-button type="text" label="${uiText('Close', 'Sluiten')}" @click=${this.#close}></custom-button>
         </header>
         <div class="toolbar">
-          <span>Alles blijft lokaal tot je zelf exporteert.</span>
+          <span>${uiText('Everything stays local until you export it.', 'Alles blijft lokaal tot je zelf exporteert.')}</span>
           <custom-button
             type="filled"
-            label="Exporteer JSONL"
+            label="${uiText('Export JSONL', 'Exporteer JSONL')}"
             ?disabled=${!this.examples.length}
             @click=${this.#export}></custom-button>
         </div>
         <main>
           ${this.loading
-            ? html`<p>Voorbeelden laden…</p>`
+            ? html`<p>${uiText('Loading examples…', 'Voorbeelden laden…')}</p>`
             : this.examples.length
               ? this.examples.map((example) => html`
                   <article>
                     <div class="sample-heading">
                       <span class=${example.corrected ? 'corrected' : ''}>
-                        ${example.corrected ? 'Gecorrigeerd' : 'Bevestigd'}
+                        ${example.corrected ? uiText('Corrected', 'Gecorrigeerd') : uiText('Confirmed', 'Bevestigd')}
                       </span>
-                      <time>${new Date(example.createdAt).toLocaleString('nl-BE')}</time>
+                      <time>${new Date(example.createdAt).toLocaleString(uiText('en-GB', 'nl-BE'))}</time>
                     </div>
                     <p>${example.prompt}</p>
                     <details>
-                      <summary>Geaccepteerde JSON</summary>
+                      <summary>${uiText('Accepted JSON', 'Geaccepteerde JSON')}</summary>
                       <pre>${JSON.stringify(example.acceptedTopology, null, 2)}</pre>
                     </details>
                     <custom-button
                       type="text"
-                      label="Verwijderen"
+                      label="${uiText('Delete', 'Verwijderen')}"
                       @click=${() => void this.#delete(example.id)}></custom-button>
                   </article>
                 `)
-              : html`<p>Nog geen trainingsvoorbeelden. Pas eerst enkele promptstructuren toe.</p>`}
+              : html`<p>${uiText('No training examples yet. Apply a few suggested layouts first.', 'Nog geen trainingsvoorbeelden. Pas eerst enkele promptstructuren toe.')}</p>`}
         </main>
       </section>
     `

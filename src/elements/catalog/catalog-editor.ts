@@ -1,3 +1,5 @@
+import settingsStyle from '../modals/settings-style.css' with { type: 'css' }
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, html, customElement, property } from '@vandeurenglenn/lite'
 import styles from './catalog-editor.css' with { type: 'css' }
 import type { Catalog } from '../../types.js'
@@ -33,7 +35,7 @@ export class CatalogEditor extends LiteElement {
   @property({ type: Array }) private accessor _categories: CustomCatalogCategory[] = []
   @property({ type: Array }) private accessor _overrides: CatalogSymbolOverride[] = []
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   async firstRender() {
     await Promise.all([ensureCustomCatalogLoaded(), ensureCatalogSymbolOverridesLoaded()])
@@ -80,9 +82,9 @@ export class CatalogEditor extends LiteElement {
 
   #createFolder = async () => {
     const values = await globalThis.cadleShell.requestInput({
-      title: 'Create catalog folder',
-      submitLabel: 'Create folder',
-      fields: [{ name: 'name', label: 'Folder name', value: this._selectedFolder, required: true }]
+      title: uiText('Create catalog folder', 'Catalogusmap maken'),
+      submitLabel: uiText('Create folder', 'Map maken'),
+      fields: [{ name: 'name', label: uiText('Folder name', 'Mapnaam'), value: this._selectedFolder, required: true }]
     })
     const name = values?.name
     if (!name) return
@@ -94,9 +96,9 @@ export class CatalogEditor extends LiteElement {
   #renameFolder = async () => {
     if (!this._selectedFolder) return
     const values = await globalThis.cadleShell.requestInput({
-      title: 'Rename catalog folder',
-      submitLabel: 'Rename folder',
-      fields: [{ name: 'name', label: 'Folder name', value: this._selectedFolder, required: true }]
+      title: uiText('Rename catalog folder', 'Catalogusmap hernoemen'),
+      submitLabel: uiText('Rename folder', 'Map hernoemen'),
+      fields: [{ name: 'name', label: uiText('Folder name', 'Mapnaam'), value: this._selectedFolder, required: true }]
     })
     const nextName = values?.name
     if (!nextName || nextName === this._selectedFolder) return
@@ -108,7 +110,7 @@ export class CatalogEditor extends LiteElement {
   #deleteFolder = async () => {
     if (!this._selectedFolder) return
     const accepted = globalThis.confirm(
-      `Delete folder "${this._selectedFolder}"? Categories and symbols will move to the root catalog.`
+      uiText(`Delete folder "${this._selectedFolder}"? Categories and symbols will move to the root catalog.`, `Map "${this._selectedFolder}" verwijderen? Categorieën en symbolen gaan naar de hoofdmap.`)
     )
     if (!accepted) return
     await deleteCustomCatalogFolder(this._selectedFolder)
@@ -118,9 +120,9 @@ export class CatalogEditor extends LiteElement {
 
   #createCategory = async () => {
     const values = await globalThis.cadleShell.requestInput({
-      title: 'Create symbol category',
-      submitLabel: 'Create category',
-      fields: [{ name: 'name', label: 'Category name', required: true }]
+      title: uiText('Create symbol category', 'Symboolcategorie maken'),
+      submitLabel: uiText('Create category', 'Categorie maken'),
+      fields: [{ name: 'name', label: uiText('Category name', 'Categorienaam'), required: true }]
     })
     const name = values?.name
     if (!name) return
@@ -134,9 +136,9 @@ export class CatalogEditor extends LiteElement {
     const category = this.#parseCategoryKey(this._selectedCategoryKey)
     if (!category.name) return
     const values = await globalThis.cadleShell.requestInput({
-      title: 'Rename symbol category',
-      submitLabel: 'Rename category',
-      fields: [{ name: 'name', label: 'Category name', value: category.name, required: true }]
+      title: uiText('Rename symbol category', 'Symboolcategorie hernoemen'),
+      submitLabel: uiText('Rename category', 'Categorie hernoemen'),
+      fields: [{ name: 'name', label: uiText('Category name', 'Categorienaam'), value: category.name, required: true }]
     })
     const nextName = values?.name
     if (!nextName || nextName === category.name) return
@@ -149,7 +151,7 @@ export class CatalogEditor extends LiteElement {
     if (!this._selectedCategoryKey) return
     const category = this.#parseCategoryKey(this._selectedCategoryKey)
     if (!category.name) return
-    const accepted = globalThis.confirm(`Delete category "${category.name}"? Symbols in it will move to "My Symbols".`)
+    const accepted = globalThis.confirm(uiText(`Delete category "${category.name}"? Symbols in it will move to "My Symbols".`, `Categorie "${category.name}" verwijderen? De symbolen gaan naar "My Symbols".`))
     if (!accepted) return
     await deleteCustomCatalogCategory(category.name, category.folder)
     this._selectedCategoryKey = ''
@@ -212,28 +214,28 @@ export class CatalogEditor extends LiteElement {
         @click=${(event: Event) => event.stopPropagation()}>
         <header class="header">
           <div>
-            <h2>Catalog editor</h2>
-            <p>Manage custom folders and categories, rename symbols, or hide symbols from the drawer.</p>
+            <h2>${uiText('Catalog editor', 'Catalogus bewerken')}</h2>
+            <p>${uiText('Manage custom folders and categories, rename symbols, or hide symbols from the drawer.', 'Beheer eigen mappen en categorieën, hernoem symbolen of verberg ze in de zijbalk.')}</p>
           </div>
           <button
             type="button"
             class="close-button"
             @click=${this.#close}>
-            Close
+            ${uiText('Close', 'Sluiten')}
           </button>
         </header>
         <div class="content">
           <section class="structure">
             <div class="group">
-              <h3 class="group-title">Folders</h3>
+              <h3 class="group-title">${uiText('Folders', 'Mappen')}</h3>
               <label>
-                Folder
+                ${uiText('Folder', 'Map')}
                 <select
                   .value=${this._selectedFolder}
                   @change=${(event: Event) => {
                     this._selectedFolder = (event.currentTarget as HTMLSelectElement).value
                   }}>
-                  <option value="">Root</option>
+                  <option value="">${uiText('Root', 'Hoofdmap')}</option>
                   ${this._folders.map((folder) => html`<option value=${folder}>${folder}</option>`)}
                 </select>
               </label>
@@ -241,32 +243,32 @@ export class CatalogEditor extends LiteElement {
                 <button
                   type="button"
                   @click=${this.#createFolder}>
-                  New folder
+                  ${uiText('New folder', 'Nieuwe map')}
                 </button>
                 <button
                   type="button"
                   @click=${this.#renameFolder}
                   ?disabled=${!this._selectedFolder}>
-                  Rename
+                  ${uiText('Rename', 'Hernoemen')}
                 </button>
               </div>
               <button
                 type="button"
                 @click=${this.#deleteFolder}
                 ?disabled=${!this._selectedFolder}>
-                Delete selected folder
+                ${uiText('Delete selected folder', 'Geselecteerde map verwijderen')}
               </button>
             </div>
             <div class="group">
-              <h3 class="group-title">Categories</h3>
+              <h3 class="group-title">${uiText('Categories', 'Categorieën')}</h3>
               <label>
-                Category
+                ${uiText('Category', 'Categorie')}
                 <select
                   .value=${this._selectedCategoryKey}
                   @change=${(event: Event) => {
                     this._selectedCategoryKey = (event.currentTarget as HTMLSelectElement).value
                   }}>
-                  <option value="">Select category</option>
+                  <option value="">${uiText('Select category', 'Kies een categorie')}</option>
                   ${this._categories.map((category) => {
                     const key = this.#categoryKey(category)
                     const label = category.folder ? `${category.folder} / ${category.name}` : category.name
@@ -278,27 +280,27 @@ export class CatalogEditor extends LiteElement {
                 <button
                   type="button"
                   @click=${this.#createCategory}>
-                  New category
+                  ${uiText('New category', 'Nieuwe categorie')}
                 </button>
                 <button
                   type="button"
                   @click=${this.#renameCategory}
                   ?disabled=${!this._selectedCategoryKey}>
-                  Rename
+                  ${uiText('Rename', 'Hernoemen')}
                 </button>
               </div>
               <button
                 type="button"
                 @click=${this.#deleteCategory}
                 ?disabled=${!this._selectedCategoryKey}>
-                Delete selected category
+                ${uiText('Delete selected category', 'Geselecteerde categorie verwijderen')}
               </button>
             </div>
           </section>
           <section class="symbols">
             <div class="symbol-toolbar">
               <label>
-                Search symbols
+                ${uiText('Search symbols', 'Symbolen zoeken')}
                 <input
                   type="search"
                   .value=${this._symbolQuery}
@@ -306,7 +308,7 @@ export class CatalogEditor extends LiteElement {
                     this._symbolQuery = (event.currentTarget as HTMLInputElement).value
                   }} />
               </label>
-              <h3 class="symbols-title">${filteredSymbols.length} symbols</h3>
+              <h3 class="symbols-title">${filteredSymbols.length} ${uiText('symbols', 'symbolen')}</h3>
             </div>
             <div class="symbol-list">
               ${filteredSymbols.length
@@ -328,7 +330,7 @@ export class CatalogEditor extends LiteElement {
                             ${section.folder ? `${section.folder} / ` : ''}${section.category}
                           </div>
                           <label>
-                            Drawer name
+                            ${uiText('Drawer name', 'Naam in zijbalk')}
                             <input
                               type="text"
                               .value=${override?.name ?? symbol.name}
@@ -349,13 +351,13 @@ export class CatalogEditor extends LiteElement {
                               @change=${(event: Event) => {
                                 void this.#setSymbolDisabled(key, (event.currentTarget as HTMLInputElement).checked)
                               }} />
-                            Hidden
+                            ${uiText('Hidden', 'Verborgen')}
                           </label>
                         </div>
                       </article>
                     `
                   })
-                : html`<p class="empty">No symbols match the current search.</p>`}
+                : html`<p class="empty">${uiText('No symbols match the current search.', 'Geen symbolen gevonden.')}</p>`}
             </div>
           </section>
         </div>

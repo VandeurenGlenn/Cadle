@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/button.js'
 import styles from './page-operation-dialog.css' with { type: 'css' }
@@ -36,7 +37,7 @@ export class PageOperationDialog extends LiteElement {
     this.mode = mode
     this.pageKey = pageKey
     this.sourcePageName = sourcePageName
-    this.pageName = mode === 'clone' ? `${sourcePageName} copy` : sourcePageName
+    this.pageName = mode === 'clone' ? `${sourcePageName} ${uiText('copy', 'kopie')}` : sourcePageName
     this.open = true
   }
 
@@ -70,29 +71,29 @@ export class PageOperationDialog extends LiteElement {
     if (!this.open) return html``
     const cloning = this.mode === 'clone'
     return html`
-      <button class="scrim" type="button" aria-label="Close" @click=${this.#close}></button>
+      <button class="scrim" type="button" aria-label="${uiText('Close', 'Sluiten')}" @click=${this.#close}></button>
       <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="page-operation-title">
-        <h2 id="page-operation-title">${cloning ? 'Clone page' : 'Rename page'}</h2>
-        ${cloning ? html`<p>Clone “${this.sourcePageName}” into a new page.</p>` : ''}
+        <h2 id="page-operation-title">${cloning ? uiText('Clone page', 'Blad dupliceren') : uiText('Rename page', 'Blad hernoemen')}</h2>
+        ${cloning ? html`<p>${uiText('Clone “', 'Kopieer “')}${this.sourcePageName}${uiText('” into a new page.', '” naar een nieuw blad.')}</p>` : ''}
         <div class="fields">
           ${cloning
             ? html`
-                <label><input id="clone-walls" type="checkbox" checked />Clone walls</label>
-                <label><input id="clone-outside-walls" type="checkbox" />Only outside walls</label>
-                <label><input id="clone-openings" type="checkbox" />Include doors, windows and gates</label>
-                <label><input id="clone-electrical" type="checkbox" />Include switches and loads</label>
+                <label><input id="clone-walls" type="checkbox" checked />${uiText('Clone walls', 'Muren kopiëren')}</label>
+                <label><input id="clone-outside-walls" type="checkbox" />${uiText('Only outside walls', 'Alleen buitenmuren')}</label>
+                <label><input id="clone-openings" type="checkbox" />${uiText('Include doors, windows and gates', 'Deuren, ramen en poorten meenemen')}</label>
+                <label><input id="clone-electrical" type="checkbox" />${uiText('Include switches and loads', 'Schakelaars en verbruikers meenemen')}</label>
               `
             : ''}
           <label class="name-field">
-            <span>${cloning ? 'New page name' : 'Page name'}</span>
+            <span>${cloning ? uiText('New page name', 'Nieuwe bladnaam') : 'Page name'}</span>
             <input id="page-name" type="text" .value=${this.pageName} />
           </label>
         </div>
         <div class="actions">
-          <custom-button type="text" label="Cancel" @click=${this.#close}></custom-button>
+          <custom-button type="text" label="${uiText('Cancel', 'Annuleren')}" @click=${this.#close}></custom-button>
           <custom-button
             type="filled"
-            .label=${cloning ? 'Clone' : 'Rename'}
+            .label=${cloning ? uiText('Clone', 'Dupliceren') : uiText('Rename', 'Hernoemen')}
             @click=${this.#submit}></custom-button>
         </div>
       </section>

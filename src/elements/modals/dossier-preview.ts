@@ -1,13 +1,14 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import styles from './dossier-preview.css' with { type: 'css' }
 import settingsStyle from './settings-style.css' with { type: 'css' }
 
 import type { DossierSection } from '../../editor/export/dossier-page-svg.js'
 
-const sections: { type: DossierSection; label: string }[] = [
-  { type: 'schedule', label: 'Kringenoverzicht' },
-  { type: 'cabinet', label: 'Kastlayout' },
-  { type: 'cable-estimate', label: 'Kabelraming' }
+const sections = (): { type: DossierSection; label: string }[] => [
+  { type: 'schedule', label: uiText('Circuit overview', 'Kringenoverzicht') },
+  { type: 'cabinet', label: uiText('Board layout', 'Kastlayout') },
+  { type: 'cable-estimate', label: uiText('Cable estimate', 'Kabelraming') }
 ]
 
 export type DossierPreviewPage = {
@@ -45,7 +46,7 @@ export class DossierPreview extends LiteElement {
   render() {
     if (!this.open) return html``
     const pages = this.pages.filter(page => !this.excluded.some(type => type === page.type))
-    const available = sections.filter(section => this.pages.some(page => page.type === section.type))
+    const available = sections().filter(section => this.pages.some(page => page.type === section.type))
     return html`
       <div
         class="panel"
@@ -54,14 +55,14 @@ export class DossierPreview extends LiteElement {
         aria-labelledby="dossier-preview-title">
         <header>
           <div>
-            <h2 id="dossier-preview-title">Review dossier</h2>
-            <p>${this.projectName || 'Current project'} · ${pages.length} document pages</p>
+            <h2 id="dossier-preview-title">${uiText('Review dossier', 'Dossier controleren')}</h2>
+            <p>${this.projectName || uiText('Current project', 'Huidig project')} · ${pages.length} ${uiText('document pages', 'documentpagina’s')}</p>
           </div>
         </header>
         <div class="content">
           <section>
             ${available.length ? html`<fieldset>
-              <legend>Opnemen in pdf</legend>
+              <legend>${uiText('Include in PDF', 'Opnemen in pdf')}</legend>
               ${available.map(({ type, label }) => html`
                 <label>
                   <input type="checkbox" .checked=${!this.excluded.includes(type)}
@@ -73,7 +74,7 @@ export class DossierPreview extends LiteElement {
                   ${label}
                 </label>`)}
             </fieldset>` : ''}
-            <h3>Pages</h3>
+            <h3>${uiText('Pages', 'Bladen')}</h3>
             <ol>
               ${pages.map(
                 (page, index) => html`
@@ -87,13 +88,13 @@ export class DossierPreview extends LiteElement {
             </ol>
           </section>
           <section>
-            <h3>Checks</h3>
+            <h3>${uiText('Checks', 'Controles')}</h3>
             ${this.warnings.length
               ? html`<ul class="warnings">
                   ${this.warnings.map((warning) => html`<li>${warning}</li>`)}
                 </ul>`
-              : html`<div class="ready">No blocking circuit issues found.</div>`}
-            <h3>Material list</h3>
+              : html`<div class="ready">${uiText('No blocking circuit issues found.', 'Geen blokkerende kringproblemen gevonden.')}</div>`}
+            <h3>${uiText('Material list', 'Materiaallijst')}</h3>
             ${this.materials.length
               ? html`<ul>
                   ${this.materials.map(
@@ -105,22 +106,22 @@ export class DossierPreview extends LiteElement {
                     `
                   )}
                 </ul>`
-              : html`<p class="muted">No circuit materials are available yet.</p>`}
+              : html`<p class="muted">${uiText('No circuit materials are available yet.', 'Nog geen kringmateriaal beschikbaar.')}</p>`}
           </section>
         </div>
         <footer>
-          <span class="muted">The PDF is created only after this review.</span>
+          <span class="muted">${uiText('The PDF is created only after this review.', 'De PDF wordt pas na deze controle gemaakt.')}</span>
           <div class="actions">
             <button
               type="button"
               @click=${this.#close}>
-              Cancel
+              ${uiText('Cancel', 'Annuleren')}
             </button>
             <button
               class="primary"
               type="button"
               @click=${this.#export}>
-              Export PDF
+              ${uiText('Export PDF', 'PDF exporteren')}
             </button>
           </div>
         </footer>

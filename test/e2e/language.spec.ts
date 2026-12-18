@@ -1,0 +1,38 @@
+import { expect, test } from '@playwright/test'
+
+test.use({ locale: 'nl-BE', serviceWorkers: 'block', colorScheme: 'dark' })
+
+test('defaults to English, remembers Dutch and switches menus and dialogs back without reloading', async ({ page }, testInfo) => {
+  await page.goto('/?fixture=priority-suite#!/projects')
+  const settings = page.locator('projects-field .projects-heading a')
+  await expect(settings).toHaveText('Settings')
+  await settings.click()
+  const language = page.locator('settings-field select[name=language]')
+  await expect(language).toHaveValue('en')
+  await language.selectOption('nl')
+  await expect(page.locator('settings-field h1')).toHaveText('Instellingen')
+  await page.reload()
+  await expect(language).toHaveValue('nl')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'nl')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: testInfo.outputPath('settings.png') })
+  expect(await page.locator('settings-field').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 950 })
+  for (const [locale, title] of [['nl', 'Projectgegevens'], ['en', 'Project details']]) {
+    await language.selectOption(locale)
+    await page.evaluate(() => { location.hash = '#!/projects' })
+    await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+    await page.locator('project-actions button[data-action=file]').click()
+    const item = page.locator('project-actions custom-list-item[data-action=edit-project-details]')
+    await expect(item).toContainText(title)
+    await page.screenshot({ path: testInfo.outputPath(locale + '-menu.png') })
+    await item.click()
+    const dialog = page.locator('project-details-dialog')
+    await expect(dialog.locator('h3').first()).toHaveText(title)
+    await page.screenshot({ path: testInfo.outputPath(locale + '-dialog.png') })
+    await dialog.getByRole('button', { name: locale === 'nl' ? 'Annuleren' : 'Cancel', exact: true }).click()
+    await page.locator('.settings-navigation').click()
+  }
+  await expect(language).toHaveValue('en')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+})

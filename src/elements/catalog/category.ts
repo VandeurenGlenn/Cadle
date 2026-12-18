@@ -16,6 +16,9 @@ export class CatalogCategory extends LiteElement {
   @property({ type: String })
   accessor category = ''
 
+  @property({ type: String })
+  accessor label = ''
+
   @property({ type: Array })
   accessor symbols: Catalog[number]['symbols'] = []
 
@@ -126,7 +129,7 @@ export class CatalogCategory extends LiteElement {
         </custom-toggle>
         <span class="category-line">
           ${this.folder && !this.hideFolderChip ? html`<span class="folder-chip">${this.folder}</span>` : ''}
-          <span>${this.category}</span>
+          <span>${this.label || this.category}</span>
           ${this.searchActive ? html`<span class="match-pill">${this.matchCount}</span>` : ''}
         </span>
       </button>

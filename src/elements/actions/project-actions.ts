@@ -1,3 +1,5 @@
+import menuStyle from '../../ui/menu.css' with { type: 'css' }
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, html, customElement, query } from '@vandeurenglenn/lite'
 import styles from './project-actions.css' with { type: 'css' }
 import '@vandeurenglenn/lite-elements/dropdown.js'
@@ -18,38 +20,58 @@ export class ProjectActions extends LiteElement {
   #expandedFileGroup: ProjectMenuGroupId | '' = ''
   actions = {
     draw: [
-      { title: 'A4 portrait', action: 'draw-paper-a4-portrait', icon: 'height' },
-      { title: 'A4 landscape', action: 'draw-paper-a4-landscape', icon: 'width' },
-      { title: 'A3 portrait', action: 'draw-paper-a3-portrait', icon: 'height' },
-      { title: 'A3 landscape', action: 'draw-paper-a3-landscape', icon: 'width' },
-      { title: 'Margin +1 mm', action: 'draw-margin-inc', icon: 'swap-horiz' },
-      { title: 'Margin -1 mm', action: 'draw-margin-dec', icon: 'swap-horiz' },
-      { title: 'Clear drawing', action: 'draw-clear', icon: 'delete' }
+      { title: uiText('A4 portrait', 'A4 staand'), action: 'draw-paper-a4-portrait', icon: 'height' },
+      { title: uiText('A4 landscape', 'A4 liggend'), action: 'draw-paper-a4-landscape', icon: 'width' },
+      { title: uiText('A3 portrait', 'A3 staand'), action: 'draw-paper-a3-portrait', icon: 'height' },
+      { title: uiText('A3 landscape', 'A3 liggend'), action: 'draw-paper-a3-landscape', icon: 'width' },
+      { title: uiText('Margin +1 mm', 'Marge +1 mm'), action: 'draw-margin-inc', icon: 'swap-horiz' },
+      { title: uiText('Margin -1 mm', 'Marge -1 mm'), action: 'draw-margin-dec', icon: 'swap-horiz' },
+      { title: uiText('Clear drawing', 'Tekening wissen'), action: 'draw-clear', icon: 'delete' }
     ],
     catalog: [
-      { title: 'Import custom symbol', action: 'import-custom-symbol', icon: 'upload_file' },
-      { title: 'Manage catalog', action: 'manage-catalog', icon: 'settings' }
+      { title: uiText('Import custom symbol', 'Eigen symbool importeren'), action: 'import-custom-symbol', icon: 'upload_file' },
+      { title: uiText('Manage catalog', 'Catalogus beheren'), action: 'manage-catalog', icon: 'settings' }
     ],
     more: [
-      { title: 'Nieuw legplan vloerverwarming', action: 'create-heating-plan', icon: 'grid_on' },
-      { title: 'Set distribution structure', action: 'describe-one-wire', icon: 'account_tree' },
-      { title: 'Auto-number circuits', action: 'auto-name-electrical', icon: 'format_list_numbered' },
-      { title: 'Check circuit data', action: 'validate-bindings', icon: 'check' },
-      { title: 'Create one-wire diagram', action: 'generate-one-wire', icon: 'output' },
-      { title: 'Edit circuit overview', action: 'edit-circuit-schedule', icon: 'table_view' },
-      { title: 'History', action: 'toggle-history-panel', icon: 'menu' },
-      { title: 'Keyboard shortcuts', action: 'showShortcuts', icon: 'keyboard' }
+      { title: uiText('New underfloor heating layout', 'Nieuw legplan vloerverwarming'), action: 'create-heating-plan', icon: 'grid_on' },
+      { title: uiText('Set distribution structure', 'Verdeelstructuur instellen'), action: 'describe-one-wire', icon: 'account_tree' },
+      { title: uiText('Auto-number circuits', 'Kringen automatisch nummeren'), action: 'auto-name-electrical', icon: 'format_list_numbered' },
+      { title: uiText('Check circuit data', 'Kringgegevens controleren'), action: 'validate-bindings', icon: 'check' },
+      { title: uiText('Create one-wire diagram', 'Eendraadschema maken'), action: 'generate-one-wire', icon: 'output' },
+      { title: uiText('Edit circuit overview', 'Kringenoverzicht bewerken'), action: 'edit-circuit-schedule', icon: 'table_view' },
+      { title: uiText('History', 'Geschiedenis'), action: 'toggle-history-panel', icon: 'menu' },
+      { title: uiText('Keyboard shortcuts', 'Sneltoetsen'), action: 'showShortcuts', icon: 'keyboard' }
     ]
   }
 
-  static styles = [styles]
+  #menuLabels = new Map([
+    ['Open project', uiText('Open project', 'Project openen')],
+    ['Project details', uiText('Project details', 'Projectgegevens')],
+    ['New', uiText('New', 'Nieuw')],
+    ['New from template', uiText('New from template', 'Nieuw vanuit sjabloon')],
+    ['Import', uiText('Import', 'Importeren')],
+    ['Import RoomPlan-scan', uiText('Import RoomPlan-scan', 'RoomPlan-scan importeren')],
+    ['Import old plan from PDF', uiText('Import old plan from PDF', 'Oud plan uit PDF importeren')],
+    ['Upload project', uiText('Upload project', 'Project uploaden')],
+    ['Import drawing JSON', uiText('Import drawing JSON', 'Tekening uit JSON importeren')],
+    ['Export & share', uiText('Export & share', 'Exporteren en delen')],
+    ['Download project', uiText('Download project', 'Project downloaden')],
+    ['Export PDF', uiText('Export PDF', 'PDF exporteren')],
+    ['Export JSON', uiText('Export JSON', 'JSON exporteren')],
+    ['Print drawing', uiText('Print drawing', 'Tekening afdrukken')],
+    ['Export BOM', uiText('Export BOM', 'Materiaallijst exporteren')],
+    ['Share project', uiText('Share project', 'Project delen')],
+    ['Create project', uiText('Create project', 'Project aanmaken')],
+  ])
+
+  static styles = [styles, menuStyle]
 
   @query('custom-dropdown') accessor dropdown!: CustomDropdown
 
   #openMenu(kind: 'file' | 'draw' | 'catalog' | 'more', target: HTMLElement) {
     const { left, bottom } = target.getBoundingClientRect()
     this.dropdown.style.position = 'fixed'
-    this.dropdown.style.left = `${left}px`
+    this.dropdown.style.left = `${Math.max(8, Math.min(left, window.innerWidth - 328))}px`
     this.dropdown.style.top = `${bottom}px`
     this.dropdown.style.zIndex = String(this.#menuZIndex)
     if (kind === 'file') {
@@ -233,14 +255,14 @@ export class ProjectActions extends LiteElement {
           (action) => html`
             <custom-list-item
               class="primary-menu-item"
-              title=${action.title}
+              title=${this.#menuLabels.get(action.title) ?? action.title}
               data-action=${action.action}
               @click=${this.#onMenuItemClick}
               tabindex="0">
               <custom-icon
                 slot="start"
                 .icon=${action.icon}></custom-icon>
-              <span>${action.title}</span>
+              <span>${this.#menuLabels.get(action.title) ?? action.title}</span>
             </custom-list-item>
           `
         )}
@@ -249,14 +271,14 @@ export class ProjectActions extends LiteElement {
           return html`
             <custom-list-item
               class="submenu-toggle"
-              title=${group.title}
+              title=${this.#menuLabels.get(group.title) ?? group.title}
               data-group=${group.id}
               role="menuitem"
               aria-expanded=${String(expanded)}
               @click=${this.#onFileGroupClick}
               tabindex="0">
               ${this.#fileGroupIcon(group.id)}
-              <span>${group.title}</span>
+              <span>${this.#menuLabels.get(group.title) ?? group.title}</span>
               <span
                 slot="end"
                 class="submenu-chevron ${expanded ? 'expanded' : ''}"
@@ -269,14 +291,14 @@ export class ProjectActions extends LiteElement {
                   (action) => html`
                     <custom-list-item
                       class="submenu-item"
-                      title=${action.title}
+                      title=${this.#menuLabels.get(action.title) ?? action.title}
                       data-action=${action.action}
                       @click=${this.#onMenuItemClick}
                       tabindex="0">
                       <custom-icon
                         slot="start"
                         .icon=${action.icon}></custom-icon>
-                      <span>${action.title}</span>
+                      <span>${this.#menuLabels.get(action.title) ?? action.title}</span>
                     </custom-list-item>
                   `
                 )
@@ -294,14 +316,14 @@ export class ProjectActions extends LiteElement {
           actions,
           (action, i) => html`
             <custom-list-item
-              title=${action.title}
+              title=${this.#menuLabels.get(action.title) ?? action.title}
               data-action=${action.action}
               @click=${this.#onMenuItemClick}
               tabindex=${i + 1}>
               <custom-icon
                 slot="start"
                 .icon=${action.icon}></custom-icon>
-              <span>${action.title}</span>
+              <span>${this.#menuLabels.get(action.title) ?? action.title}</span>
             </custom-list-item>
           `
         )}
@@ -312,13 +334,13 @@ export class ProjectActions extends LiteElement {
   _drawDropDownTemplate() {
     const groups = [
       {
-        label: 'Paper',
+        label: uiText('Paper', 'Papier'),
         items: this.actions.draw.filter(
           (entry) => entry.action.startsWith('draw-paper') || entry.action.startsWith('draw-margin')
         )
       },
       {
-        label: 'Drawing',
+        label: uiText('Drawing', 'Tekening'),
         items: this.actions.draw.filter((entry) => entry.action === 'draw-clear')
       }
     ]
@@ -332,14 +354,14 @@ export class ProjectActions extends LiteElement {
               group.items,
               (action) => html`
                 <custom-list-item
-                  title=${action.title}
+                  title=${this.#menuLabels.get(action.title) ?? action.title}
                   data-action=${action.action}
                   @click=${this.#onMenuItemClick}
                   tabindex=${tabindex++}>
                   <custom-icon
                     slot="start"
                     .icon=${action.icon}></custom-icon>
-                  <span>${action.title}</span>
+                  <span>${this.#menuLabels.get(action.title) ?? action.title}</span>
                 </custom-list-item>
               `
             )}
@@ -353,35 +375,35 @@ export class ProjectActions extends LiteElement {
     return html`
       <nav
         class="menu-actions"
-        aria-label="Project menus">
+        aria-label="${uiText('Project menus', 'Projectmenu’s')}">
         <button
           type="button"
-          title="File"
-          aria-label="File"
+          title="${uiText('File', 'Bestand')}"
+          aria-label="${uiText('File', 'Bestand')}"
           data-action="file"
           @click=${this.#toggleMenu}>
           <custom-icon icon="folder_open"></custom-icon>
         </button>
         <button
           type="button"
-          title="Drawing settings"
-          aria-label="Drawing settings"
+          title="${uiText('Drawing settings', 'Tekeninstellingen')}"
+          aria-label="${uiText('Drawing settings', 'Tekeninstellingen')}"
           data-action="draw"
           @click=${this.#toggleMenu}>
           <custom-icon icon="draw"></custom-icon>
         </button>
         <button
           type="button"
-          title="Catalog"
-          aria-label="Catalog"
+          title="${uiText('Catalog', 'Catalogus')}"
+          aria-label="${uiText('Catalog', 'Catalogus')}"
           data-action="catalog"
           @click=${this.#toggleMenu}>
           <custom-icon icon="format_shapes"></custom-icon>
         </button>
         <button
           type="button"
-          title="More"
-          aria-label="More"
+          title="${uiText('More', 'Meer')}"
+          aria-label="${uiText('More', 'Meer')}"
           data-action="more"
           @click=${this.#toggleMenu}>
           <custom-icon icon="more_vert"></custom-icon>

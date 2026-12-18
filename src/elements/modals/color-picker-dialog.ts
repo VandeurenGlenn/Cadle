@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/button.js'
 import styles from './color-picker-dialog.css' with { type: 'css' }
@@ -47,13 +48,13 @@ export class ColorPickerDialog extends LiteElement {
   render() {
     if (!this.open) return html``
     return html`
-      <button class="scrim" type="button" aria-label="Cancel color selection" @click=${this.#cancel}></button>
+      <button class="scrim" type="button" aria-label="${uiText('Cancel color selection', 'Kleurkeuze annuleren')}" @click=${this.#cancel}></button>
       <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="color-picker-title">
-        <h2 id="color-picker-title">Choose color</h2>
-        <input type="color" .value=${this.value} aria-label="Color" />
+        <h2 id="color-picker-title">${uiText('Choose color', 'Kleur kiezen')}</h2>
+        <input type="color" .value=${this.value} aria-label="${uiText('Color', 'Kleur')}" />
         <div class="actions">
-          <custom-button type="text" label="Cancel" @click=${this.#cancel}></custom-button>
-          <custom-button type="filled" label="Done" @click=${this.#confirm}></custom-button>
+          <custom-button type="text" label="${uiText('Cancel', 'Annuleren')}" @click=${this.#cancel}></custom-button>
+          <custom-button type="filled" label="${uiText('Done', 'Klaar')}" @click=${this.#confirm}></custom-button>
         </div>
       </section>
     `

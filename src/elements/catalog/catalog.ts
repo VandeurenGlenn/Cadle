@@ -1,3 +1,4 @@
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, html, customElement, property, repeat } from '@vandeurenglenn/lite'
 import styles from './styles/catalog.css' with { type: 'css' }
 import './category.js'
@@ -15,6 +16,23 @@ import './../search.js'
 
 const RECENT_SYMBOLS_KEY = 'cadle.catalog.recentSymbols'
 const MAX_RECENT_SYMBOLS = 10
+
+// Keep storage keys and symbol paths stable when localising the library.
+const categoryLabels = new Map([
+  ['Recent symbols', 'Recent gebruikt'],
+  ['Consumption appliances', 'Verbruikstoestellen'],
+  ['Data and communication', 'Data en communicatie'],
+  ['Electrical devices', 'Elektrische toestellen'],
+  ['Floor plan', 'Grondplan'],
+  ['General', 'Algemeen'],
+  ['One-wire', 'Eendraadschema'],
+  ['Photovoltaic devices (≠AREI)', 'Zonne-energie (≠AREI)'],
+  ['Protection devices', 'Beveiligingen'],
+  ['Socket outlets', 'Stopcontacten'],
+  ['Switches', 'Schakelaars'],
+  ['Wires', 'Leidingen']
+])
+const categoryLabel = (key: string) => uiText(key, categoryLabels.get(key) ?? key)
 
 type CatalogSymbol = Catalog[number]['symbols'][number]
 type CatalogSection = Catalog[number]
@@ -191,6 +209,7 @@ export class CatalogElement extends LiteElement {
       <catalog-category
         .folder=${item.folder}
         .category=${item.category}
+        .label=${categoryLabel(item.category)}
         .symbols=${item.symbols}
         .searchActive=${Boolean(this._searchQuery)}
         .matchCount=${item.symbols.length}
@@ -232,7 +251,7 @@ export class CatalogElement extends LiteElement {
     if (!query) return catalog
     return catalog
       .map((item) => {
-        const categoryMatch = item.category.toLowerCase().includes(query)
+        const categoryMatch = [item.category, categoryLabels.get(item.category) ?? ''].some(name => name.toLowerCase().includes(query))
         const symbols = categoryMatch
           ? item.symbols
           : item.symbols.filter((symbol) => {
@@ -282,11 +301,11 @@ export class CatalogElement extends LiteElement {
             type="button"
             @click=${this.#closeBrowseCategory}>
             <span aria-hidden="true">&larr;</span>
-            Back
+            ${uiText('Back', 'Terug')}
           </button>
           <div>
-            <strong>${activeSection.category}</strong>
-            <span>${activeSection.symbols.length} symbols</span>
+            <strong>${categoryLabel(activeSection.category)}</strong>
+            <span>${activeSection.symbols.length} ${uiText('symbols', 'symbolen')}</span>
           </div>
         </div>
         ${this.#renderSymbolGrid([activeSection])}
@@ -298,7 +317,7 @@ export class CatalogElement extends LiteElement {
         ? html`
             <section class="browse-recent">
               <div class="browse-section-title">
-                <strong>Recent symbols</strong>
+                <strong>${uiText('Recent symbols', 'Recent gebruikt')}</strong>
                 <span>${recent.length}</span>
               </div>
               ${this.#renderSymbolGrid([{ category: 'Recent symbols', symbols: recent }])}
@@ -314,7 +333,7 @@ export class CatalogElement extends LiteElement {
               data-category-key=${this.#categoryKey(section)}
               @click=${this.#openBrowseCategory}>
               <span class="browse-category-copy">
-                <strong>${section.category}</strong>
+                <strong>${categoryLabel(section.category)}</strong>
                 ${section.folder ? html`<span>${section.folder}</span>` : ''}
               </span>
               <span class="browse-category-count">${section.symbols.length}</span>
@@ -427,18 +446,16 @@ export class CatalogElement extends LiteElement {
     return html`
       <div class="catalog-tools">
         <div class="catalog-header-row">
-          <div class="catalog-meta">
-            <span>${categoryCount} categories</span>
-            <span>${symbolCount} symbols</span>
-          </div>
+          <strong>${uiText('Library', 'Bibliotheek')}</strong>
+          <span title="${categoryCount} ${uiText('categories', 'categorieën')}">${symbolCount} ${uiText('symbols', 'symbolen')}</span>
         </div>
         <search-element
           @search=${this.#search}
           name="search_catalog"
-          placeholder="Search symbols"></search-element>
+          placeholder="${uiText('Search symbols', 'Zoek een symbool')}"></search-element>
         ${this._searchQuery
           ? html`<div class="search-status">
-              ${resultCount} result${resultCount === 1 ? '' : 's'} for "${this._searchQuery}"
+              ${resultCount} ${resultCount === 1 ? uiText('result', 'resultaat') : uiText('results', 'resultaten')} ${uiText('for "', 'voor "')}${this._searchQuery}"
             </div>`
           : ''}
       </div>
@@ -448,13 +465,14 @@ export class CatalogElement extends LiteElement {
             ${recent.length > 0
               ? html`<catalog-category
                   .category=${'Recent symbols'}
+                  .label=${categoryLabel('Recent symbols')}
                   .symbols=${recent}
                   .searchActive=${Boolean(this._searchQuery)}
                   .matchCount=${recent.length}
                   .open=${true}
                   .openedOnce=${true}></catalog-category>`
               : ''}
-            <flex-column>${this.#catalogTemplate(filtered)}</flex-column>
+            <flex-column class="category-list">${this.#catalogTemplate(filtered)}</flex-column>
           `}
       <catalog-editor
         .catalog=${this.catalog ?? []}

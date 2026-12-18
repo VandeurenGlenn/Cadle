@@ -1,3 +1,5 @@
+import settingsStyle from './settings-style.css' with { type: 'css' }
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, listen, property, query } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/button.js'
 import styles from './signature-pad-dialog.css' with { type: 'css' }
@@ -24,7 +26,7 @@ export class SignaturePadDialog extends LiteElement {
   @query('.signature-canvas') accessor canvas!: HTMLCanvasElement
   @query('.use-signature') accessor useSignatureButton!: HTMLElement
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   #activePointerId: number | null = null
   #lastPoint: SignaturePoint | null = null
@@ -170,16 +172,16 @@ export class SignaturePadDialog extends LiteElement {
   render() {
     if (!this.open) return html``
 
-    const person = this.signatureRole === 'installer' ? 'installateur' : 'eigenaar'
+    const person = this.signatureRole === 'installer' ? uiText('Installer', 'installateur') : uiText('Owner', 'eigenaar')
     return html`
       <div class="backdrop" @click=${this.#close}></div>
       <section class="panel" role="dialog" aria-modal="true" aria-labelledby="signature-pad-title">
         <header>
           <div>
-            <h3 id="signature-pad-title">Handtekening ${person}</h3>
-            <p>Teken met je muis, vinger of stylus.</p>
+            <h3 id="signature-pad-title">${uiText(`${person} signature`, `Handtekening ${person}`)}</h3>
+            <p>${uiText('Draw with a mouse, finger or stylus.', 'Teken met je muis, vinger of stylus.')}</p>
           </div>
-          <custom-button type="text" label="Sluiten" @click=${this.#close}></custom-button>
+          <custom-button type="text" label="${uiText('Close', 'Sluiten')}" @click=${this.#close}></custom-button>
         </header>
         <main>
           <div class="canvas-frame">
@@ -189,20 +191,20 @@ export class SignaturePadDialog extends LiteElement {
               height="400"
               tabindex="0"
               role="img"
-              aria-label="Tekenveld voor de handtekening van de ${person}"></canvas>
+              aria-label=${uiText(`${person} signature pad`, `Tekenveld voor de handtekening van de ${person}`)}></canvas>
           </div>
-          <span class="hint">De hulplijn wordt niet mee opgeslagen.</span>
+          <span class="hint">${uiText('The guide line is omitted when saved.', 'De hulplijn wordt niet mee opgeslagen.')}</span>
         </main>
         <footer>
           <div class="secondary-actions">
-            <custom-button type="text" label="Wissen" @click=${this.#resetCanvas}></custom-button>
+            <custom-button type="text" label="${uiText('Clear', 'Wissen')}" @click=${this.#resetCanvas}></custom-button>
           </div>
           <div class="primary-actions">
-            <custom-button type="outlined" label="Annuleren" @click=${this.#close}></custom-button>
+            <custom-button type="outlined" label="${uiText('Cancel', 'Annuleren')}" @click=${this.#close}></custom-button>
             <custom-button
               class="use-signature"
               type="filled"
-              label="Handtekening gebruiken"
+              label="${uiText('Use signature', 'Handtekening gebruiken')}"
               disabled
               @click=${this.#useSignature}></custom-button>
           </div>

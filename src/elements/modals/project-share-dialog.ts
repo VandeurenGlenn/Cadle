@@ -1,3 +1,5 @@
+import settingsStyle from './settings-style.css' with { type: 'css' }
+import { uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/button.js'
 import styles from './project-share-dialog.css' with { type: 'css' }
@@ -20,7 +22,7 @@ const projectChecksum = async (project: Project & { projectKey: string }) => {
 
 @customElement('project-share-dialog')
 export class ProjectShareDialog extends LiteElement {
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   @property({ type: Boolean }) accessor open = false
   @property({ attribute: false }) accessor project: Project | undefined = undefined
@@ -52,7 +54,7 @@ export class ProjectShareDialog extends LiteElement {
       this.#updatePeers()
       return
     }
-    this.status = 'Andere Cadle-apparaten zoeken…'
+    this.status = uiText('Searching for Cadle devices…', 'Andere Cadle-apparaten zoeken…')
     try {
       await peernetProjectShare.start()
       this.#connected = true
@@ -64,8 +66,8 @@ export class ProjectShareDialog extends LiteElement {
       this.#updatePeers()
       this.status = ''
     } catch (error) {
-      console.error('Unable to start Cadle peer sharing', error)
-      this.status = 'P2P delen kon niet worden gestart. Gebruik de systeemdeelknop als alternatief.'
+      console.error(uiText('Unable to start Cadle peer sharing', 'Delen met Cadle starten mislukt'), error)
+      this.status = uiText('Peer sharing could not start. Use system sharing instead.', 'P2P delen kon niet worden gestart. Gebruik de systeemdeelknop als alternatief.')
     }
   }
 
@@ -100,7 +102,7 @@ export class ProjectShareDialog extends LiteElement {
   #declineSend = (event: Event) => {
     const message = (event as CustomEvent<{ transferId: string }>).detail
     if (this.#pendingSend?.transferId !== message.transferId) return
-    this.status = 'De ontvanger heeft de overdracht geweigerd.'
+    this.status = uiText('The recipient declined the transfer.', 'De ontvanger heeft de overdracht geweigerd.')
     this.#pendingSend = undefined
   }
 
@@ -109,10 +111,10 @@ export class ProjectShareDialog extends LiteElement {
     try {
       const accepted = this.#acceptedOffer
       if (!accepted || accepted.transferId !== transfer.transferId || accepted.senderId !== transfer.senderId) {
-        throw new Error('Shared project was not accepted')
+        throw new Error(uiText('Shared project was not accepted', 'Gedeeld project geweigerd'))
       }
       if (transfer.checksum !== accepted.checksum || await projectChecksum(transfer.project) !== transfer.checksum) {
-        throw new Error('Shared project checksum does not match')
+        throw new Error(uiText('Shared project checksum does not match', 'Controlegetal van het gedeelde project klopt niet'))
       }
       await importProjectPayload(transfer.project)
       this.status = `${transfer.project.name} is ontvangen en aan je projecten toegevoegd.`
@@ -120,8 +122,8 @@ export class ProjectShareDialog extends LiteElement {
       this.#acceptedOffer = undefined
       this.dispatchEvent(new CustomEvent('project-received', { bubbles: true, composed: true }))
     } catch (error) {
-      console.error('Unable to import shared Cadle project', error)
-      this.status = 'Het ontvangen project is ongeldig en werd niet geïmporteerd.'
+      console.error(uiText('Unable to import shared Cadle project', 'Gedeeld Cadle-project importeren mislukt'), error)
+      this.status = uiText('The received project is invalid and was not imported.', 'Het ontvangen project is ongeldig en werd niet geïmporteerd.')
     }
   }
 
@@ -155,7 +157,7 @@ export class ProjectShareDialog extends LiteElement {
         await navigator.share({ title: this.project.name, text: 'Cadle project' })
       }
     } catch (error) {
-      if ((error as DOMException)?.name !== 'AbortError') this.status = 'Systeemdelen is niet beschikbaar.'
+      if ((error as DOMException)?.name !== 'AbortError') this.status = uiText('System sharing is unavailable.', 'Systeemdelen is niet beschikbaar.')
     }
   }
 
@@ -173,47 +175,47 @@ export class ProjectShareDialog extends LiteElement {
             <span class="hero-path"></span>
           </div>
           <div class="heading-copy">
-            <span class="eyebrow">P2P · zonder cloudupload</span>
-            <h3 id="project-share-title">Delen met Cadle</h3>
-            <p>Kies een apparaat en stuur je project rechtstreeks door.</p>
+            <span class="eyebrow">${uiText('P2P · no cloud upload', 'P2P · zonder cloudupload')}</span>
+            <h3 id="project-share-title">${uiText('Share with Cadle', 'Delen met Cadle')}</h3>
+            <p>${uiText('Choose a device to send your project directly.', 'Kies een apparaat en stuur je project rechtstreeks door.')}</p>
           </div>
-          <custom-button type="text" label="Sluiten" @click=${this.#close}></custom-button>
+          <custom-button type="text" label="${uiText('Close', 'Sluiten')}" @click=${this.#close}></custom-button>
         </header>
         <main>
-          <section class="project-summary" aria-label="Project dat wordt gedeeld">
+          <section class="project-summary" aria-label="${uiText('Project to share', 'Project dat wordt gedeeld')}">
             <span class="project-glyph" aria-hidden="true"></span>
             <span>
-              <small>Geselecteerd project</small>
+              <small>${uiText('Selected project', 'Geselecteerd project')}</small>
               <strong>${this.project?.name || 'Cadle project'}</strong>
             </span>
-            <span class="ready-badge"><i></i>Klaar om te delen</span>
+            <span class="ready-badge"><i></i>${uiText('Ready to share', 'Klaar om te delen')}</span>
           </section>
           ${this.incomingOffer ? html`
             <section class="offer">
               <span class="offer-symbol" aria-hidden="true">↓</span>
               <span class="offer-copy">
-                <strong>${this.incomingOffer.senderName} wil “${this.incomingOffer.projectName}” delen</strong>
-                <small>${Math.max(1, Math.ceil(this.incomingOffer.byteLength / 1024))} kB · alleen importeren na jouw bevestiging</small>
+                <strong>${this.incomingOffer.senderName} ${uiText('wants to share “', 'wil “')}${this.incomingOffer.projectName}${uiText('” with you', '” delen')}</strong>
+                <small>${Math.max(1, Math.ceil(this.incomingOffer.byteLength / 1024))} ${uiText('kB · import only after confirmation', 'kB · alleen importeren na jouw bevestiging')}</small>
               </span>
               <div class="offer-actions">
-                <custom-button type="text" label="Weigeren" @click=${() => this.#answerOffer(false)}></custom-button>
-                <custom-button type="filled" label="Ontvangen" @click=${() => this.#answerOffer(true)}></custom-button>
+                <custom-button type="text" label="${uiText('Decline', 'Weigeren')}" @click=${() => this.#answerOffer(false)}></custom-button>
+                <custom-button type="filled" label="${uiText('Receive', 'Ontvangen')}" @click=${() => this.#answerOffer(true)}></custom-button>
               </div>
             </section>
           ` : ''}
-          <section class="devices" aria-label="Beschikbare apparaten">
+          <section class="devices" aria-label="${uiText('Available devices', 'Beschikbare apparaten')}">
             ${this.peers.length ? this.peers.map((peer) => html`
               <button class="device" type="button" @click=${() => this.#send(peer)}>
                 <span class="device-icon">${peer.name.slice(0, 1).toUpperCase()}</span>
-                <span class="device-copy"><strong>${peer.name}</strong><small>Beschikbaar via Cadle</small></span>
-                <span class="send-label">Stuur <b aria-hidden="true">→</b></span>
+                <span class="device-copy"><strong>${peer.name}</strong><small>${uiText('Available via Cadle', 'Beschikbaar via Cadle')}</small></span>
+                <span class="send-label">${uiText('Send', 'Stuur')} <b aria-hidden="true">→</b></span>
               </button>
             `) : html`
               <div class="empty">
                 <span class="radar" aria-hidden="true"><i></i></span>
                 <div>
-                  <strong>Op zoek naar apparaten…</strong>
-                  <span>Open deze deelweergave ook op het ontvangende apparaat.</span>
+                  <strong>${uiText('Searching for devices…', 'Op zoek naar apparaten…')}</strong>
+                  <span>${uiText('Open this sharing screen on the receiving device too.', 'Open deze deelweergave ook op het ontvangende apparaat.')}</span>
                 </div>
               </div>
             `}
@@ -221,8 +223,8 @@ export class ProjectShareDialog extends LiteElement {
           ${this.status ? html`<p class="status" role="status">${this.status}</p>` : ''}
         </main>
         <footer>
-          <span class="privacy-note"><i aria-hidden="true"></i>De ontvanger moet iedere overdracht bevestigen.</span>
-          <custom-button type="outlined" label="Delen via systeem" @click=${this.#nativeShare}></custom-button>
+          <span class="privacy-note"><i aria-hidden="true"></i>${uiText('The recipient must confirm each transfer.', 'De ontvanger moet iedere overdracht bevestigen.')}</span>
+          <custom-button type="outlined" label="${uiText('Share via system', 'Delen via systeem')}" @click=${this.#nativeShare}></custom-button>
         </footer>
       </section>
     `

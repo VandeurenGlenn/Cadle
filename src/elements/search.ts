@@ -1,6 +1,5 @@
 import { LiteElement, html, customElement, property, query } from '@vandeurenglenn/lite'
 import styles from './search.css' with { type: 'css' }
-import '@vandeurenglenn/lite-elements/elevation.js'
 declare global {
   interface HTMLElementTagNameMap {
     'search-element': SearchElement
@@ -35,9 +34,9 @@ export class SearchElement extends LiteElement {
       <input
         @input=${this.#input}
         type="search"
+        aria-label=${this.placeholder}
         name=${this.name}
         placeholder=${this.placeholder} />
-      <custom-elevation></custom-elevation>
     `
   }
 }

@@ -1,3 +1,4 @@
+import { uiText } from '../../../preferences/language.js'
 import { sanitizeRoomLabel, type RoomLabelData } from '../../../editor/room-labels.js'
 import type { ElectricalConnection } from '../../../editor/model/electrical-connection.js'
 import { sanitizeHeating, type HeatingData, type HeatingLayout } from '../../../editor/heating-plan.js'
@@ -140,7 +141,7 @@ export const normalizeSelection = (payload: SelectionPayload) => {
       drivewayClosed: shape.drivewayClosed === true,
       connection: shape.connection ? { ...shape.connection } : null,
       path: typeof shape.path === 'string' ? shape.path : '',
-      label: kind === 'driveway-route' ? 'Oprit' : kind === 'roof-left' || kind === 'roof-straight' || kind === 'roof-right' ? 'Dakvlak' : kind.charAt(0).toUpperCase() + kind.slice(1),
+      label: kind === 'driveway-route' ? uiText('Driveway', 'Oprit') : kind === 'roof-left' || kind === 'roof-straight' || kind === 'roof-right' ? uiText('Roof', 'Dakvlak') : kind.charAt(0).toUpperCase() + kind.slice(1),
       bindingId: typeof shape.bindingId === 'string' ? shape.bindingId : '',
       name: typeof shape.name === 'string' ? shape.name : '',
       isRoom: shape.isRoom === true,

@@ -7,6 +7,7 @@ import {
   packCircuitCabinetRows, type CabinetItem, type CabinetRow, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit, type CircuitScheduleRailEdit
 } from '../../editor/circuit-schedule-page.js'
 import { cabinetCircuitSymbols } from '../../editor/cabinet-circuit-symbols.js'
+import { dossierColors as colors } from '../../editor/export/dossier-page-svg.js'
 import styles from './circuit-schedule-dialog.css' with { type: 'css' }
 import settingsStyle from './settings-style.css' with { type: 'css' }
 
@@ -275,16 +276,19 @@ export class CircuitScheduleDialog extends LiteElement {
     const style = document.createElement('style')
     style.textContent = `
       @page { size: A4 portrait; margin: 8mm 5mm; }
-      body { margin: 0; color: #141414; background: white; font: 11pt system-ui, sans-serif; }
-      h1 { font-size: 19pt; }
-      h4 { margin: 0; font-size: 13pt; break-after: avoid; }
+      body { margin: 0; color: ${colors.ink}; background: white; font: 11pt system-ui, sans-serif; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      h1 { padding-bottom: 3mm; border-bottom: 1.5mm solid ${colors.accent}; color: ${colors.navy}; font-size: 19pt; }
+      h4 { margin: 0; padding: 2mm 3mm; border-left: 1.5mm solid ${colors.accent}; background: ${colors.band}; color: ${colors.navy}; font-size: 13pt; break-after: avoid; }
       .cabinet-board { margin: 0 0 7mm; }
       .cabinet-rail { break-inside: avoid; }
-      .cabinet-row-heading { display: flex; justify-content: space-between; margin: 3mm 0 1mm; font-size: 9pt; }
-      .cabinet-row { display: grid; grid-template-columns: repeat(var(--modules), minmax(0, 1fr)); grid-template-rows: auto auto auto 1fr; row-gap: 0.5mm; position: relative; min-height: 27mm; border: 1px solid #676767; }
-      .cabinet-slot { grid-row: 1 / -1; border-right: 1px solid #b8b8b8; }
-      .cabinet-device { grid-row: 1 / -1; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; align-items: start; justify-items: center; margin: 1mm 0.3mm; padding: 1mm 0.5mm; min-width: 0; overflow: hidden; border: 1px solid #333; border-radius: 1mm; background: white; font-size: 9pt; print-color-adjust: exact; }
-      .cabinet-device[data-kind='differential'] { box-shadow: inset 0 0 0 1px #333; }
+      .cabinet-row-heading { display: flex; justify-content: space-between; margin: 3mm 0 1mm; color: ${colors.accent}; font-size: 9pt; font-weight: 600; }
+      .cabinet-row { display: grid; grid-template-columns: repeat(var(--modules), minmax(0, 1fr)); grid-template-rows: auto auto auto 1fr; row-gap: 0.5mm; position: relative; min-height: 27mm; border: 1px solid ${colors.rule}; background: ${colors.stripe}; }
+      .cabinet-slot { grid-row: 1 / -1; border-right: 1px solid ${colors.rule}; }
+      .cabinet-device { grid-row: 1 / -1; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; align-items: start; justify-items: center; margin: 1mm 0.3mm; padding: 1mm 0.5mm; min-width: 0; overflow: hidden; border: 1px solid ${colors.muted}; border-radius: 1mm; background: ${colors.band}; color: ${colors.ink}; font-size: 9pt; }
+      .cabinet-device[data-kind='differential'] { border-color: ${colors.accent}; background: ${colors.highlight}; }
+      .cabinet-device[data-kind='breaker'] { border-color: #b67817; background: #fff3dc; }
+      .cabinet-device[data-kind='residual-breaker'] { border-color: #7856a6; background: #f1eafb; }
+      .cabinet-device[data-kind='meter-breaker'] { border-color: #3c7950; background: #e7f2e9; }
       .cabinet-device small, .overflow-warning { font-size: 8pt; }
       .device-rating { grid-row: 3; max-width: 100%; text-align: center; overflow-wrap: anywhere; }
       .device-label { grid-row: 2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,3 +1,4 @@
+import { CABLE_TYPES, cableTypeLabel } from '../../editor/model/cable-designation.js'
 import type { RoomLabelData } from '../../editor/room-labels.js'
 import { LiteElement, html, customElement, property, query } from '@vandeurenglenn/lite'
 import pubsub from '../../pubsub.js'
@@ -721,7 +722,7 @@ export class ObjectPane extends LiteElement {
           <label><span class="native-label">Kabel-/draadtype</span>
             <select class="native-select"
               @change=${(event: Event) => this.#updateConnection({ cableType: (event.target as HTMLSelectElement).value as ElectricalConnection['cableType'] })}>
-              ${['none', 'VOB', 'XVB', 'XVB-Cca', 'XGB', 'XGB-Cca', 'EXVB', 'other'].map((type) => html`<option value=${type} ?selected=${(connection.cableType ?? 'none') === type}>${type === 'none' ? 'Geen' : type === 'other' ? 'Ander' : type.replace('-', ' ')}</option>`)}
+              ${['none', ...CABLE_TYPES].map((type) => html`<option value=${type} ?selected=${(connection.cableType ?? 'none') === type}>${type === 'none' ? 'Geen' : type === 'other' ? 'Ander' : cableTypeLabel({ cableType: type })}</option>`)}
             </select>
           </label>
           ${this.#renderCableFireClass(connection.fireClass ?? '', (fireClass) => this.#updateConnection({ fireClass }))}
@@ -1319,13 +1320,7 @@ ${this.#propertySection('cable', 'Cable', html`
                             this.#updateElectrical('cableType', (event.target as HTMLSelectElement).value)}>
                           ${multiple ? html`<option value="">Verschillend / niet ingesteld</option>` : ''}
                           <option value="none">Not set</option>
-                          <option value="VOB">VOB</option>
-                          <option value="XVB">XVB</option>
-                          <option value="XVB-Cca">XVB Cca</option>
-                          <option value="XGB">XGB</option>
-                          <option value="XGB-Cca">XGB Cca</option>
-                          <option value="EXVB">EXVB</option>
-                          <option value="other">Other</option>
+                          ${CABLE_TYPES.map(type => html`<option value=${type}>${type === 'other' ? 'Other' : cableTypeLabel({ cableType: type })}</option>`)}
                         </select></label
                       ></div>
                     ${this.#renderCableFireClass(this.#effectiveElectrical().cableFireClass ?? '',

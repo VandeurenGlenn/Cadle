@@ -1,4 +1,4 @@
-import { cableLabelText, cableTypeLabel, sanitizeCableFireClass, withCableFireClass } from './cable-designation.js'
+import { isCableType, cableLabelText, cableTypeLabel, sanitizeCableFireClass, withCableFireClass } from './cable-designation.js'
 export { cableLabelText } from './cable-designation.js'
 import type { LineShape, Point } from './types.js'
 import type { ElectricalCableType } from './electrical.js'
@@ -55,7 +55,7 @@ export const sanitizeConnection = (value: unknown): ElectricalConnection | undef
   if (typeof raw.name === 'string') result.name = raw.name.slice(0, 160)
   if (typeof raw.conductors === 'number' && Number.isInteger(raw.conductors) && raw.conductors > 0 && raw.conductors <= 1000) result.conductors = raw.conductors
   if (typeof raw.sectionMm2 === 'number' && Number.isFinite(raw.sectionMm2) && raw.sectionMm2 > 0 && raw.sectionMm2 <= 10000) result.sectionMm2 = raw.sectionMm2
-  if (['none', 'VOB', 'XVB', 'XVB-Cca', 'XGB', 'XGB-Cca', 'EXVB', 'other'].includes(String(raw.cableType))) result.cableType = raw.cableType as ElectricalCableType
+  if (raw.cableType === 'none' || isCableType(raw.cableType)) result.cableType = raw.cableType
   if (typeof raw.hasProtectiveConductor === 'boolean') result.hasProtectiveConductor = raw.hasProtectiveConductor
   if (typeof raw.showLabel === 'boolean') result.showLabel = raw.showLabel
   if (raw.labelOwner === 'circuit' || raw.labelOwner === 'topology' || raw.labelOwner === 'meter' ||
@@ -73,7 +73,7 @@ export const sanitizeConnection = (value: unknown): ElectricalConnection | undef
 export const connectionLabel = (connection: ElectricalConnection): string => {
   if (connection.showLabel === false) return ''
   if (connection.name?.trim()) return withCableFireClass(connection.name.trim(), connection.kind === 'wire' || connection.kind === 'cable' ? connection.fireClass : undefined)
-  if (connection.kind === 'cable') return cableLabelText(connection)
+  if (connection.kind === 'cable' || (connection.kind === 'wire' && connection.cableType === 'H1Z2Z2-K')) return cableLabelText(connection)
   if (connection.kind === 'wire') return `${(connection.conductors ?? 1) > 1 ? `${connection.conductors} × ` : ''}${connection.sectionMm2 ?? 2.5} mm²${cableTypeLabel(connection) ? ` ${cableTypeLabel(connection)}` : ''}`
   return ''
 }
@@ -134,17 +134,44 @@ export const connectionMarkerLayout = (shape: LineShape) => {
     y: (start.y + end.y) / 2 - (vertical ? 0 : 16), angle }
 }
 
-export const connectionTextLayout = (shape: LineShape, marker = connectionMarkerLayout(shape)) =>
-  shape.cableLabelPosition ? { ...shape.cableLabelPosition, angle: -90 } : marker
+// Old manually connected batteries have flow metadata but no generated device link.
+const isBatteryLead = (shape: LineShape) => shape.sourceLink?.role === 'solar-battery-connection' ||
+  (!shape.sourceLink && shape.energyFlow === 'bidirectional' && shape.energySource === 'mixed')
+
+export const connectionTextLayout = (shape: LineShape, marker = connectionMarkerLayout(shape)) => {
+  if (shape.cableLabelPosition) return { ...shape.cableLabelPosition, angle: -90, anchor: 'start' as const }
+  if (shape.sourceLink?.role === 'solar-inverter-to-panels' && marker.angle === -90) {
+    return { x: shape.start.x - 60, y: marker.y + 6, angle: 0, anchor: 'end' as const }
+  }
+  if (shape.connection?.cableType === 'H1Z2Z2-K' && marker.angle === -90 && !shape.sourceLink &&
+    shape.energySource === 'generator' && !shape.connection.via?.length) {
+    return { x: marker.x + 16, y: marker.y - 20, angle: 0, anchor: 'start' as const }
+  }
+  if (isBatteryLead(shape) && marker.angle === 0 && !shape.connection?.via?.length) {
+    // Stay on the battery side of both the inverter and its vertical DC lead.
+    return { x: Math.max(shape.start.x, shape.end.x) - PAPER_WORLD_UNITS_PER_MM,
+      y: Math.max(shape.start.y, shape.end.y) + 6 * PAPER_WORLD_UNITS_PER_MM, angle: 0, anchor: 'end' as const }
+  }
+  return { ...marker, anchor: 'middle' as const }
+}
+
+export const connectionLabelLines = (shape: LineShape, value: string, size: number) => {
+  if (shape.connection?.cableType !== 'H1Z2Z2-K' || shape.connection.name?.trim()) return wrapPaperText(value, size)
+  if (isBatteryLead(shape)) return wrapPaperText(value.replace(' H1Z2Z2-K', '\nH1Z2Z2-K'), size)
+  const perString =
+    shape.energySource === 'generator' && !shape.sourceLink && !shape.cableLabelPosition &&
+    !shape.connection.via?.length && connectionMarkerLayout(shape).angle === -90
+  return wrapPaperText(perString ? 'Per string\n' + value.replace(' H1Z2Z2-K', '\nH1Z2Z2-K') : value, size)
+}
 
 export const connectionBounds = (shape: LineShape) => {
   const points = connectionPoints(shape).map((point) => ({ ...point }))
   const label = shape.connection && !shape.connection.labelOwner && connectionLabel(shape.connection)
   if (label) {
     const text = connectionTextLayout(shape), radians = text.angle * Math.PI / 180
-    const lines = wrapPaperText(label, 20)
+    const lines = connectionLabelLines(shape, label, 20)
     const halfWidth = Math.max(...lines.map((line) => paperTextWidth(line, 20))) / 2
-    const left = shape.cableLabelPosition ? 0 : -halfWidth
+    const left = text.anchor === 'start' ? 0 : text.anchor === 'end' ? -2 * halfWidth : -halfWidth
     for (const x of [left, left + 2 * halfWidth]) for (const y of [-20, (lines.length - 1) * paperTextLineHeight(20) + 4]) points.push({
       x: text.x + x * Math.cos(radians) - y * Math.sin(radians),
       y: text.y + x * Math.sin(radians) + y * Math.cos(radians)

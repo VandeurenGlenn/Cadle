@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { distributeSolarPanels, normalizeSolarDatasheetHeaderContrast, parseInverterDatasheet, parseSolarDatasheet, solarDatasheetRows, sanitizeSolarInstallation, validateSolarInstallation,
   type SolarInstallation } from '../src/editor/solar-installation.ts'
-import { buildSolarInstallation, preserveSolarBreakerSettings, preserveSolarTextPositions, solarInstallationPlacement, updateSolarInstallationCable } from '../src/editor/layout/solar-installation-layout.ts'
+import { applyLegacySolarDcDefaults, buildSolarInstallation, preserveSolarBreakerSettings, preserveSolarTextPositions, solarInstallationPlacement, updateSolarInstallationCable } from '../src/editor/layout/solar-installation-layout.ts'
+import { followConnectedConductors } from '../src/editor/interaction/connected-conductors.ts'
 import { expandSelectionWithGroup } from '../src/editor/interaction/pointer-select.ts'
 import { bindingLabelsMarkup } from '../src/editor/svg-templates.ts'
 import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors } from '../src/editor/layout/onewire-connections.ts'
@@ -185,6 +186,42 @@ test('stores an optional battery and connects it to a separate inverter port in 
   }
 })
 
+test('dragging a battery repeatedly keeps the DC wire on both terminals without relying on a source link', () => {
+  let id = 0
+  const shapes = buildSolarInstallation({ ...installation, battery: {} }, 'rail', { x: 700, y: 800 }, () => String(++id))
+  const battery = shapes.find((s): s is SymbolShape => s.kind === 'symbol' && s.name === 'Batterij')!
+  const wire = shapes.find((s): s is LineShape => s.kind === 'line' && s.sourceLink?.role === 'solar-battery-connection')!
+  let before = sanitizeShapes(shapes.map(s => ({ ...s, sourceLink: undefined })), 'onewire')
+  const issues = findConnectionIssues(before)
+  for (const [dx, dy] of [[-80, 0], [-32, 96], [0, 0]]) {
+    const moved = { ...battery, position: { x: battery.position.x + dx, y: battery.position.y + dy } }
+    const after = followConnectedConductors(before, before.map(s => s.id === battery.id ? moved : s), new Set([battery.id]))
+    const lead = after.find((s): s is LineShape => s.kind === 'line' && s.id === wire.id)!
+    assert.deepEqual(lead.start, wire.start)
+    assert.deepEqual(lead.end, oneWireSymbolConnectionAnchors(moved).find(a => a.side === 'right')!.point)
+    assert.deepEqual(findConnectionIssues(after), issues)
+    before = after
+  }
+})
+
+test('defaults each PV string to two single-core solar cables, including both sides of DC disconnects', () => {
+  for (const stringCount of [1, 3]) for (const pvDisconnect of [undefined, 'external'] as const) {
+    let id = 0
+    const shapes = sanitizeShapes(buildSolarInstallation({ ...installation, stringCount, pvDisconnect, battery: {} },
+      'rail', { x: 1000, y: 1200 }, () => String(++id)))
+    const wires = shapes.filter((s): s is LineShape => s.kind === 'line' && s.energySource === 'generator' && s.connection?.cableType === 'H1Z2Z2-K')
+    assert.equal(wires.length, stringCount * (pvDisconnect ? 2 : 1))
+    for (const wire of wires) {
+      assert.equal(wire.connection?.sectionMm2, 6)
+      assert.equal(wire.connection?.conductors, 2)
+      assert.equal(wire.connection?.hasProtectiveConductor, false)
+      assert.equal(wire.connection?.fireClass, undefined)
+      assert.equal(wire.energySource, 'generator')
+    }
+    assert.ok(shapes.some(s => s.kind === 'text' && s.text.includes('DC per string: 2 × 1 × 6 mm² H1Z2Z2-K')))
+  }
+})
+
 test('keeps DC disconnects on independent PV and battery leads above and below the rail', () => {
   for (const direction of ['top', 'bottom'] as const) for (const stringCount of [1, 3]) {
     let id = 0
@@ -198,6 +235,7 @@ test('keeps DC disconnects on independent PV and battery leads above and below t
     assert.equal(shapes.filter(s => s.sourceLink?.role === 'solar-dc-disconnect').length, stringCount + 1)
     assert.deepEqual(findConnectionIssues(sanitizeShapes([rail, ...shapes])), [])
     const labels = shapes.flatMap(s => s.kind === 'text' ? s.text : []).join('\n')
+    assert.doesNotMatch(labels, /H1Z2Z2-K/)
     for (const field of ['TEST-123', '5.5 kVA', '230 V', 'PV 6 mm²', 'BAT 10 mm²', '400 V DC', '4 kW', '5 kW', 'geïntegreerd', 'extern'])
       assert.ok(labels.includes(field), field)
   }
@@ -543,6 +581,46 @@ test('keeps readable annotations clear of every device above and below a kamrail
         return box.x + box.width <= body.x || box.x >= body.x + body.width ||
           box.y + box.height <= body.y || box.y >= body.y + body.height
       }), label.text)
+    }
+  }
+})
+
+test('recognizes a legacy PV wire by both terminals and leaves other leads and explicit choices alone', () => {
+  let id = 0
+  const shapes = buildSolarInstallation({ ...installation, battery: {}, stringCount: 3 }, 'rail',
+    { x: 900, y: 1200 }, () => String(++id))
+  const original = shapes.find((s): s is LineShape => s.kind === 'line' && s.sourceLink?.role === 'solar-string-connection')!
+  const wire: LineShape = { ...original, sourceLink: undefined, groupId: undefined,
+    connection: { kind: 'wire', sectionMm2: 4, fireClass: 'Cca', conductors: 1, showLabel: true } }
+  const changed = applyLegacySolarDcDefaults([...shapes, wire])
+  const result = changed.at(-1) as LineShape
+  assert.deepEqual(result.connection, { ...wire.connection, cableType: 'H1Z2Z2-K', conductors: 2, hasProtectiveConductor: false })
+  assert.ok(shapes.every((s, i) => changed[i] === s))
+  for (const other of [result, { ...wire, end: wire.start }, { ...wire, locked: true },
+    { ...wire, connection: { ...wire.connection!, cableType: 'VOB' as const } }]) {
+    assert.equal(applyLegacySolarDcDefaults([...shapes, other]).at(-1), other)
+  }
+})
+
+test('uses the DC pair on both battery leads and labels it once, independent of PV cable choice', () => {
+  for (const disconnect of [undefined, 'integrated', 'external'] as const) {
+    let id = 0
+    const shapes = sanitizeShapes(buildSolarInstallation({ ...installation, pvCable: 'PV 4 mm²', battery: { disconnect } },
+      'rail', { x: 900, y: 1200 }, () => String(++id)))
+    const wires = shapes.filter((s): s is LineShape => s.kind === 'line' && s.energySource === 'mixed')
+    assert.equal(wires.length, disconnect ? 2 : 1)
+    assert.equal(wires.filter(w => w.connection?.showLabel).length, 1)
+    for (const wire of wires) {
+      assert.equal(wire.connection?.cableType, 'H1Z2Z2-K')
+      assert.equal(wire.connection?.conductors, 2)
+      assert.equal(wire.connection?.sectionMm2, 6)
+      assert.equal(wire.connection?.fireClass, undefined)
+    }
+    if (!disconnect) {
+      const legacy: LineShape = { ...wires[0], sourceLink: undefined, groupId: undefined,
+        connection: { kind: 'wire', sectionMm2: 4, fireClass: 'Cca', showLabel: true } }
+      const result = applyLegacySolarDcDefaults([...shapes, legacy]).at(-1) as LineShape
+      assert.deepEqual(result.connection, { ...legacy.connection, cableType: 'H1Z2Z2-K', conductors: 2, hasProtectiveConductor: false })
     }
   }
 })

@@ -118,6 +118,8 @@ export const buildProjectTitleBlockMarkup = (
       ? ` textLength="${width}" lengthAdjust="spacingAndGlyphs"` : ''
     return `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="${size * mm}" font-weight="${weight}" fill="${muted ? '#555555' : '#111111'}"${fit}>${escapeText(value)}</text>`
   }
+  const signatureUrl = project?.showInstallerSignatureOnPlans ? project.installerSignatureUrl?.trim() : undefined
+  const signed = signatureUrl && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(signatureUrl)
   const field = (key: string, x: number, width: number, label: string, values: string[], weight = 400, footer = '') => {
     const available = Math.max(mm, width - pad * 2)
     const wrap = (size: number) => values.flatMap((value) => textLines(value, Math.max(1, Math.floor(available / (size * mm * 0.68))), 3))
@@ -130,6 +132,8 @@ export const buildProjectTitleBlockMarkup = (
       <title>${escapeText(values.join(', '))}</title>
       ${text(x + pad, bounds.y + 3 * mm, upper(label), available, 1.8, 600, 'start', true)}
       ${lines.map((line, index) => text(x + pad, bounds.y + (firstBaseline + index * 3) * mm, line, available, size, weight)).join('')}
+      ${key === 'installer-signature' && signed
+        ? `<image data-project-signature="installer" href="${signatureUrl}" x="${x + pad}" y="${bounds.y + 3.5 * mm}" width="${available}" height="${7 * mm}" preserveAspectRatio="xMidYMid meet"/>` : ''}
       ${footer ? `<g class="${key === 'drawing' ? 'drawing-scale-label' : 'signature-caption'}">${text(x + pad, bounds.y + 12.5 * mm, footer, available, 1.8, 400)}</g>` : ''}
     </g>`
   }
@@ -145,7 +149,7 @@ export const buildProjectTitleBlockMarkup = (
   const installerLines = [installer.value, project?.company?.trim(), project?.installer?.btw?.trim()]
     .filter((line): line is string => Boolean(line))
   const signature = (key: string, x: number, label: string) =>
-    field(key, x, signatureWidth, label, [], 400, 'Datum / handtekening')
+    field(key, x, signatureWidth, label, [], 400, key === 'installer-signature' && signed ? 'Datum' : 'Datum / handtekening')
   const metaAvailable = metaWidth - pad * 2
   return `<g class="project-title-block" data-project-title-block="true" font-family="Segoe UI, Arial, sans-serif" fill="#111111">
     <rect x="${bounds.x}" y="${bounds.y}" width="${bounds.width}" height="${bounds.height}" fill="white" stroke="#555555" stroke-width="${0.18 * mm}"/>

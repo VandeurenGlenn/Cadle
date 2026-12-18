@@ -1,4 +1,4 @@
-import { sanitizeCableFireClass } from './cable-designation.js'
+import { type CABLE_TYPES, isCableType, sanitizeCableFireClass } from './cable-designation.js'
 import { sanitizeSolarInstallation, type SolarInstallation } from '../solar-installation.js'
 export type ElectricalRole = 'switch' | 'load' | 'protection' | 'junction' | 'neutral'
 export const compareCircuitFamilies = (left: string, right: string): number => {
@@ -16,7 +16,7 @@ export type ElectricalPhaseConfiguration =
   | 'L2+N'
   | 'L3+N'
   | 'L1+L2+L3+N'
-export type ElectricalCableType = 'none' | 'VOB' | 'XVB' | 'XVB-Cca' | 'XGB' | 'XGB-Cca' | 'EXVB' | 'other'
+export type ElectricalCableType = 'none' | typeof CABLE_TYPES[number]
 export type ElectricalCableInstallation =
   | 'conduit'
   | 'conduit-recessed'
@@ -250,17 +250,7 @@ export const electricalMetadataFromCatalog = (
     cableConductors: finitePositive(explicit.cableConductors),
     hasProtectiveConductor:
       typeof explicit.hasProtectiveConductor === 'boolean' ? explicit.hasProtectiveConductor : undefined,
-    cableType:
-      explicit.cableType === 'none' ||
-      explicit.cableType === 'VOB' ||
-      explicit.cableType === 'XVB' ||
-      explicit.cableType === 'XVB-Cca' ||
-      explicit.cableType === 'XGB' ||
-      explicit.cableType === 'XGB-Cca' ||
-      explicit.cableType === 'EXVB' ||
-      explicit.cableType === 'other'
-        ? explicit.cableType
-        : undefined,
+    cableType: explicit.cableType === 'none' || isCableType(explicit.cableType) ? explicit.cableType : undefined,
     cableInstallation:
       explicit.cableInstallation === 'conduit' ||
       explicit.cableInstallation === 'conduit-recessed' ||
@@ -330,17 +320,7 @@ export const sanitizeElectricalMetadata = (value: unknown): ElectricalDeviceMeta
     cableConductors: finitePositive(raw.cableConductors),
     hasProtectiveConductor:
       typeof raw.hasProtectiveConductor === 'boolean' ? raw.hasProtectiveConductor : undefined,
-    cableType:
-      raw.cableType === 'none' ||
-      raw.cableType === 'VOB' ||
-      raw.cableType === 'XVB' ||
-      raw.cableType === 'XVB-Cca' ||
-      raw.cableType === 'XGB' ||
-      raw.cableType === 'XGB-Cca' ||
-      raw.cableType === 'EXVB' ||
-      raw.cableType === 'other'
-        ? raw.cableType
-        : undefined,
+    cableType: raw.cableType === 'none' || isCableType(raw.cableType) ? raw.cableType : undefined,
     cableInstallation:
       raw.cableInstallation === 'conduit' ||
       raw.cableInstallation === 'conduit-recessed' ||

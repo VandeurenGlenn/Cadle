@@ -1,4 +1,4 @@
-import { defaultPvCableForBreaker, solarStringPanelCounts, type SolarInstallation, type SolarPanel } from '../solar-installation.js'
+import { SOLAR_DC_CABLE, SOLAR_DC_LABEL, defaultPvCableForBreaker, solarStringPanelCounts, type SolarInstallation, type SolarPanel } from '../solar-installation.js'
 import type { LineShape, Point, Shape, SymbolShape, TextShape } from '../model/types.js'
 import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors, positionOneWireSymbolForConnection } from './onewire-connections.js'
 import { ONE_WIRE_PROTECTION_RAIL_GAP, oneWireSymbolScaleFor, oneWireSymbolStrokeWidthFor } from './onewire-symbol-nodes.js'
@@ -9,6 +9,50 @@ import { circuitDefaults, defaultHasProtectiveConductor } from '../circuit-defau
 import { presentConnectionLabels } from './connection-label-presentation.js'
 import { PROTECTION_TEXT_SIZE, PROTECTION_TEXT_WEIGHT } from './protection-label-layout.js'
 
+// Older drawings store direct DC leads without a device link or cable type.
+export const applyLegacySolarDcDefaults = (shapes: Shape[]): Shape[] => {
+  const batteryPorts: Point[] = [], storageInputs: Point[] = []
+  const panelPorts: Point[] = [], inverterPorts: Point[] = []
+  for (const shape of shapes) {
+    if (shape.kind !== 'symbol' || shape.hidden) continue
+    const solar = shape.electrical?.solar
+    if (!solar) continue
+    if (solar.kind !== 'panels' && solar.battery && !solar.battery.dcCable?.trim()) {
+      if (/\/battery bank\.svg$/i.test(shape.path)) {
+        batteryPorts.push(...oneWireSymbolConnectionAnchors(shape).map(port => port.point))
+      } else if (/\/bidirectional inverter\.svg$/i.test(shape.path)) {
+        storageInputs.push(...oneWireSymbolConnectionAnchors(shape).slice(2, 4).map(port => port.point))
+      }
+    }
+    if (solar.kind === 'inverter' || solar.pvCable?.trim()) continue
+    if (/\/solar panel\.svg$/i.test(shape.path)) {
+      panelPorts.push(...oneWireSymbolConnectionAnchors(shape).map(port => port.point))
+    } else if (/\/(?:bidirectional )?inverter\.svg$/i.test(shape.path)) {
+      const ports = oneWireSymbolConnectionAnchors(shape)
+      // Source order is top, bottom before the symbol's rotation or mirroring.
+      const dc = ports[/bidirectional inverter/i.test(shape.path) ? 1 : 0]
+      if (dc) inverterPorts.push(...ports.filter(port => port.side === dc.side).map(port => port.point))
+    }
+  }
+  if ((!panelPorts.length || !inverterPorts.length) && (!batteryPorts.length || !storageInputs.length)) return shapes
+  const touches = (ports: Point[], point: Point) => ports.some(p => Math.hypot(p.x - point.x, p.y - point.y) < 0.01)
+  return shapes.map(shape => {
+    if (shape.kind !== 'line' || shape.hidden || shape.locked) return shape
+    const storage = shape.sourceLink?.role === 'solar-battery-connection' ||
+      (!shape.sourceLink && shape.energyFlow === 'bidirectional' && shape.energySource === 'mixed')
+    if (!storage && (shape.sourceLink || shape.groupId?.startsWith('solar-installation-') ||
+      shape.energySource !== 'generator')) return shape
+    const source = storage ? batteryPorts : panelPorts
+    const input = storage ? storageInputs : inverterPorts
+    const cable = shape.connection
+    if (cable?.kind !== 'wire' || cable.name?.trim() || cable.labelOwner || cable.hasProtectiveConductor ||
+      (cable.cableType && cable.cableType !== 'none') || (cable.conductors ?? 1) > 2) return shape
+    if (!(touches(source, shape.start) && touches(input, shape.end)) &&
+        !(touches(source, shape.end) && touches(input, shape.start))) return shape
+    return { ...shape, connection: { ...cable, ...SOLAR_DC_CABLE, sectionMm2: cable.sectionMm2 ?? SOLAR_DC_CABLE.sectionMm2 } }
+  })
+}
+
 export const buildSolarInstallation = (
   installation: SolarInstallation,
   railId: string | undefined,
@@ -18,6 +62,12 @@ export const buildSolarInstallation = (
 ): Shape[] => {
   const groupId = `solar-installation-${nextId()}`
   const shapes: Shape[] = []
+  const pvCable = installation.kind === 'inverter' ? undefined : installation.pvCable?.trim() || SOLAR_DC_LABEL
+  const stringWire = { kind: 'wire' as const, showLabel: false,
+    ...(pvCable === SOLAR_DC_LABEL ? SOLAR_DC_CABLE : { name: pvCable }) }
+  const batteryCable = (installation.kind !== 'panels' && installation.battery?.dcCable?.trim()) || SOLAR_DC_LABEL
+  const batteryWire = { kind: 'wire' as const, showLabel: batteryCable === SOLAR_DC_LABEL,
+    ...(batteryCable === SOLAR_DC_LABEL ? SOLAR_DC_CABLE : { name: batteryCable }) }
   const disconnected = installation.kind === 'panels'
   let connection = tap
   let solarBreakerId: string | undefined
@@ -43,7 +93,7 @@ export const buildSolarInstallation = (
     const end = ports.find(p => p.side === (vertical ? direction : 'left'))!.point
     const start = ports.find(p => p.point !== end)!.point
     shapes.push({ ...line, end: start }, device, { ...line, id: nextId(), start: end,
-      connection: { kind: 'wire', showLabel: false },
+      connection: vertical ? { ...stringWire } : { ...batteryWire, showLabel: false },
       sourceLink: { kind: 'device', id: device.id, role: 'solar-dc-disconnect-lead' } })
   }
   const dcDetails = (cable?: string, disconnect?: string) => [
@@ -95,7 +145,7 @@ export const buildSolarInstallation = (
         strokeWidth: ONE_WIRE_CONDUCTOR_STROKE_WIDTH,
         connection: solarCable
           ? { kind: 'cable', labelOwner: 'solar-installation', showLabel: true }
-          : { kind: 'wire', showLabel: false },
+          : name === 'Zonnepanelen' ? { ...stringWire } : { kind: 'wire', showLabel: false },
         ...(solarCable ? { sourceLink: { kind: 'device' as const, id: solarBreakerId, role: 'solar-ac-cable' } } : {}),
         energyFlow: 'reverse', energySource: 'generator'
       }
@@ -151,7 +201,7 @@ export const buildSolarInstallation = (
       : counts.map((count, index) => `String ${index + 1}: ${count} panelen`).join('\n')
     const firstPanel = add('symbols/Photovoltaic devices (≠AREI)/Solar panel.svg', 'Zonnepanelen',
       [panel.manufacturer, panel.model, strings,
-        ...solarElectricalLines(panel), ...dcDetails(installation.pvCable, installation.pvDisconnect)].filter(Boolean).join('\n'),
+        ...solarElectricalLines(panel), `DC per string: ${pvCable}`, ...dcDetails(undefined, installation.pvDisconnect)].filter(Boolean).join('\n'),
       `${installation.panelCount} x ${panel.powerWp} Wp = ${Number(total.toFixed(3))} kWp`, separateStrings)
     if (separateStrings && firstPanel) {
       const inverter = shapes.find((shape): shape is SymbolShape => shape.kind === 'symbol' && shape.name === 'Omvormer')
@@ -175,7 +225,7 @@ export const buildSolarInstallation = (
         dcBranch({
           id: nextId(), kind: 'line', start, end, groupId, oneWireRailId: railId,
           strokeWidth: ONE_WIRE_CONDUCTOR_STROKE_WIDTH,
-          connection: { kind: 'wire', showLabel: false, routing: 'orthogonal',
+          connection: { ...stringWire, routing: 'orthogonal',
             via: [{ x: start.x, y: bendY }, { x: end.x, y: bendY }] },
           sourceLink: { kind: 'device', id: symbol.id, role: 'solar-string-connection' },
           energyFlow: 'reverse', energySource: 'generator'
@@ -200,7 +250,7 @@ export const buildSolarInstallation = (
     dcBranch({
       id: nextId(), kind: 'line', start: inverterPort, end: placed.connection, groupId, oneWireRailId: railId,
       strokeWidth: ONE_WIRE_CONDUCTOR_STROKE_WIDTH,
-      connection: { kind: 'wire', showLabel: false },
+      connection: batteryWire,
       sourceLink: { kind: 'device', id: inverter.id, role: 'solar-battery-connection' },
       energyFlow: 'bidirectional', energySource: 'mixed'
     }, installation.battery.disconnect)
@@ -211,7 +261,7 @@ export const buildSolarInstallation = (
       installation.battery.chargeKW ? `Laden max. ${installation.battery.chargeKW} kW` : '',
       installation.battery.dischargeKW ? `Ontladen max. ${installation.battery.dischargeKW} kW` : '',
       installation.battery.nominalVoltageV ? `${installation.battery.nominalVoltageV} V DC nom.` : '',
-      ...dcDetails(installation.battery.dcCable, installation.battery.disconnect)].filter(Boolean).join('\n')
+      ...dcDetails(batteryWire.showLabel ? undefined : batteryCable, installation.battery.disconnect)].filter(Boolean).join('\n')
     shapes.push({ ...text(description, bounds.x - 24, bounds.y + 20), textAnchor: 'end',
       sourceLink: { kind: 'device', id: placed.symbol.id, role: 'solar-battery-description' } })
   }

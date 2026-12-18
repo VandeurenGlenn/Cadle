@@ -124,3 +124,16 @@ test('keeps the dated revision and AC supply on the electrical drawing', () => {
   assert.match(svg, /01\/02\/2026/)
   assert.match(svg, /Net AC · 3 × 400 V\+N/)
 })
+
+test('only opt-in project signatures appear in the installer box', () => {
+  const project = { installerSignatureUrl: 'data:image/png;base64,YQ==', customerSignatureUrl: 'data:image/png;base64,Yg==' } as Project
+  const render = () => buildProjectTitleBlockMarkup(project, 'Plan', 2376, 1680)
+  assert.doesNotMatch(render(), /data:image/)
+  project.showInstallerSignatureOnPlans = true
+  const svg = render()
+  assert.match(svg, /data-title-field="installer-signature"[^]*?data-project-signature="installer" href="data:image\/png;base64,YQ=="/)
+  assert.equal(svg.match(/data:image/g)?.length, 1)
+  assert.doesNotMatch(svg.split('data-title-field="inspector-signature"')[1], /data:image/)
+  project.installerSignatureUrl = 'https://example.org/signature.png'
+  assert.doesNotMatch(render(), /example.org/)
+})

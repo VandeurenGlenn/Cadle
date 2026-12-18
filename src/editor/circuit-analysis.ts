@@ -9,6 +9,7 @@ import {
   isJunctionBoxDevice,
   isEarthingDevice,
   neutralPositionForManufacturer,
+  type ElectricalCableType,
   type ElectricalCircuitType
 } from '../editor/model/electrical.js'
 import type { ElectricalProjectProfile, ProjectCircuitSpecification } from '../types.js'
@@ -27,7 +28,7 @@ export type CircuitSpecification = {
   cableConductors: number
   hasProtectiveConductor: boolean
   cableFireClass?: string
-  cableType: 'none' | 'VOB' | 'XVB' | 'XVB-Cca' | 'XGB' | 'XGB-Cca' | 'EXVB' | 'other'
+  cableType: ElectricalCableType
   cableInstallation: 'conduit' | 'conduit-recessed' | 'without-conduit' | 'on-wall' | 'recessed' | 'underground'
   showCableInstallation: boolean
   poles: number

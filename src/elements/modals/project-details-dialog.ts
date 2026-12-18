@@ -35,6 +35,7 @@ export class ProjectDetailsDialog extends LiteElement {
   @property({ type: String }) accessor logoUrl = ''
   @property({ type: String }) accessor logoColor = ''
   @property({ type: Number }) accessor logoScale = 1
+  @property({ type: Boolean }) accessor showInstallerSignatureOnPlans = false
   @property({ type: String }) accessor installerSignatureUrl = ''
   @property({ type: String }) accessor customerSignatureUrl = ''
   @property({ type: Boolean }) accessor signaturePadOpen = false
@@ -81,6 +82,7 @@ export class ProjectDetailsDialog extends LiteElement {
       typeof this.project?.logoScale === 'number' && Number.isFinite(this.project.logoScale)
         ? Math.max(0.4, Math.min(2.5, this.project.logoScale))
         : 1
+    this.showInstallerSignatureOnPlans = this.project?.showInstallerSignatureOnPlans === true
     this.installerSignatureUrl = this.project?.installerSignatureUrl?.trim() ?? ''
     this.customerSignatureUrl = this.project?.customerSignatureUrl?.trim() ?? ''
     this.customer = [this.project?.customer?.name ?? '', this.project?.customer?.lastname ?? '']
@@ -399,6 +401,7 @@ export class ProjectDetailsDialog extends LiteElement {
     nextProject.logoColor = logoColor.length > 0 ? logoColor : undefined
     nextProject.logoScale = Math.max(0.4, Math.min(2.5, this.logoScale))
     nextProject.installerSignatureUrl = this.installerSignatureUrl.trim() || undefined
+    nextProject.showInstallerSignatureOnPlans = Boolean(nextProject.installerSignatureUrl && this.showInstallerSignatureOnPlans)
     nextProject.customerSignatureUrl = this.customerSignatureUrl.trim() || undefined
     nextProject.customer.name = customerName
     nextProject.customer.lastname = customerLastName
@@ -666,6 +669,12 @@ export class ProjectDetailsDialog extends LiteElement {
                   Verwijderen
                 </button>
               </div>
+              <label>
+                <input type="checkbox" .checked=${this.showInstallerSignatureOnPlans}
+                  ?disabled=${!this.installerSignatureUrl}
+                  @change=${(event: Event) => { this.showInstallerSignatureOnPlans = (event.target as HTMLInputElement).checked }} />
+                Ook in het vak Uitvoerder op alle plannen van dit project
+              </label>
             </div>
             <div class="signature-card">
               <strong>Eigenaar</strong>

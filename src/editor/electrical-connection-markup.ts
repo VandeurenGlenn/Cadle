@@ -1,7 +1,7 @@
 import type { LineShape } from './model/types.js'
-import { CONNECTION_NAMES, connectionLabel, connectionMarkerLayout, connectionPoints, connectionTextLayout } from './model/electrical-connection.js'
+import { CONNECTION_NAMES, connectionLabel, connectionLabelLines, connectionMarkerLayout, connectionPoints, connectionTextLayout } from './model/electrical-connection.js'
 import { PROTECTION_FONT_FAMILY, PROTECTION_TEXT_SIZE } from './layout/protection-label-layout.js'
-import { paperTextContentMarkup, wrapPaperText } from './layout/paper-text-layout.js'
+import { paperTextContentMarkup } from './layout/paper-text-layout.js'
 
 const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;')
 
@@ -22,7 +22,7 @@ export const electricalConnectionMarkup = (shape: LineShape, selected: boolean, 
   const cable = connection.kind === 'cable' && connection.labelOwner !== 'circuit' && Math.hypot(shape.end.x - shape.start.x, shape.end.y - shape.start.y) > 24
     ? `<path class="connection-cable-marker" d="M -5 -7 L 5 7" transform="translate(${marker.x - (Math.abs(marker.angle) > 45 ? 32 : 0)} ${marker.y + (Math.abs(marker.angle) > 45 ? 0 : 16)}) rotate(${marker.angle})"/>` : ''
   const value = connection.labelOwner ? '' : connectionLabel(connection)
-  const text = value ? `<text class="connection-label" x="${label.x}" y="${label.y}" transform="rotate(${label.angle} ${label.x} ${label.y})" text-anchor="${shape.cableLabelPosition ? 'start' : 'middle'}" font-family="${PROTECTION_FONT_FAMILY}" font-size="${PROTECTION_TEXT_SIZE}" font-weight="400" fill="${color}" stroke="none">${paperTextContentMarkup({ id: shape.id, kind: 'text', position: label,
-    text: wrapPaperText(value, PROTECTION_TEXT_SIZE).join('\n'), scale: PROTECTION_TEXT_SIZE / 18 })}</text>` : ''
+  const text = value ? `<text class="connection-label" x="${label.x}" y="${label.y}" transform="rotate(${label.angle} ${label.x} ${label.y})" text-anchor="${label.anchor}" font-family="${PROTECTION_FONT_FAMILY}" font-size="${PROTECTION_TEXT_SIZE}" font-weight="400" fill="${color}" stroke="none">${paperTextContentMarkup({ id: shape.id, kind: 'text', position: label,
+    text: connectionLabelLines(shape, value, PROTECTION_TEXT_SIZE).join('\n'), scale: PROTECTION_TEXT_SIZE / 18 })}</text>` : ''
   return `<g class="shape shape-line shape-connection ${escape(extraClass)}" data-shape-id="${escape(shape.id)}" data-connection-kind="${connection.kind}" data-selected="${selected}" fill="none" stroke="${color}" style="stroke-width:${shape.strokeWidth ?? 2}px" stroke-linecap="round" stroke-linejoin="round"><title>${CONNECTION_NAMES[connection.kind]}</title>${conductor}${branch}${cable}${text}</g>`
 }

@@ -33,9 +33,13 @@ export const oneWireLayoutBounds = (shape: Shape) => {
   return paperTextBounds(shape)
 }
 
+export const oneWireDeviceTerminals = (shape: SymbolShape) => {
+  const solar = shape.electrical?.solar
+  return oneWireSymbolTerminalInfo(shape.path, shape.scale, Boolean(solar && solar.kind !== 'panels' && solar.battery))
+}
+
 export const oneWireSymbolConnectionAnchors = (shape: SymbolShape): SymbolConnectionAnchor[] => {
-  const terminals = oneWireSymbolTerminalInfo(shape.path, shape.scale, Boolean(shape.electrical?.solar &&
-    shape.electrical.solar.kind !== 'panels' && shape.electrical.solar.battery))
+  const terminals = oneWireDeviceTerminals(shape)
   const node = oneWireSymbolNodeInfo(shape.path, shape.scale)
   if (!terminals && !node) {
     const bounds = symbolContentBounds(shape)

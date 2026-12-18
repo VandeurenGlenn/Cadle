@@ -1,3 +1,5 @@
+import type { ElectricalCableType } from './editor/model/electrical.js'
+
 export type UUID = `${string}-${string}-${string}-${string}-${string}`
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject
@@ -43,7 +45,7 @@ export type OneWireTopologyPlan = {
     conductors: number
     sectionMm2: number
     fireClass?: string
-    cableType: 'VOB' | 'XVB' | 'XVB-Cca' | 'XGB' | 'XGB-Cca' | 'EXVB' | 'other'
+    cableType: Exclude<ElectricalCableType, 'none'>
   }
   meterCable?: OneWireTopologyPlan['incomingCable']
   solarCable?: OneWireTopologyPlan['incomingCable']
@@ -99,7 +101,7 @@ export type ProjectCircuitSpecification = {
   cableConductors?: number
   hasProtectiveConductor?: boolean
   cableFireClass?: string
-  cableType?: 'none' | 'VOB' | 'XVB' | 'XVB-Cca' | 'XGB' | 'XGB-Cca' | 'EXVB' | 'other'
+  cableType?: ElectricalCableType
   cableInstallation?: 'conduit' | 'conduit-recessed' | 'without-conduit' | 'on-wall' | 'recessed' | 'underground'
   showCableInstallation?: boolean
   poles?: number
@@ -146,6 +148,7 @@ export type ProjectInput = {
   logoX?: number
   logoY?: number
   installerSignatureUrl?: string
+  showInstallerSignatureOnPlans?: boolean
   customerSignatureUrl?: string
   customer: {
     name: string

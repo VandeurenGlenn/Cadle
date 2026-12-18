@@ -134,3 +134,27 @@ test('a generated cable owns its existing caption without producing a second lab
   assert.doesNotMatch(electricalConnectionMarkup(owner, false), /connection-cable-marker/)
   assert.equal(caption.text, 'old')
 })
+
+test('keeps battery wire captions clear of the inverter in the editor and export', () => {
+  const wire: LineShape = { id: 'battery', kind: 'line', start: { x: 219, y: 521 }, end: { x: 162, y: 521 },
+    energyFlow: 'bidirectional', energySource: 'mixed',
+    connection: { kind: 'wire', sectionMm2: 6, conductors: 1, fireClass: 'Cca', showLabel: true } }
+  for (const shape of [wire, { ...wire, start: wire.end, end: wire.start,
+    sourceLink: { kind: 'device' as const, id: 'inv', role: 'solar-battery-connection' } }]) {
+    const svg = electricalConnectionMarkup(shape, false)
+    assert.match(svg, /class="connection-label" x="211" y="569"[^>]+text-anchor="end"/)
+    assert.match(svg, />6 mm² Cca</)
+    const bounds = shapeBounds(shape)
+    assert.equal(bounds.x + bounds.width, 219)
+    assert.ok(bounds.y + bounds.height >= 569)
+  }
+  assert.match(electricalConnectionMarkup({ ...wire, energyFlow: 'forward' }, false), /text-anchor="middle"/)
+})
+
+test('keeps H1Z2Z2-K intact for both wire and cable labels after saving', () => {
+  for (const kind of ['wire', 'cable']) {
+    const saved = sanitizeConnection({ kind, conductors: 2, sectionMm2: 6, cableType: 'H1Z2Z2-K' })!
+    assert.equal(connectionLabel(saved), '2 × 1 × 6 mm² H1Z2Z2-K')
+    assert.equal(connectionLabel({ ...saved, sectionMm2: 4, fireClass: 'Cca' }), '2 × 1 × 4 mm² H1Z2Z2-K Cca')
+  }
+})

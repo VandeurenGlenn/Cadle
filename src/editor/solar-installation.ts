@@ -1,4 +1,10 @@
 import type { PdfVectorText } from './pdf-vector-conversion.js'
+import { cableLabelText } from './model/cable-designation.js'
+
+export const SOLAR_DC_CABLE = {
+  conductors: 2, sectionMm2: 6, cableType: 'H1Z2Z2-K', hasProtectiveConductor: false
+} as const
+export const SOLAR_DC_LABEL = cableLabelText(SOLAR_DC_CABLE)
 
 export type SolarPanel = {
   manufacturer: string

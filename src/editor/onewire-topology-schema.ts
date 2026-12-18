@@ -1,4 +1,5 @@
 import type { OneWireTopologyPlan } from '../types.js'
+import { CABLE_TYPES, isCableType } from './model/cable-designation.js'
 import { isRcdType } from './model/electrical.js'
 
 const cableSchema = {
@@ -9,7 +10,7 @@ const cableSchema = {
     conductors: { type: 'integer', minimum: 1, maximum: 12 },
     sectionMm2: { type: 'number', exclusiveMinimum: 0, maximum: 500 },
     fireClass: { type: 'string', maxLength: 80 },
-    cableType: { enum: ['VOB', 'XVB', 'XVB-Cca', 'XGB', 'XGB-Cca', 'EXVB', 'other'] }
+    cableType: { enum: CABLE_TYPES }
   }
 } as const
 
@@ -181,7 +182,7 @@ export const validateOneWireTopology = (input: unknown): OneWireTopologyValidati
       if (typeof cable.sectionMm2 !== 'number' || !Number.isFinite(cable.sectionMm2) || cable.sectionMm2 <= 0) {
         errors.push(`${field}.sectionMm2 moet een positief getal zijn.`)
       }
-      if (!['VOB', 'XVB', 'XVB-Cca', 'XGB', 'XGB-Cca', 'EXVB', 'other'].includes(String(cable.cableType))) {
+      if (!isCableType(cable.cableType)) {
         errors.push(`${field}.cableType is ongeldig.`)
       }
     }

@@ -154,7 +154,7 @@ import {
 } from './layout/onewire-layout-plan.js'
 import { alignOneWireContent, fitLegacyGroundPlanToPrintArea, fitShapesToContentArea, scaleShapesBetweenPages } from './layout/page-scaling.js'
 import { migrateOneWireBreakerPhaseLabels, migrateOneWireCableLabels, placeOneWireCountLabels, placeOneWireFamilyLabels, spaceOneWireCircuitAnnotations } from './layout/onewire-annotation-layout.js'
-import { buildSolarInstallation, preserveSolarBreakerSettings, preserveSolarTextPositions, solarInstallationPlacement, updateSolarInstallationCable } from './layout/solar-installation-layout.js'
+import { applyLegacySolarDcDefaults, buildSolarInstallation, preserveSolarBreakerSettings, preserveSolarTextPositions, solarInstallationPlacement, updateSolarInstallationCable } from './layout/solar-installation-layout.js'
 import { placeOneWireIncomingCable, spaceOneWireTopologyAnnotations } from './layout/onewire-topology-annotations.js'
 import { presentInheritedPhaseLabels } from './layout/inherited-phase-labels.js'
 import { alignDifferentialCableLabels, presentConnectionLabels } from './layout/connection-label-presentation.js'
@@ -1657,7 +1657,7 @@ export class CadleApp extends LiteElement {
     }
     if (pageType === 'onewire') {
       // A restored page can skip project sync or already have the current layout version.
-      const repaired = repairRoundedDeviceContacts(this.#document.shapes)
+      const repaired = applyLegacySolarDcDefaults(repairRoundedDeviceContacts(this.#document.shapes))
       if (repaired.some((shape, index) => shape !== this.#document.shapes[index])) {
         this.#document.shapes = repaired
         this.#documentSizeMigrated = true

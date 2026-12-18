@@ -1,7 +1,7 @@
 import type { LineShape, Point, Shape } from '../model/types.js'
 import { connectionSegments } from '../model/electrical-connection.js'
-import { oneWireSymbolConnectionAnchors } from '../layout/onewire-connections.js'
-import { ONE_WIRE_PROTECTION_RAIL_GAP, oneWireSymbolNodeInfo, oneWireSymbolTerminalInfo } from '../layout/onewire-symbol-nodes.js'
+import { oneWireDeviceTerminals, oneWireSymbolConnectionAnchors } from '../layout/onewire-connections.js'
+import { ONE_WIRE_PROTECTION_RAIL_GAP, oneWireSymbolNodeInfo } from '../layout/onewire-symbol-nodes.js'
 import { isOneWireRailShape } from '../layout/onewire-regeneration.js'
 import { defaultRcdTypeForDevice } from '../model/electrical.js'
 
@@ -107,7 +107,7 @@ export const connectedOneWireBranchOwners = (
   const lines = nodes.filter((shape): shape is LineShape => shape.kind === 'line')
   const ports = nodes.flatMap((shape) => {
     const points = shape.kind === 'line' ? [shape.start, shape.end]
-      : shape.kind === 'symbol' && (oneWireSymbolNodeInfo(shape.path, shape.scale) || oneWireSymbolTerminalInfo(shape.path, shape.scale))
+      : shape.kind === 'symbol' && (oneWireSymbolNodeInfo(shape.path, shape.scale) || oneWireDeviceTerminals(shape))
         ? oneWireSymbolConnectionAnchors(shape).map(({ point }) => point) : []
     return points.filter((point) => !onRail(point)).map((point) => ({ id: shape.id, point }))
   })
@@ -186,7 +186,7 @@ export const followConnectedConductors = (
           contacts.push(...[old.start, old.end].filter((point) => connectionSegments(other).some((segment) =>
             fraction(point, segment.start, segment.end) !== null)))
         } else if (other.kind === 'symbol' &&
-          (oneWireSymbolNodeInfo(other.path, other.scale) || oneWireSymbolTerminalInfo(other.path, other.scale))) {
+          (oneWireSymbolNodeInfo(other.path, other.scale) || oneWireDeviceTerminals(other))) {
           contacts.push(...oneWireSymbolConnectionAnchors(other).map((anchor) => anchor.point)
             .filter((point) => fraction(point, old.start, old.end) !== null))
         }
@@ -233,7 +233,7 @@ export const followConnectedConductors = (
     if (!movedIds.has(shape.id) || shape.hidden) continue
     const next = nextById.get(shape.id)
     if (shape.kind === 'symbol' && next?.kind === 'symbol' &&
-      (oneWireSymbolNodeInfo(shape.path, shape.scale) || oneWireSymbolTerminalInfo(shape.path, shape.scale))) {
+      (oneWireSymbolNodeInfo(shape.path, shape.scale) || oneWireDeviceTerminals(shape))) {
       const oldPorts = oneWireSymbolConnectionAnchors(shape), newPorts = oneWireSymbolConnectionAnchors(next)
       // Anchor order follows the source ports, including rotations and mirrors.
       oldPorts.forEach((port, index) => { if (newPorts[index]) {
@@ -262,7 +262,7 @@ export const followConnectedConductors = (
   const fixedPorts = before.flatMap((shape) => {
     if (movedIds.has(shape.id) || shape.hidden) return []
     if (shape.kind === 'line') return [shape.start, shape.end].map((point) => ({ id: shape.id, point }))
-    return shape.kind === 'symbol' && (oneWireSymbolNodeInfo(shape.path, shape.scale) || oneWireSymbolTerminalInfo(shape.path, shape.scale))
+    return shape.kind === 'symbol' && (oneWireSymbolNodeInfo(shape.path, shape.scale) || oneWireDeviceTerminals(shape))
       ? oneWireSymbolConnectionAnchors(shape).map(({ point }) => ({ id: shape.id, point })) : []
   })
   const railAttachments = new Map<string, LineShape | null>()

@@ -1,7 +1,7 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import baseStyles from './input-form-dialog.css' with { type: 'css' }
 import styles from './solar-installation-dialog.css' with { type: 'css' }
-import { distributeSolarPanels, parseInverterDatasheet, parseSolarDatasheet, solarStringPanelCounts, solarPanelFields, validateSolarInstallation,
+import { SOLAR_DC_LABEL, distributeSolarPanels, parseInverterDatasheet, parseSolarDatasheet, solarStringPanelCounts, solarPanelFields, validateSolarInstallation,
   type SolarInstallation, type SolarInverter, type SolarPanel, type SolarPanelArray } from '../../editor/solar-installation.js'
 import { readSolarDatasheet } from '../../editor/solar-datasheet-import.js'
 import { parseBatteryDatasheet } from '../../editor/battery-datasheet.js'
@@ -39,12 +39,12 @@ export class SolarInstallationDialog extends LiteElement {
     this.#request = request
     const previous = request.installation
     this.values = { railId: request.rails.some((rail) => rail.id === request.railId) ? request.railId! : request.rails[0]?.id ?? '',
-      panelCount: '1', stringCount: '1', phases: '1', kind: previous?.kind ?? 'installation',
+      panelCount: '1', stringCount: '1', pvCable: SOLAR_DC_LABEL, batteryCable: SOLAR_DC_LABEL, phases: '1', kind: previous?.kind ?? 'installation',
       ...(previous ? Object.fromEntries(Object.entries(previous).filter(([key]) => !['panel', 'kind', 'panelsPerString', 'battery'].includes(key)).map(([key, value]) => [key, String(value)])) : {}),
       ...(previous && previous.kind !== 'panels' && previous.battery ? {
         batteryEnabled: 'true', batteryManufacturer: previous.battery.manufacturer ?? '',
         batteryModel: previous.battery.model ?? '',
-        batteryCable: previous.battery.dcCable ?? '', batteryDisconnect: previous.battery.disconnect ?? '',
+        batteryCable: previous.battery.dcCable?.trim() || SOLAR_DC_LABEL, batteryDisconnect: previous.battery.disconnect ?? '',
         chargeKW: String(previous.battery.chargeKW ?? ''), dischargeKW: String(previous.battery.dischargeKW ?? ''),
         nominalVoltageV: String(previous.battery.nominalVoltageV ?? ''),
         batteryCapacityKWh: previous.battery.capacityKWh === undefined ? '' : String(previous.battery.capacityKWh)
@@ -79,7 +79,7 @@ export class SolarInstallationDialog extends LiteElement {
     const kind = this.#request.installation?.kind === 'panels' ? 'inverter' : 'panels'
     this.#request = { ...this.#request, installation: undefined }
     this.values = { kind, railId: this.#request.railId ?? this.#request.rails[0]?.id ?? '',
-      panelCount: '1', stringCount: '1', phases: '1' }
+      panelCount: '1', stringCount: '1', pvCable: SOLAR_DC_LABEL, batteryCable: SOLAR_DC_LABEL, phases: '1' }
     this.stringPanels = ['1']
     this.panels = []
     this.inverters = []

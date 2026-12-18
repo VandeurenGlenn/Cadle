@@ -20,7 +20,7 @@ export const energyFlowArrows = (shapes: Shape[]) => {
     const flows = oneWireEnergyFlowSegments(line)
     if (!flows.length) continue
     const both = line.energyFlow === 'bidirectional'
-    const radius = both ? 16 : 10
+    const grid = line.sourceLink?.role === 'grid-incoming'
     const marker = line.connection?.kind === 'cable' && line.connection.labelOwner !== 'circuit'
       ? connectionMarkerLayout(line) : undefined
     const slash = marker && (Math.abs(marker.angle) > 45
@@ -29,21 +29,24 @@ export const energyFlowArrows = (shapes: Shape[]) => {
     const route = flows.slice(0, connectionSegments(line).length).map(({ from, to }) => ({
       from, dx: to.x - from.x, dy: to.y - from.y, length: Math.hypot(to.x - from.x, to.y - from.y)
     })).sort((a, b) => b.length - a.length)
-    const clear = (p: Point, rx: number, ry: number) => (!slash || Math.hypot(p.x - slash.x, p.y - slash.y) > radius + 10) &&
-      !contacts.some(c => Math.hypot(p.x - c.x, p.y - c.y) < radius + 4) &&
-      !obstacles.some(b => p.x + rx >= b.x && p.x - rx <= b.x + b.width &&
-        p.y + ry >= b.y && p.y - ry <= b.y + b.height)
     for (const { from, dx, dy, length } of route) {
-      if (length < 2 * (radius + 4)) continue
+      const compact = grid && length < 100
+      const radius = compact ? 10 : both ? 16 : 10
+      const gap = compact ? 2 : 4
+      if (length < 2 * (radius + gap)) continue
       // Arrowheads are longer along the conductor than across it.
       const rx = (radius * Math.abs(dx) + 8 * Math.abs(dy)) / length
       const ry = (radius * Math.abs(dy) + 8 * Math.abs(dx)) / length
-      const spot = [0.5, 0.35, 0.65, 0.2, 0.8].map(t => ({ x: from.x + t * dx, y: from.y + t * dy })).find(p => clear(p, rx, ry))
+      const clear = (p: Point) => (!slash || Math.hypot(p.x - slash.x, p.y - slash.y) > radius + 8) &&
+        !contacts.some(c => Math.hypot(p.x - c.x, p.y - c.y) < radius + gap) &&
+        !obstacles.some(b => p.x + rx >= b.x && p.x - rx <= b.x + b.width &&
+          p.y + ry >= b.y && p.y - ry <= b.y + b.height)
+      const spot = [0.5, 0.35, 0.65, 0.2, 0.8].map(t => ({ x: from.x + t * dx, y: from.y + t * dy })).find(clear)
       if (!spot) continue
       const angle = Math.atan2(dy, dx) * 180 / Math.PI
       const kind = both ? 'both' : 'single'
       used.add(kind)
-      arrows.push(`<path data-energy-flow="${kind}" transform="translate(${spot.x} ${spot.y}) rotate(${angle})" fill="#111" stroke="none" d="${arrowPaths[kind]}"/>`)
+      arrows.push(`<path data-energy-flow="${kind}" transform="translate(${spot.x} ${spot.y}) rotate(${angle})${compact && both ? ' scale(0.625)' : ''}" fill="#111" stroke="none" d="${arrowPaths[kind]}"/>`)
       break
     }
   }

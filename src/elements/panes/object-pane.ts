@@ -1,6 +1,7 @@
 import { CABLE_TYPES, cableTypeLabel } from '../../editor/model/cable-designation.js'
 import type { RoomLabelData } from '../../editor/room-labels.js'
 import { LiteElement, html, customElement, property, query } from '@vandeurenglenn/lite'
+import { live } from 'lit/directives/live.js'
 import pubsub from '../../pubsub.js'
 import styles from './object-pane.css' with { type: 'css' }
 import { buildKlemmenlijstTSV, buildLabelSheetHTML, downloadText } from './../../helpers/panel-labels.js'
@@ -38,6 +39,8 @@ const BREAKER_CURRENT_OPTIONS = [1, 2, 3, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 
 @customElement('object-pane')
 export class ObjectPane extends LiteElement {
   @property({ attribute: false }) accessor boards: ElectricalBoard[] = []
+  @property({ attribute: false }) accessor projectBoards: ElectricalBoard[] = []
+  @property({ type: Boolean, attribute: false }) private accessor _railSaving = false
   @property({ attribute: false }) private accessor _nativeDimensions: { drawingScale?: number | null; length: number | null; width: number | null; height: number | null; strokeWidth: number | null } | null = null
   @property({ attribute: false }) private accessor _highlightedHeatingCircuit: string | null = null
   @property({ attribute: false }) private accessor _nativeRoomLabel: RoomLabelData | null = null
@@ -549,6 +552,51 @@ export class ObjectPane extends LiteElement {
     }
   }
 
+  #addRail = async () => {
+    const boardId = this.#effectiveElectrical().boardId
+    if (!boardId || this._railSaving) return
+    const selection = this.#bindingSelectionKey
+    const pageKey = globalThis.cadleShell.currentPageKey
+    this._railSaving = true
+    try {
+      const id = await globalThis.cadleShell.addInspectorRail(boardId)
+      if (this.isConnected && selection === this.#bindingSelectionKey && pageKey === globalThis.cadleShell.currentPageKey &&
+          this.#effectiveElectrical().boardId === boardId) {
+        this.#updateElectrical('railId', id)
+      }
+    } catch (error) {
+      console.error('Rail toevoegen mislukt', error)
+      globalThis.alert(`Rail toevoegen: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      this._railSaving = false
+    }
+  }
+
+  #selectRail = async (value: string, projectRail: boolean) => {
+    if (!projectRail) {
+      this.#updateElectrical('railId', value)
+      return
+    }
+    const boardId = this.#effectiveElectrical().boardId
+    if (!boardId || this._railSaving) return
+    const selection = this.#bindingSelectionKey
+    const pageKey = globalThis.cadleShell.currentPageKey
+    this._railSaving = true
+    try {
+      await globalThis.cadleShell.addInspectorRail(boardId, value)
+      if (this.isConnected && selection === this.#bindingSelectionKey && pageKey === globalThis.cadleShell.currentPageKey &&
+          this.#effectiveElectrical().boardId === boardId) {
+        this.#updateElectrical('railId', value)
+      }
+    } catch (error) {
+      console.error('Projectrail overnemen mislukt', error)
+      globalThis.alert(`Projectrail overnemen: ${error instanceof Error ? error.message : String(error)}`)
+      this.requestRender()
+    } finally {
+      this._railSaving = false
+    }
+  }
+
   #updateManufacturer = (value: string) => {
     const manufacturer = value.trim() || null
     if (this._selectionCount > 1) {
@@ -1030,6 +1078,8 @@ export class ObjectPane extends LiteElement {
     const boardId = this.#effectiveElectrical().boardId ?? ''
     const railId = this.#effectiveElectrical().railId ?? ''
     const rails = electricalRailOptions(this.boards.find((board) => board.id === boardId), [railId])
+    const projectRails = (this.projectBoards.find((board) => board.id === boardId)?.rails ?? [])
+      .filter((rail) => !rails.some((existing) => existing.id === rail.id))
     const hasSelection = this._selectionCount > 0
     if (!hasSelection) {
       return html`
@@ -1476,12 +1526,18 @@ ${isProtectionDevice ? html`                    <div class="native-row">
                     </div>
                     <button type="button" class="native-button" @click=${this.#addBoard}>Kast toevoegen</button>
                     <label><span class="native-label">Rail</span>
-                      <select class="native-select" data-electrical-field="railId"
-                        @change=${(event: Event) => this.#updateElectrical('railId', (event.target as HTMLSelectElement).value)}>
+                      <select class="native-select" data-electrical-field="railId" .value=${live(railId)} ?disabled=${this._railSaving}
+                        @change=${(event: Event) => {
+                          const value = (event.target as HTMLSelectElement).value
+                          this.#selectRail(value, projectRails.some((rail) => rail.id === value))
+                        }}>
                         <option value="" .selected=${!railId}>Niet gekoppeld</option>
                         ${rails.map((rail) => html`<option value=${rail.id} .selected=${rail.id === railId}>${rail.name}</option>`)}
+                        ${projectRails.map((rail) => html`<option value=${rail.id}>${rail.name} (projectrail overnemen)</option>`)}
                       </select>
                     </label>
+                    <button type="button" class="native-button" ?disabled=${this._railSaving || !this.boards.some((board) => board.id === boardId)}
+                      @click=${this.#addRail}>Rail toevoegen</button>
                     <label class="native-label">Circuit notes</label
                     ><textarea
                       class="native-input"

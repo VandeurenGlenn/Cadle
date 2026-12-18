@@ -1,0 +1,46 @@
+.panel, form, .dialog {
+  border-color: var(--md-sys-color-outline-variant);
+  border-radius: 18px;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+}
+
+:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card) > button:not(.scrim) {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 999px;
+  color: var(--md-sys-color-primary);
+  background: transparent;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card) > button.primary {
+  border-color: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  background: var(--md-sys-color-primary);
+}
+
+:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card) > button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent);
+}
+
+:is(header, footer, .header, .footer, .actions, .footer-actions, .signature-card-actions, .card) > button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 88%, black);
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+@media (max-width: 560px) {
+  form { border-radius: 18px 18px 0 0; }
+}

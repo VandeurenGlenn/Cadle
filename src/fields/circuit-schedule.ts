@@ -264,6 +264,7 @@ export class CircuitScheduleField extends LiteElement {
                             </select>` : html`<strong>${item.kind === 'meter-breaker' ? 'Meterbeveiliging' : item.kind === 'residual-breaker' ? 'Voedingsbeveiliging' : item.mainDifferential ? 'Hele kast' : rails.find((rail) => rail.id === item.railId)?.name ?? 'Rij niet gekoppeld'}</strong>`}
                             ${item.kind === 'differential'
                               ? html`<span>${item.circuits?.length ? `Voedt: ${item.circuits.join(', ')}` : ''}</span>`
+                              : item.kind === 'meter-breaker' ? html`<span>Voedt: ${board.name}</span>`
                               : (item.differentialIds ?? []).map((id) => {
                                 const differential = this.rows.find((row) => row.id === id)!
                                 return html`<small>${differential.note || differential.title} · ${differential.subtitle.replace(`${id} · `, '')}</small>`

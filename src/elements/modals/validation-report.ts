@@ -1,5 +1,6 @@
 import { LiteElement, html, customElement, property } from '@vandeurenglenn/lite'
 import styles from './validation-report.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 
 type ValidationIssue = {
   bindingId: string
@@ -50,7 +51,7 @@ export class ValidationReportModal extends LiteElement {
   @property({ type: Boolean }) accessor open = false
   @property({ attribute: false }) accessor report: ValidationReport | null = null
   @property({ type: String }) accessor projectName = ''
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   onChange(property: string) {
     if (property !== 'open') return

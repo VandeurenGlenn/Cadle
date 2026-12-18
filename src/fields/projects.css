@@ -6,40 +6,7 @@
   overflow-y: auto;
   padding: clamp(24px, 5vw, 72px);
   box-sizing: border-box;
-  background:
-    radial-gradient(
-      circle at 14% 18%,
-      color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent),
-      transparent 34%
-    ),
-    radial-gradient(
-      circle at 86% 80%,
-      color-mix(in srgb, var(--md-sys-color-tertiary) 10%, transparent),
-      transparent 32%
-    ),
-    var(--md-sys-color-background);
-}
-:host::before,
-:host::after {
-  content: '';
-  position: fixed;
-  z-index: -1;
-  width: 34vw;
-  height: 34vw;
-  border-radius: 50%;
-  filter: blur(90px);
-  opacity: 0.22;
-  pointer-events: none;
-}
-:host::before {
-  top: -18vw;
-  left: -12vw;
-  background: var(--md-sys-color-primary);
-}
-:host::after {
-  right: -16vw;
-  bottom: -20vw;
-  background: var(--md-sys-color-tertiary);
+  background: var(--md-sys-color-background);
 }
 .projects-landing {
   display: grid;
@@ -60,12 +27,11 @@
   gap: 10px;
   width: fit-content;
   padding: 7px 12px;
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 32%, var(--md-sys-color-outline-variant));
+  border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: 999px;
   color: var(--md-sys-color-on-surface-variant);
-  background: color-mix(in srgb, var(--md-sys-color-surface-container) 78%, transparent);
+  background: transparent;
   font: var(--md-sys-typescale-label-medium);
-  backdrop-filter: blur(14px);
 }
 .hero-eyebrow span,
 .scene-status span {
@@ -102,7 +68,6 @@
   position: relative;
   width: min(620px, 100%);
   margin-top: -8px;
-  transform: rotate(-1.5deg);
 }
 .groundplan-scene svg {
   display: block;
@@ -275,11 +240,10 @@
 }
 .welcome-bubble {
   padding: 18px 20px;
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 28%, var(--md-sys-color-outline-variant));
+  border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--cadle-panel-radius);
   color: var(--md-sys-color-on-surface-variant);
-  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, var(--md-sys-color-surface-container));
-  box-shadow: var(--cadle-elevation-1);
+  background: var(--md-sys-color-surface);
 }
 .welcome-bubble h3,
 .welcome-bubble p {
@@ -300,14 +264,11 @@ flex-container {
   width: 100%;
   max-height: min(680px, calc(100vh - 96px));
   overflow-y: auto;
-  background: color-mix(in srgb, var(--md-sys-color-surface-container) 88%, transparent);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 82%, transparent);
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--cadle-panel-radius);
-  box-shadow: var(--cadle-elevation-2);
   padding: clamp(22px, 3vw, 34px);
   box-sizing: border-box;
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
 }
 .header {
   display: flex;
@@ -436,10 +397,10 @@ custom-icon-button {
   align-items: flex-start;
   gap: 12px;
   padding: 14px 18px;
-  border: 1px dashed color-mix(in srgb, var(--md-sys-color-primary) 34%, var(--md-sys-color-outline-variant));
+  border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--cadle-radius-md);
   color: var(--md-sys-color-on-surface-variant);
-  background: color-mix(in srgb, var(--md-sys-color-tertiary) 6%, transparent);
+  background: transparent;
 }
 .spark-icon {
   flex: 0 0 auto;

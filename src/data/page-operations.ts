@@ -1,6 +1,7 @@
 import { addPage, getProjectData, setProjectData } from '../api/project.js'
 import type { PageType, Project, UUID } from '../types.js'
 import { nativeStateForProjectPage } from '../editor/model/document-state.js'
+import { normalizeElectricalProfile } from '../editor/electrical-profile.js'
 
 export const oneWireInstallationRootKey = (project: Project, pageKey: string): string | null => {
   const first = project.pages[pageKey]
@@ -49,6 +50,35 @@ export const electricalSettingsPageKey = (project: Project, pageKey: string): st
   return linkedGroundplanPageKeys(project, rootKey).length || hasManualOneWireSheets(project, rootKey) ||
     root.electricalProfile || root.circuitSpecifications || root.mainFuseA !== undefined || root.oneWirePrompt || root.oneWireTopology
     ? rootKey : undefined
+}
+
+const moveCircuitSchedule = (project: Project, pages: Project['pages'], from: string, to: string) => {
+  if (from === to) return
+  const schedules = Object.entries(project.pages).filter(([, page]) => page.circuitScheduleOf === from)
+  if (!schedules.length) return
+  if (Object.values(project.pages).some((page) => page.circuitScheduleOf === to) ||
+      (pages[from].circuitScheduleLayout && pages[to].circuitScheduleLayout)) {
+    throw new Error('Beide installaties hebben een kastlayout. Verwijder eerst een van de kringenoverzichten voordat je ze koppelt.')
+  }
+  const sourceProfile = project.pages[from].electricalProfile ?? project.electricalProfile
+  const targetProfile = project.pages[to].electricalProfile
+  if (targetProfile && JSON.stringify(normalizeElectricalProfile(sourceProfile).boards) !==
+      JSON.stringify(normalizeElectricalProfile(targetProfile).boards)) {
+    throw new Error('De kasten van beide installaties verschillen. Maak de kasten eerst gelijk voordat je het kringenoverzicht verplaatst.')
+  }
+  const sourceCircuits = project.pages[from].circuitSpecifications ?? project.circuitSpecifications ?? {}
+  const targetCircuits = project.pages[to].circuitSpecifications ?? {}
+  if (Object.entries(sourceCircuits).some(([id, source]) => {
+    const target = targetCircuits[id]
+    return target && ((source.boardId ?? 'main') !== (target.boardId ?? 'main') ||
+      (source.railId ?? 'rail-1') !== (target.railId ?? 'rail-1'))
+  })) throw new Error('De kringindelingen van beide installaties verschillen. Maak ze eerst gelijk voordat je het kringenoverzicht verplaatst.')
+  for (const [key, page] of schedules) pages[key] = { ...page, circuitScheduleOf: to }
+  if (pages[from].circuitScheduleLayout) {
+    pages[to] = { ...pages[to], circuitScheduleLayout: pages[from].circuitScheduleLayout }
+    const { circuitScheduleLayout: _layout, ...source } = pages[from]
+    pages[from] = source
+  }
 }
 
 export const explicitLinkedPageKey = (project: Project, pageKey: string): string | null => {
@@ -138,6 +168,9 @@ export const linkGroundPlanToOneWirePage = (
     oneWireTopology: oneWirePage.oneWireTopology ??
       previousSettingsPages.find((page) => page?.oneWireTopology)?.oneWireTopology
   }
+  if (electricalSettingsPageKey(project, groundPlanPageKey) === groundPlanPageKey) {
+    moveCircuitSchedule(project, pages, groundPlanPageKey, oneWirePageKey)
+  }
   return { ...project, pages }
 }
 
@@ -160,7 +193,7 @@ export const linkOneWirePageToInstallation = (project: Project, pageKey: string,
       }
     : { ...standalone, oneWireInstallationOf: rootKey as UUID }
   const target = project.pages[rootKey]
-  return { ...project, pages: {
+  const pages = {
     ...project.pages,
     [rootKey]: targetKey === pageKey ? target : {
       ...target,
@@ -171,7 +204,9 @@ export const linkOneWirePageToInstallation = (project: Project, pageKey: string,
       oneWireTopology: target.oneWireTopology ?? structuredClone(source.oneWireTopology)
     },
     [pageKey]: next
-  } }
+  }
+  if (oldRoot === pageKey && rootKey !== pageKey) moveCircuitSchedule(project, pages, pageKey, rootKey)
+  return { ...project, pages }
 }
 
 type OneWirePageOperations = {

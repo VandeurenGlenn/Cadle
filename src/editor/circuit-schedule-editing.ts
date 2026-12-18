@@ -1,10 +1,38 @@
-import type { CircuitScheduleLayout, DifferentialProtection, Project } from '../types.js'
+import type { CircuitScheduleLayout, DifferentialProtection, ElectricalBoard, Project } from '../types.js'
 import { electricalRailOptions, normalizeElectricalProfile } from './electrical-profile.js'
 import { circuitScheduleDescriptionLabel, refreshCircuitScheduleItems, type CircuitScheduleEditorItem, type CircuitScheduleNoteEdit } from './circuit-schedule-page.js'
 import { updateCircuitSpecifications } from './layout/onewire-circuit-presentation.js'
 import { orderedOneWireDifferentials } from './layout/onewire-topology.js'
 import type { SymbolShape } from './model/types.js'
 import { circuitFamilyFromKey } from './circuit-analysis.js'
+import { nativeStateForProjectPage } from './model/document-state.js'
+
+export const removeEmptyScheduleRail = (
+  project: Project, items: readonly CircuitScheduleEditorItem[], boardId: string, railId: string
+): Project => {
+  const profile = normalizeElectricalProfile(project.electricalProfile)
+  const board = profile.boards?.find((item) => item.id === boardId)
+  if (!board || !board.rails.some((rail) => rail.id === railId)) throw new Error('De gekozen rail bestaat niet meer.')
+  if (board.rails.length <= 1) throw new Error('Een kast moet minstens één rail behouden.')
+  const references = (entries: Project['circuitSpecifications']) => Object.values(entries ?? {})
+    .some((entry) => (entry.boardId ?? 'main') === boardId && entry.railId === railId)
+  const topologyUses = (topology: Project['oneWireTopology']) => Boolean(topology && (
+    (boardId === 'main' && (topology.mainDifferential?.railId === railId || topology.solarBreakerRailId === railId)) ||
+    topology.additionalDifferentials?.some((entry) => (entry.boardId ?? 'main') === boardId && entry.railId === railId)
+  ))
+  const boardUses = (boards: ElectricalBoard[] | undefined) =>
+    boards?.some((entry) => entry.id === boardId && (
+      entry.mainDifferential?.railId === railId || entry.additionalDifferentials?.some((device) => device.railId === railId)))
+  const used = items.some((item) => item.boardId === boardId && item.railId === railId && !item.implicitRail) ||
+    references(project.circuitSpecifications) || topologyUses(project.oneWireTopology) || boardUses(profile.boards) ||
+    Object.entries(project.pages).some(([key, page]) =>
+      references(page.circuitSpecifications) || topologyUses(page.oneWireTopology) || boardUses(page.electricalProfile?.boards) ||
+      nativeStateForProjectPage(project, key)?.shapes.some((shape) => shape.kind === 'symbol' &&
+        (shape.electrical?.boardId ?? 'main') === boardId && shape.electrical?.railId === railId))
+  if (used) throw new Error('Deze rail is gekoppeld aan een toestel of kring. Verplaats of ontkoppel die eerst.')
+  board.rails = board.rails.filter((rail) => rail.id !== railId)
+  return { ...project, electricalProfile: profile }
+}
 
 export const assignCircuitScheduleRail = (
   project: Project, items: CircuitScheduleEditorItem[], id: string, boardId: string, railId?: string, addMissingRail = false

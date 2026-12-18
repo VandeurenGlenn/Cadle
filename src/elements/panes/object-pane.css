@@ -6,7 +6,7 @@
   width: 100%;
   pointer-events: auto;
   overflow: hidden;
-  background: var(--md-sys-color-surface-container);
+  background: var(--md-sys-color-surface);
   border-left: 1px solid var(--md-sys-color-outline-variant);
 }
 
@@ -79,7 +79,7 @@ section {
 .toolbar {
   padding: var(--cadle-space-1) var(--cadle-space-2);
   border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
-  background: color-mix(in srgb, var(--md-sys-color-primary) 6%, var(--md-sys-color-surface-container-high));
+  background: var(--md-sys-color-surface);
   display: flex;
   align-items: center;
   gap: var(--cadle-space-2);
@@ -332,8 +332,8 @@ custom-button:active {
   flex: 1 1 auto;
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--cadle-radius-md);
-  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, var(--md-sys-color-surface-container-high));
-  color: var(--md-sys-color-on-surface);
+  background: transparent;
+  color: var(--md-sys-color-primary);
   padding: 5px 7px;
   font: 500 11px/1.3 var(--cadle-font-sans);
   cursor: pointer;

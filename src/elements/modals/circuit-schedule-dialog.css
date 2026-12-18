@@ -6,13 +6,14 @@ header { border-bottom: 1px solid var(--md-sys-color-outline-variant); }
 footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--md-sys-color-outline-variant); }
 h3, p { margin: 0; }
 header p, .settings p { margin-top: 4px; color: var(--md-sys-color-on-surface-variant); font-size: 13px; }
-.settings { display: flex; align-items: end; gap: 20px; padding: 14px 20px; background: var(--md-sys-color-surface-container-high); }
+.settings { display: flex; align-items: end; gap: 20px; padding: 14px 20px; background: var(--md-sys-color-surface); border-bottom: 1px solid var(--md-sys-color-outline-variant); }
 .settings p { flex: 1; margin-bottom: 8px; }
 .settings .selection-mode[aria-pressed='true'] { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); border-color: var(--md-sys-color-primary); }
 .layout { min-height: 0; overflow: auto; padding: 12px 20px 20px; }
 .cabinet-preview { display: grid; gap: 16px; min-width: 620px; }
 .cabinet-board h4 { margin: 0 0 8px; }
 .cabinet-row-heading { display: flex; justify-content: space-between; margin: 8px 0 4px; font-size: 11px; color: var(--md-sys-color-on-surface-variant); }
+.cabinet-row-heading .remove-rail { min-height: 24px; margin-left: 8px; padding: 0 6px; font-size: 11px; }
 .cabinet-row, .cabinet-new-row { display: grid; grid-template-columns: repeat(var(--modules), minmax(0, 1fr)); border: 1px solid var(--md-sys-color-outline-variant); }
 .cabinet-row { grid-template-rows: auto auto auto 1fr; row-gap: 2px; min-height: 100px; padding: 5px 0; background: repeating-linear-gradient(to right, transparent 0, transparent calc(100% / var(--modules) - 1px), var(--md-sys-color-outline-variant) calc(100% / var(--modules) - 1px), var(--md-sys-color-outline-variant) calc(100% / var(--modules))); }
 .cabinet-new-row { width: 100%; min-height: 26px; margin-top: 10px; padding: 0; border-style: dashed; background: transparent; font-size: 11px; font-weight: 400; cursor: pointer; }
@@ -32,7 +33,7 @@ header p, .settings p { margin-top: 4px; color: var(--md-sys-color-on-surface-va
 .announcement { flex: 1 1 130px; font-size: 12px; color: var(--md-sys-color-on-surface-variant); }
 .announcement:empty { flex-basis: 0; }
 label { display: grid; gap: 4px; color: var(--md-sys-color-on-surface-variant); font-size: 11px; }
-select, button { min-height: 34px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--cadle-radius-sm); color: var(--md-sys-color-on-surface); background: var(--md-sys-color-surface-container-highest); font-family: inherit; padding: 0 10px; }
+select, button { min-height: 34px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 10px; color: var(--md-sys-color-on-surface); background: var(--md-sys-color-surface); font-family: inherit; padding: 0 10px; }
 button { cursor: pointer; font-weight: 600; }
 button:not(.cabinet-device):hover:not(:disabled) { background: var(--cadle-hover-bg); }
 button.cabinet-device { border-radius: 3px; border-color: var(--md-sys-color-outline); cursor: grab; padding: 20px 1px 3px; }

@@ -302,6 +302,10 @@ export class ProjectElement extends LiteElement {
           this.project = await getProjectData(this.projectKey)
           cadleShell.project = this.project
         } else if (action === 'remove') {
+          if (Object.values(this.project!.pages).some((entry) => entry.circuitScheduleOf === projectKey)) {
+            globalThis.alert('Verwijder eerst het kringenoverzicht dat bij deze installatie hoort.')
+            return
+          }
           delete this.project!.pages[projectKey]
           setProjectData(this.projectKey, this.project!)
           cadleShell.project = this.project

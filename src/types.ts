@@ -191,6 +191,8 @@ export interface Project extends ProjectInput {
       oneWireOverflowOf?: UUID
       oneWireInstallationOf?: UUID
       linkedOneWirePageKey?: UUID | null
+      circuitScheduleOf?: string
+      circuitScheduleLayout?: CircuitScheduleLayout
       electricalProfile?: ElectricalProjectProfile
       circuitSpecifications?: Record<string, ProjectCircuitSpecification>
       mainFuseA?: number

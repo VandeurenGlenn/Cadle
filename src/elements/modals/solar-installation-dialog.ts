@@ -1,6 +1,7 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import baseStyles from './input-form-dialog.css' with { type: 'css' }
 import styles from './solar-installation-dialog.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 import { SOLAR_DC_LABEL, distributeSolarPanels, parseInverterDatasheet, parseSolarDatasheet, solarStringPanelCounts, solarPanelFields, validateSolarInstallation,
   type SolarInstallation, type SolarInverter, type SolarPanel, type SolarPanelArray } from '../../editor/solar-installation.js'
 import { readSolarDatasheet } from '../../editor/solar-datasheet-import.js'
@@ -17,7 +18,7 @@ type DatasheetKind = 'panels' | 'inverter' | 'battery'
 
 @customElement('solar-installation-dialog')
 export class SolarInstallationDialog extends LiteElement {
-  static styles = [baseStyles, styles]
+  static styles = [baseStyles, styles, settingsStyle]
   @property({ attribute: false }) accessor values: Record<string, string> = {}
   @property({ attribute: false }) accessor stringPanels: string[] = ['1']
   @property({ attribute: false }) accessor panels: Partial<SolarPanel>[] = []

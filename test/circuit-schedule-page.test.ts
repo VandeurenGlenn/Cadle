@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { analyzeCircuitSchedule, buildCircuitSchedulePages, buildCircuitScheduleSvgs, cabinetLayoutItems, cabinetModulesPerRow, cabinetSymbols, circuitScheduleDescription, circuitScheduleEditorItems, circuitScheduleRows, configuredCabinetItems, moveCabinetGroup, moveCabinetItem, packCircuitCabinetRows, refreshCircuitScheduleItems } from '../src/editor/circuit-schedule-page.ts'
-import { addScheduleDifferential, applyCircuitScheduleEdits, assignCircuitScheduleRail, assignScheduleDifferential, assignSchedulePvRail } from '../src/editor/circuit-schedule-editing.ts'
+import { addScheduleDifferential, applyCircuitScheduleEdits, assignCircuitScheduleRail, assignScheduleDifferential, assignSchedulePvRail, removeEmptyScheduleRail } from '../src/editor/circuit-schedule-editing.ts'
 import { cabinetSymbolOptions } from '../src/editor/cabinet-circuit-symbols.ts'
-import { electricalRailOptions } from '../src/editor/electrical-profile.ts'
+import { electricalRailOptions, nextElectricalRailId } from '../src/editor/electrical-profile.ts'
+import { circuitScheduleProject, mergeCircuitScheduleProject } from '../src/editor/circuit-schedule-scope.ts'
 import { buildCabinetLayoutPages } from '../src/editor/export/cabinet-layout-page.ts'
 import type { CircuitAnalysis, CircuitGroup } from '../src/editor/circuit-analysis.ts'
 import { analyzeCircuits } from '../src/editor/circuit-analysis.ts'
@@ -72,6 +73,63 @@ const schematicSchema = (shapes: Shape[]) => ({ version: 'native-svg-1', objects
   kind: 'cadle-native-svg-document', payload: { version: 2, shapes, paperPreset: 'a4-landscape', printMargin: 10,
     worldWidth: 2376, worldHeight: 1680 }
 }] })
+
+test('removing a rail refuses stored circuit and topology references and keeps one rail', () => {
+  const project = projectFixture()
+  project.electricalProfile!.boards![0].rails.push({ id: 'rail-2', name: 'Rail 2' })
+  const removed = removeEmptyScheduleRail(project, [], 'main', 'rail-2')
+  assert.deepEqual(removed.electricalProfile!.boards![0].rails.map((rail) => rail.id), ['rail-1'])
+  assert.equal(project.electricalProfile!.boards![0].rails.length, 2)
+  assert.throws(() => removeEmptyScheduleRail(removed, [], 'main', 'rail-1'), /minstens één/)
+  project.pages['00000000-0000-4000-8000-000000000002'] = {
+    name: 'Installatie', creationTime: 1, pageType: 'onewire',
+    circuitSpecifications: { A: { boardId: 'main', railId: 'rail-2' } }
+  }
+  assert.throws(() => removeEmptyScheduleRail(project, [], 'main', 'rail-2'), /gekoppeld/)
+  project.pages['00000000-0000-4000-8000-000000000002'].circuitSpecifications = {}
+  project.oneWireTopology = { version: 1, consumers: false, solar: true, residualBreaker: false, solarBreakerRailId: 'rail-2' }
+  assert.throws(() => removeEmptyScheduleRail(project, [], 'main', 'rail-2'), /gekoppeld/)
+})
+
+test('cabinet rail edits remain isolated between installations with identical board IDs', () => {
+  const project = projectFixture()
+  const profile = normalizeElectricalProfile(project.electricalProfile)
+  profile.boards![0].rails.push({ id: 'rail-2', name: 'Rail 2' })
+  project.pages.a = { name: 'Installatie A', creationTime: 1, pageType: 'onewire',
+    schema: schematicSchema([]), electricalProfile: structuredClone(profile), circuitScheduleLayout: { modulesPerRow: 18 } }
+  project.pages.b = { name: 'Installatie B', creationTime: 1, pageType: 'onewire',
+    schema: schematicSchema([]), electricalProfile: structuredClone(profile),
+    circuitSpecifications: { A: { boardId: 'main', railId: 'rail-2' } } }
+  const original = circuitScheduleProject(project, 'a')
+  const circuit = group('A', 'Licht')
+  circuit.specification.railId = 'rail-2'
+  const svg = buildCabinetLayoutPages(original, circuitScheduleEditorItems(original, analysis([circuit])))[0].render()
+  assert.match(svg, /Rail 2/)
+  assert.match(svg, /18 modules per rij/)
+  const updated = removeEmptyScheduleRail(original, [], 'main', 'rail-2')
+  const result = mergeCircuitScheduleProject(project, original, updated, 'a')
+  assert.deepEqual(result.pages.a.electricalProfile!.boards![0].rails.map((rail) => rail.id), ['rail-1'])
+  assert.deepEqual(result.pages.b, project.pages.b)
+  assert.deepEqual(result.electricalProfile, project.electricalProfile)
+  assert.throws(() => removeEmptyScheduleRail(circuitScheduleProject(project, 'b'), [], 'main', 'rail-2'), /gekoppeld/)
+})
+
+test('new rails fill physical gaps without displacing custom-named rails', () => {
+  const rail = (id: string) => ({ id, name: id })
+  assert.equal(nextElectricalRailId([rail('rail-1'), rail('rail-3')]), 'rail-2')
+  assert.equal(nextElectricalRailId([rail('rail-1'), rail('custom'), rail('rail-3')]), 'rail-4')
+})
+
+test('dossier omits removed empty rails without renumbering occupied rails', () => {
+  const project = projectFixture()
+  project.electricalProfile!.boards![0].rails.push({ id: 'rail-3', name: 'Rail 3' })
+  const circuit = group('A1', 'A')
+  circuit.specification.railId = 'rail-3'
+  const svg = buildCabinetLayoutPages(project, circuitScheduleEditorItems(project, analysis([circuit])))[0].render()
+  assert.match(svg, />Rail 3<\/text>/)
+  assert.doesNotMatch(svg, />(?:Rail|Rij) 2<\/text>/)
+  assert.match(svg, />Rail 1<\/text>/)
+})
 
 test('links each circuit to the main and matching row differential and includes topology-only diffs without duplicates', () => {
   const project = projectFixture()
@@ -404,8 +462,28 @@ test('excludes the meter breaker from planned cabinet slots and dossier cabinet 
   assert.match(cabinet, />REM<\/text>/)
   assert.match(cabinet, />PV<\/text>/)
   assert.doesNotMatch(cabinet, />INT<\/text>/)
-  assert.match(pages[0].render(), />kWh-kast<\/text>/)
+  assert.match(pages[0].render(), />kWh-kast · voedt Main<\/text><text[^>]+>distribution board<\/text>/)
   assert.deepEqual(buildCabinetLayoutPages(project, [meterBreaker]), [])
+})
+
+test('associates the meter breaker with the first board even for schematic-only legacy metadata', () => {
+  const project = projectFixture()
+  project.electricalProfile!.boards = [
+    { id: 'kast-een', name: 'Kast 1', rails: [{ id: 'rail-1', name: 'Rail 1' }] },
+    { id: 'garage', name: 'Garage', rails: [{ id: 'rail-1', name: 'Rail 1' }] }
+  ]
+  const topology = { version: 1 as const, consumers: true, solar: false, residualBreaker: false }
+  let sequence = 0
+  const shapes = buildOneWireTopology(topology, { start: { x: 200, y: 1200 }, end: { x: 1800, y: 1200 } },
+    () => `main-${++sequence}`)
+  project.pages.schematic = { name: 'Eendraads', creationTime: 1, pageType: 'onewire', schema: schematicSchema(shapes) }
+  const { items, pages } = buildCircuitSchedulePages(project, analysis([]))
+  const meter = items.filter((item) => item.kind === 'meter-breaker')
+  assert.equal(meter.length, 1)
+  assert.equal(meter[0].boardId, 'kast-een')
+  assert.match(pages[0].render(), />kWh-kast · voedt Kast 1<\/text>/)
+  assert.doesNotMatch(pages[1].render(), /kWh-kast/)
+  assert.deepEqual(buildCabinetLayoutPages(project, meter), [])
 })
 
 test('recognizes schematic-only residual breakers and counts their versioned copies once without including ordinary breakers', () => {
@@ -681,7 +759,7 @@ test('puts selected PV and differential rails on physical row 3 in the planner a
   project.circuitScheduleLayout = layout
   const [page] = buildCabinetLayoutPages(project, items)
   const svg = page.render()
-  const rail3 = svg.slice(svg.indexOf('>Rail 3</text>'), svg.indexOf('>Rij 2</text>'))
+  const rail3 = svg.slice(svg.indexOf('>Rail 3</text>'), svg.indexOf('>Rail 1</text>'))
   assert.match(rail3, />PV<\/text>/)
   assert.match(rail3, />DIFF<\/text>/)
   assert.doesNotMatch(rail3, />REM<\/text>/)
@@ -745,10 +823,13 @@ test('truncates the device description and paginates only by rail count', () => 
   assert.match(first, />Rij 1<\/text>/)
   assert.match(first, />Testregel 1<\/text>\s*<text[^>]+>Testregel 2<\/text>\s*<text[^>]+>Testregel 3…<\/text>/)
   assert.equal(first.match(/>Testregel /g)?.length, 3)
-  const pages = buildCabinetLayoutPages(null, items.map((item) => ({ ...item, railId: 'rail-7', implicitRail: false })))
+  const project = projectFixture()
+  project.electricalProfile!.boards![0].rails = Array.from({ length: 7 }, (_, index) =>
+    ({ id: `rail-${index + 1}`, name: `Rail ${index + 1}` }))
+  const pages = buildCabinetLayoutPages(project, items.map((item) => ({ ...item, railId: 'rail-7', implicitRail: false })))
   assert.equal(pages.length, 2)
   assert.match(pages[0].render(), />Rail 7<\/text>/)
-  assert.match(pages[1].render(), />Rij 1<\/text>/)
+  assert.match(pages[1].render(), />Rail 1<\/text>/)
   assert.doesNotMatch(pages[1].render(), /Testregel/)
 })
 

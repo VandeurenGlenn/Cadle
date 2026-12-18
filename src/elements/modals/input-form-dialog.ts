@@ -1,5 +1,6 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import styles from './input-form-dialog.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 import { nothing } from 'lit'
 
 export type InputFormField = {
@@ -32,7 +33,7 @@ export class InputFormDialog extends LiteElement {
   @property({ attribute: false }) accessor request: InputFormRequest | null = null
   @property({ type: String }) accessor error = ''
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
   #resolve: ((values: Record<string, string> | null) => void) | null = null
 
   show(request: InputFormRequest): Promise<Record<string, string> | null> {

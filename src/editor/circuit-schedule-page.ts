@@ -559,7 +559,7 @@ const scheduleProtections = (project: Project | null, circuits: Pick<ScheduleCir
       const boardIds = new Set(destinations.map((item) => item.boardId))
       const railIds = new Set(destinations.map((item) => item.railId))
       const sourceBoardId = shape.sourceLink?.kind === 'board' ? shape.sourceLink.id : topology?.[1]
-      const boardId = boardFor(shape.electrical?.boardId) ?? (boardIds.size === 1 ? [...boardIds][0] : undefined) ??
+      const boardId = role === 'main-switch' ? mainBoardId : boardFor(shape.electrical?.boardId) ?? (boardIds.size === 1 ? [...boardIds][0] : undefined) ??
         (role === 'main-differential' || role === 'main-switch' || role === 'solar-breaker' || role === 'residual-breaker'
           ? sourceBoardId === 'main' ? mainBoardId : boardFor(sourceBoardId) : undefined)
       const railId = shape.electrical?.railId ?? (railIds.size === 1 ? [...railIds][0] : undefined)
@@ -823,10 +823,11 @@ const packUnassignedCabinetRows = (
 }
 
 export const packCircuitCabinetRows = (
-  items: readonly CabinetItem[], width: 18 | 24, boards: readonly ElectricalBoard[] = []
+  items: readonly CabinetItem[], width: 18 | 24, boards: readonly ElectricalBoard[] = [], includeEmptyBoards = false
 ): CabinetRow[] => {
   const devices = items.filter(isCabinetDevice)
-  return [...new Set(devices.map(({ boardId }) => boardId))].flatMap((boardId) => {
+  const boardIds = [...devices.map(({ boardId }) => boardId), ...(includeEmptyBoards ? boards.map(({ id }) => id) : [])]
+  return [...new Set(boardIds)].flatMap((boardId) => {
     const boardItems = devices.filter((item) => item.boardId === boardId)
     const rails = electricalRailOptions(boards.find((board) => board.id === boardId), boardItems.map(assignedCabinetRail))
     const railNumbers = new Map<string, number>()
@@ -1097,12 +1098,15 @@ export const buildCircuitSchedulePages = (project: Project | null, analysis: Cir
   const circuits = circuitScheduleRows(analysis)
   const rows = [...scheduleProtections(project, circuits), ...unlabelledBreakerRows(project), ...circuits]
   const items = scheduleEditorItemsForRows(rows, project?.circuitScheduleLayout)
+  const boards = project?.electricalProfile?.boards ?? []
   for (const [index, item] of items.entries()) {
     if (item.kind === 'differential') {
       rows[index].description = item.note
       const coverage = item.mainDifferential && (item.circuits?.length ?? 0) > 8
         ? 'Alle kringen van dit bord' : item.circuits?.join(', ')
       rows[index].note = coverage ? `Voedt: ${coverage}` : item.assignmentWarning
+    } else if (item.kind === 'meter-breaker') {
+      rows[index].note = `kWh-kast · voedt ${cabinetBoardName(boards, item.boardId)}`
     } else if (protectionDescriptionLabel(item.id) && item.note) rows[index].note = item.note
   }
   const pages = scheduleBoards(project, rows).flatMap((board) => {

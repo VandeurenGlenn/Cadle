@@ -105,6 +105,7 @@ import {
   circuitScheduleEditorItems,
   type CircuitScheduleEditorItem
 } from './circuit-schedule-page.js'
+import { circuitScheduleProject, legacyCircuitScheduleProject } from './circuit-schedule-scope.js'
 import { buildCabinetLayoutPages } from './export/cabinet-layout-page.js'
 import type { DossierSection } from './export/dossier-page-svg.js'
 import { buildCableEstimatePages } from './export/cable-estimate-page.js'
@@ -4029,13 +4030,14 @@ export class CadleApp extends LiteElement {
     return []
   }
 
-  #groundplanShapePool(includeCurrentDocument = true, sourcePageKey?: string | null): Shape[] {
+  #groundplanShapePool(includeCurrentDocument = true, sourcePageKey?: string | null, excludedScopes?: ReadonlySet<string>): Shape[] {
     const currentPageType = this.#pageKey ? this.#project?.pages?.[this.#pageKey]?.pageType : undefined
     // Keep floor levels in separate coordinate spaces so reused sheet coordinates
     // cannot make room inference connect devices across different floors.
     const pageOffset = (shapes: readonly Shape[], pageIndex: number): Shape[] =>
       shapes.map((shape) => translateShape(cloneShape(shape), pageIndex * 10_000_000, 0))
-    const pageKeys = Object.keys(this.#project?.pages ?? {}) as UUID[]
+    const pageKeys = (Object.keys(this.#project?.pages ?? {}) as UUID[]).filter((key) =>
+      !excludedScopes?.has(electricalSettingsPageKey(this.#project!, key) ?? ''))
     const selectedSourcePageKey = sourcePageKey === undefined
       ? currentPageType === 'onewire' ? this.#buildingSettingsPageKey() : undefined
       : sourcePageKey ?? undefined
@@ -4060,7 +4062,9 @@ export class CadleApp extends LiteElement {
     }
     const currentPageIndex = this.#pageKey ? Math.max(0, pageKeys.indexOf(this.#pageKey)) : 0
     const pageMetadata = this.#project?.pages?.[this.#pageKey]
-    const pool: Shape[] = !includeCurrentDocument || currentPageType === 'onewire' || pageMetadata?.heatingPlanOf || pageMetadata?.heatingScheduleOf ? [] : pageOffset(this.#document.shapes, currentPageIndex)
+    const pool: Shape[] = !includeCurrentDocument || currentPageType === 'onewire' || currentPageType === 'circuit-schedule' ||
+      !this.#pageKey || !pageKeys.includes(this.#pageKey) || pageMetadata?.heatingPlanOf || pageMetadata?.heatingScheduleOf
+      ? [] : pageOffset(this.#document.shapes, currentPageIndex)
     if (!this.#project?.pages) return pool
 
     for (const [pageIndex, pageKey] of pageKeys.entries()) {
@@ -4155,7 +4159,13 @@ export class CadleApp extends LiteElement {
   }
 
   getCircuitScheduleEditorItems(): CircuitScheduleEditorItem[] {
-    return circuitScheduleEditorItems(this.#project, this.#circuitScheduleAnalysis())
+    const scope = this.#project?.pages[this.#pageKey]?.circuitScheduleOf
+    if (scope && !this.#project?.pages[scope]) {
+      console.error('De installatie van het kringenoverzicht bestaat niet meer.', scope)
+      return []
+    }
+    const project = this.#project && circuitScheduleProject(this.#project, scope)
+    return circuitScheduleEditorItems(project, this.#circuitScheduleAnalysis(scope))
   }
 
   getDossierCircuitPageList() {
@@ -4163,32 +4173,63 @@ export class CadleApp extends LiteElement {
   }
 
   getDossierCircuitIssues() {
-    return this.#circuitScheduleAnalysis().issues
+    const scopes = this.#dossierScheduleScopes()
+    if (!scopes.length) return this.#circuitScheduleAnalysis().issues
+    const excluded = new Set(scopes)
+    return [...this.#circuitScheduleAnalysis(undefined, excluded).issues,
+      ...scopes.flatMap((scope) => this.#circuitScheduleAnalysis(scope).issues)]
+  }
+
+  #dossierScheduleScopes(): string[] {
+    const project = this.#project
+    return [...new Set(Object.values(project?.pages ?? {}).flatMap((page) =>
+      page.circuitScheduleOf && project?.pages[page.circuitScheduleOf] ? [page.circuitScheduleOf] : []))]
   }
 
   #dossierCircuitPages() {
     const project = this.#project
-    const { pages, items } = buildCircuitSchedulePages(project, this.#circuitScheduleAnalysis())
-    const cabinetPages = buildCabinetLayoutPages(project, items)
-    if (!project) return [...pages, ...cabinetPages]
-    const key = this.#pageKey
-    const activeFloor = key && project.pages[key]?.pageType === 'groundplan' ? { key, state: this.#nativeDocumentState() } : undefined
-    const estimates = estimateCircuitCables(project, items, activeFloor)
-    return [...pages, ...cabinetPages, ...buildCableEstimatePages(project, estimates, items)]
+    const scopes = this.#dossierScheduleScopes()
+    const excluded = scopes.length ? new Set(scopes) : undefined
+    const legacy = project && excluded ? legacyCircuitScheduleProject(project, excluded) : project
+    const hasLegacy = !excluded || Object.values(legacy?.pages ?? {}).some((page) =>
+      (page.pageType === 'groundplan' || page.pageType === 'onewire' || !page.pageType) &&
+      !page.heatingPlanOf && !page.heatingScheduleOf)
+    const makePages = (source: Project | null, analysis: CircuitAnalysis, scope?: string) => {
+      const { pages, items } = buildCircuitSchedulePages(source, analysis)
+      const cabinetPages = buildCabinetLayoutPages(source, items)
+      if (!source) return [...pages, ...cabinetPages]
+      const key = this.#pageKey
+      const activeFloor = key && source.pages[key]?.pageType === 'groundplan'
+        ? { key, state: this.#nativeDocumentState() } : undefined
+      const estimates = estimateCircuitCables(source, items, activeFloor)
+      const result = [...pages, ...cabinetPages, ...buildCableEstimatePages(source, estimates, items)]
+      return scope ? result.map((page) => ({ ...page, name: `${page.name} - ${project!.pages[scope].name}` })) : result
+    }
+    return [
+      ...(hasLegacy ? makePages(legacy, this.#circuitScheduleAnalysis(undefined, excluded)) : []),
+      ...scopes.flatMap((scope) => {
+        const scoped = circuitScheduleProject(project!, scope)
+        const source = { ...scoped, name: `${scoped.name} - ${project!.pages[scope].name}` }
+        return makePages(source, this.#circuitScheduleAnalysis(scope), scope)
+      })
+    ]
   }
 
-  #circuitScheduleAnalysis(): CircuitAnalysis {
+  #circuitScheduleAnalysis(scope?: string, excludedScopes?: ReadonlySet<string>): CircuitAnalysis {
     const shapes: Shape[] = []
     for (const [pageKey, page] of Object.entries(this.#project?.pages ?? {})) {
       if (page.pageType !== 'onewire') continue
+      if (scope && electricalSettingsPageKey(this.#project!, pageKey) !== scope && pageKey !== scope) continue
+      if (excludedScopes?.has(electricalSettingsPageKey(this.#project!, pageKey) ?? '')) continue
       if (pageKey === this.#pageKey) shapes.push(...this.#document.shapes)
       else {
         const state = this.#nativeStateForPage(pageKey as UUID)
         if (state) shapes.push(...sanitizeShapes(state.shapes, 'onewire'))
       }
     }
-    return analyzeCircuitSchedule(this.#groundplanShapePool(true, null), shapes,
-      this.#project?.electricalProfile, this.#project?.circuitSpecifications)
+    const project = this.#project && circuitScheduleProject(this.#project, scope)
+    return analyzeCircuitSchedule(this.#groundplanShapePool(true, scope ?? null, excludedScopes), shapes,
+      project?.electricalProfile, project?.circuitSpecifications)
   }
 
   generateAutoOneWire(pageIndex = 0, regenerationSources?: readonly Shape[]): {
@@ -5000,10 +5041,21 @@ export class CadleApp extends LiteElement {
         (!groups.length || (board && !groups.some((group) => (group.specification.boardId ?? 'main') === board)))) {
       groups = this.#circuitScheduleAnalysis().groups.filter(matchesBinding)
     }
+
     if (circuitGroupsByBoard(groups).length > 1) {
       return groups.find((group) => (group.specification.boardId ?? 'main') === board) ?? null
     }
     return groups[0] ?? null
+  }
+
+  #effectiveCircuitElectrical(shape: Shape, group: CircuitGroup) {
+    const electrical = effectiveCircuitElectrical(shape, group)
+    const stored = this.#activeCircuitSpecifications()?.[group.circuitKey ?? group.family]
+    return {
+      ...electrical,
+      boardId: stored?.boardId ?? electrical.boardId,
+      railId: stored?.railId ?? electrical.railId
+    }
   }
 
   async #updateCircuitProperties(
@@ -5156,7 +5208,7 @@ export class CadleApp extends LiteElement {
           : isSolarProtection || isOneWireDistributionProtection(selectedShape)
             ? selectedShape.electrical
           : circuitGroup
-            ? effectiveCircuitElectrical(selectedShape, circuitGroup)
+            ? this.#effectiveCircuitElectrical(selectedShape, circuitGroup)
             : effectiveStandaloneCircuitElectrical(
                 selectedShape,
                   this.#activeCircuitSpecifications(),
@@ -5174,7 +5226,7 @@ export class CadleApp extends LiteElement {
         electricalForShape: (shape) => {
           if (shape.kind !== 'symbol' || !circuitPropertiesEditable) return undefined
           const group = this.#circuitGroupForShape(shape)
-          return group ? effectiveCircuitElectrical(shape, group) : effectiveStandaloneCircuitElectrical(
+          return group ? this.#effectiveCircuitElectrical(shape, group) : effectiveStandaloneCircuitElectrical(
             shape, this.#activeCircuitSpecifications(), this.#activeElectricalProfile()
           )
         },

@@ -1,6 +1,7 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/button.js'
 import styles from './page-operation-dialog.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 
 export type PageOperationMode = 'clone' | 'rename'
 
@@ -22,7 +23,7 @@ export class PageOperationDialog extends LiteElement {
   @property({ type: String }) accessor sourcePageName = ''
   @property({ type: String }) accessor pageName = ''
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   onChange(property: string) {
     if (property === 'open') {

@@ -7,9 +7,7 @@
   padding: 0 var(--cadle-space-3);
   box-sizing: border-box;
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
-  background: color-mix(in srgb, var(--md-sys-color-surface-container) 94%, transparent);
-  box-shadow: var(--cadle-glass-highlight);
-  backdrop-filter: blur(16px) saturate(1.1);
+  background: var(--md-sys-color-surface);
   gap: var(--cadle-space-3);
   position: sticky;
   top: 0;

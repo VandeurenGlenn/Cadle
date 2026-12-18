@@ -1,5 +1,6 @@
 import { LiteElement, html, customElement, property } from '@vandeurenglenn/lite'
 import styles from './template-library.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 @customElement('template-library')
 export class TemplateLibrary extends LiteElement {
   @property({ type: Boolean }) accessor open = false
@@ -11,7 +12,7 @@ export class TemplateLibrary extends LiteElement {
     highlights?: string[]
   }> = []
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   onChange(property: string) {
     if (property !== 'open') return

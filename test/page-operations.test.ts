@@ -193,6 +193,21 @@ test('shares one installation across linked floor plans and migrates legacy sett
   assert.equal(linked.pages['other-wire'].electricalProfile, undefined)
 })
 
+test('moves the cabinet overview with a newly linked installation without merging layouts', () => {
+  const project = { pages: {
+    ground: { name: 'Verdieping', pageType: 'groundplan', circuitScheduleLayout: { modulesPerRow: 18 } },
+    wire: { name: 'Eendraads', pageType: 'onewire' },
+    schedule: { name: 'Kringenoverzicht', pageType: 'circuit-schedule', circuitScheduleOf: 'ground' }
+  } } as Project
+  const linked = linkGroundPlanToOneWirePage(project, 'ground', 'wire')
+  assert.equal(linked.pages.schedule.circuitScheduleOf, 'wire')
+  assert.deepEqual(linked.pages.wire.circuitScheduleLayout, { modulesPerRow: 18 })
+  assert.equal(linked.pages.ground.circuitScheduleLayout, undefined)
+  assert.equal(project.pages.schedule.circuitScheduleOf, 'ground')
+  project.pages.other = { name: 'Ander overzicht', pageType: 'circuit-schedule', circuitScheduleOf: 'wire' } as Project['pages'][string]
+  assert.throws(() => linkGroundPlanToOneWirePage(project, 'ground', 'wire'), /Beide installaties/)
+})
+
 test('groups one-wire overflow sheets only with their linked building diagram', () => {
   const project = {
     pages: {

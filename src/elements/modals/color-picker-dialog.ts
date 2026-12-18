@@ -1,6 +1,7 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/button.js'
 import styles from './color-picker-dialog.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 
 @customElement('color-picker-dialog')
 export class ColorPickerDialog extends LiteElement {
@@ -9,7 +10,7 @@ export class ColorPickerDialog extends LiteElement {
   #resolve: ((value: string) => void) | null = null
   #reject: ((reason?: unknown) => void) | null = null
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   onChange(property: string) {
     if (property === 'open') {

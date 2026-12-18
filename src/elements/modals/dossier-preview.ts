@@ -1,5 +1,6 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import styles from './dossier-preview.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 
 import type { DossierSection } from '../../editor/export/dossier-page-svg.js'
 
@@ -29,7 +30,7 @@ export class DossierPreview extends LiteElement {
 
   @property({ attribute: false }) accessor excluded: DossierSection[] = []
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   onChange(property: string) {
     if (property !== 'open') return

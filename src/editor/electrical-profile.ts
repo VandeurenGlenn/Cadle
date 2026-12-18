@@ -109,6 +109,35 @@ export const electricalRailOptions = (
   return rails
 }
 
+export const nextElectricalRailId = (rails: readonly ElectricalBoard['rails'][number][]) => {
+  const occupied = new Set(rails.flatMap(({ id }) => {
+    const match = /^rail-([1-9]\d{0,2})$/.exec(id)
+    return match ? [Number(match[1])] : []
+  }))
+  let number = 1
+  for (const { id } of rails) {
+    if (/^rail-[1-9]\d{0,2}$/.test(id)) continue
+    while (occupied.has(number)) number++
+    occupied.add(number)
+  }
+  number = 1
+  while (occupied.has(number)) number++
+  return `rail-${number}`
+}
+
+export const addElectricalRail = (
+  profile: ElectricalProjectProfile | undefined, boardId: string, source?: ElectricalBoard['rails'][number]
+) => {
+  const next = normalizeElectricalProfile(profile)
+  const board = next.boards?.find((item) => item.id === boardId)
+  if (!board) throw new Error('De gekozen kast bestaat niet meer.')
+  const ids = new Set(board.rails.map((rail) => rail.id))
+  const id = source?.id ?? nextElectricalRailId(board.rails)
+  if (ids.has(id)) throw new Error('Deze rail bestaat al in de gekozen kast.')
+  board.rails.push(source ? { ...source } : { id, name: electricalRailName(id) })
+  return { profile: next, id }
+}
+
 export const electricalSupplyLabel = (profile: ElectricalProjectProfile | undefined): string | undefined => {
   if (!profile) return undefined
   const normalized = normalizeElectricalProfile(profile)

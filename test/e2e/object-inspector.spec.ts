@@ -23,13 +23,15 @@ test('selects and adds a board in the active installation without moving breaker
   }))
   const boards = [
     { id: 'main', name: 'Hoofdkast', rails: [{ id: 'rail-1', name: 'Rail 1' }] },
-    { id: 'garage', name: 'Garage', rails: [{ id: 'rail-1', name: 'Rail 1' }] }
+    { id: 'garage', name: 'Garage', rails: [{ id: 'rail-1', name: 'Rail 1' }, { id: 'rail-2', name: 'Rail 2' }] }
   ]
   const project: Project = {
     uuid: randomUUID(), creationTime: 1, name: 'Kastselector test',
     customer: { name: '', lastname: '' }, installer: { name: '', lastname: '' }, company: '',
     address: { street: '', number: '', postalCode: '', city: '' },
-    electricalProfile: { ...DEFAULT_AREI_PROFILE, boards: [boards[0]] },
+    electricalProfile: { ...DEFAULT_AREI_PROFILE, boards: [
+      { ...boards[0], rails: [...boards[0].rails, { id: 'rail-2', name: 'Rail 2' }] }
+    ] },
     pages: {
       [root]: { creationTime: 1, name: 'Eendraads', pageType: 'onewire',
         electricalProfile: { ...DEFAULT_AREI_PROFILE, boards },
@@ -73,9 +75,21 @@ test('selects and adds a board in the active installation without moving breaker
   await expect(board).toHaveValue('')
   await expect(board.locator('option').first()).toHaveText('Verschillend / niet ingesteld')
   await selectBreaker('A')
+  await board.selectOption('main')
+  const rail = page.locator('object-pane select[data-electrical-field="railId"]')
+  await expect(rail.locator('option[value="rail-2"]')).toHaveText('Rail 2 (projectrail overnemen)')
+  await rail.selectOption('rail-2')
+  await expect.poll(() => shell.evaluate((element, key) =>
+    (element as AppShell).project!.pages[key].electricalProfile?.boards?.[0].rails.length, root)).toBe(2)
+  await expect.poll(() => shell.evaluate((element, key) =>
+    (element as AppShell).project!.pages[key].circuitSpecifications?.A?.railId, root)).toBe('rail-2')
   await board.selectOption('garage')
   await expect.poll(() => shell.evaluate((element, key) =>
     (element as AppShell).project!.pages[key].circuitSpecifications?.A?.boardId, root)).toBe('garage')
+  await rail.selectOption('rail-2')
+  await expect(rail).toHaveValue('rail-2')
+  await expect.poll(() => shell.evaluate((element, key) =>
+    (element as AppShell).project!.pages[key].circuitSpecifications?.A?.railId, root)).toBe('rail-2')
   await page.locator('object-pane').getByRole('button', { name: 'Kast toevoegen' }).click()
   await page.locator('input-form-dialog').getByRole('button', { name: 'Cancel' }).click()
   await expect(board).toHaveValue('garage')
@@ -109,10 +123,14 @@ test('selects and adds a board in the active installation without moving breaker
   await expect(board).toHaveValue('garage')
   await selectBreaker('A')
   await expect(board).toHaveValue('garage-2')
+  await page.locator('object-pane').getByRole('button', { name: 'Rail toevoegen' }).click()
+  await expect.poll(() => shell.evaluate((element, key) =>
+    (element as AppShell).project!.pages[key].electricalProfile?.boards?.at(-1)?.rails.length, root)).toBe(2)
+  await expect(rail).toHaveValue('rail-2')
   await shell.evaluate(async (element) => { await (element as AppShell).savePage() })
   const saved = await shell.evaluate((element) => (element as AppShell).project!)
   expect(saved.pages[root].electricalProfile?.boards?.at(-1)).toEqual({
-    id: 'garage-2', name: 'Garage', rails: [{ id: 'rail-1', name: 'Rail 1' }]
+    id: 'garage-2', name: 'Garage', rails: [{ id: 'rail-1', name: 'Rail 1' }, { id: 'rail-2', name: 'Rail 2' }]
   })
   expect(saved.pages[root].circuitSpecifications?.A?.boardId).toBe('garage-2')
   expect(saved.pages[root].circuitSpecifications?.B?.boardId).toBe('garage')
@@ -128,9 +146,72 @@ test('selects and adds a board in the active installation without moving breaker
   await expect.poll(() => app.evaluate((element, key) => (element as CadleApp).waitForPageReady(key), root)).toBe(true)
   await selectBreaker('A')
   await expect(board).toHaveValue('garage-2')
+  await expect(rail).toHaveValue('rail-2')
   const reloaded = await shell.evaluate((element) => (element as AppShell).project!)
   expect(reloaded.pages[root].circuitSpecifications?.A?.boardId).toBe('garage-2')
+  expect(reloaded.pages[root].circuitSpecifications?.A?.railId).toBe('rail-2')
   expect(reloaded.pages[root].electricalProfile?.boards?.at(-1)?.name).toBe('Garage')
+
+  await shell.evaluate((element) => (element as AppShell).openCircuitScheduleDialog())
+  const overview = page.locator('circuit-schedule-field')
+  await overview.getByRole('button', { name: 'Kastlayoutplanner' }).click()
+  const planner = page.getByRole('dialog', { name: 'Kastlayoutplanner', exact: true })
+  const cabinet = planner.locator('.cabinet-board[data-board-id="garage-2"]')
+  await expect(cabinet.locator('[data-item-id="A"]')).toBeVisible()
+  await cabinet.getByRole('button', { name: 'Rij 3 toevoegen aan Garage' }).click()
+  await planner.getByRole('button', { name: 'Sluiten', exact: true }).click()
+  await shell.evaluate((element, key) => (element as AppShell).loadPage(key), root)
+  await expect.poll(() => shell.evaluate((element, key) =>
+    (element as AppShell).project!.pages[key].electricalProfile?.boards?.at(-1)?.rails.length, root)).toBe(3)
+  await expect.poll(() => app.evaluate((element, key) => (element as CadleApp).waitForPageReady(key), root)).toBe(true)
+  await selectBreaker('A')
+  await page.locator('object-pane').getByText('Circuit', { exact: true }).click()
+  await expect(rail.locator('option[value="rail-3"]')).toHaveCount(1)
+  await rail.selectOption('rail-3')
+  await expect.poll(() => shell.evaluate((element, key) =>
+    (element as AppShell).project!.pages[key].circuitSpecifications?.A?.railId, root)).toBe('rail-3')
+  await shell.evaluate((element) => (element as AppShell).openCircuitScheduleDialog())
+  await overview.getByRole('button', { name: 'Kastlayoutplanner' }).click()
+  await expect(cabinet.locator('.cabinet-row[data-cabinet-row="3"] [data-item-id="A"]')).toBeVisible()
+  await cabinet.getByRole('button', { name: /(?:Rail|Rij) 3 verwijderen/ }).click()
+  await expect(planner.locator('.announcement')).toContainText('Deze rail is bezet')
+  const circuit = cabinet.locator('[data-item-id="A"]')
+  await circuit.focus()
+  await circuit.press('Enter')
+  await circuit.press('ArrowDown')
+  await expect(cabinet.locator('.cabinet-row[data-cabinet-row="2"] [data-item-id="A"]')).toBeVisible()
+  await planner.getByRole('button', { name: 'Indeling opslaan' }).click()
+  await expect(planner).not.toBeVisible()
+  await shell.evaluate((element, key) => (element as AppShell).loadPage(key), root)
+  await expect.poll(() => app.evaluate((element, key) => (element as CadleApp).waitForPageReady(key), root)).toBe(true)
+  await selectBreaker('A')
+  await page.locator('object-pane').getByText('Circuit', { exact: true }).click()
+  await expect(rail).toHaveValue('rail-2')
+  await shell.evaluate((element) => (element as AppShell).openCircuitScheduleDialog())
+  await page.reload()
+  await page.locator('custom-button[label="Open"]').click()
+  await overview.getByRole('button', { name: 'Kastlayoutplanner' }).click()
+  await cabinet.getByRole('button', { name: /(?:Rail|Rij) 3 verwijderen/ }).click()
+  await expect.poll(() => shell.evaluate((element, key) =>
+    (element as AppShell).project!.pages[key].electricalProfile?.boards?.at(-1)?.rails.length, root)).toBe(2)
+  const isolated = await shell.evaluate((element) => (element as AppShell).project!)
+  expect(isolated.electricalProfile).toEqual(project.electricalProfile)
+  expect(isolated.pages[other].electricalProfile).toEqual(project.pages[other].electricalProfile)
+  await planner.getByRole('button', { name: 'Sluiten', exact: true }).click()
+  await shell.evaluate((element, key) => (element as AppShell).loadPage(key), other)
+  await expect.poll(() => app.evaluate((element, key) => (element as CadleApp).waitForPageReady(key), other)).toBe(true)
+  await shell.evaluate((element) => (element as AppShell).openCircuitScheduleDialog())
+  await overview.getByRole('button', { name: 'Kastlayoutplanner' }).click()
+  const otherCabinet = planner.locator('.cabinet-board[data-board-id="main"]')
+  await otherCabinet.getByRole('button', { name: 'Rij 2 toevoegen aan Hoofdkast' }).click()
+  await expect.poll(() => shell.evaluate((element, key) =>
+    (element as AppShell).project!.pages[key].electricalProfile?.boards?.[0].rails.length, other)).toBe(2)
+  const both = await shell.evaluate((element) => (element as AppShell).project!)
+  expect(both.pages[root].electricalProfile).toEqual(isolated.pages[root].electricalProfile)
+  expect(both.electricalProfile).toEqual(project.electricalProfile)
+  const dossier = await app.evaluate((element) => (element as CadleApp).getDossierCircuitPageList())
+  expect(dossier.some((entry) => entry.type === 'cabinet' && entry.name.includes('Eendraads'))).toBe(true)
+  expect(dossier.some((entry) => entry.type === 'schedule' && entry.name.includes('Andere installatie'))).toBe(true)
 })
 
 test('keeps slow ID edits stable and numbers logical points from the assigned cabinet', async ({ page }) => {

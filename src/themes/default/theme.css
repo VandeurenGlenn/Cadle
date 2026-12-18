@@ -96,9 +96,9 @@
   --cadle-navigation-font: 500 12px/18px var(--cadle-font-sans);
   --cadle-control-height-compact: 32px;
   --cadle-touch-target: 44px;
-  --cadle-panel-radius: 14px;
+  --cadle-panel-radius: 18px;
   --cadle-panel-border: 1px solid var(--md-sys-color-outline-variant);
-  --cadle-panel-bg: var(--md-sys-color-surface-container);
+  --cadle-panel-bg: var(--md-sys-color-surface);
   --cadle-panel-bg-raised: var(--md-sys-color-surface-container-high);
   --cadle-hover-bg: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent);
   --cadle-selected-bg: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);

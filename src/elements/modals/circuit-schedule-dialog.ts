@@ -7,6 +7,7 @@ import {
 } from '../../editor/circuit-schedule-page.js'
 import { cabinetCircuitSymbols } from '../../editor/cabinet-circuit-symbols.js'
 import styles from './circuit-schedule-dialog.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 
 type CabinetTarget = { boardId: string; row: number; column: number; span: number }
 type CabinetPointer = { id: number; item: CabinetItem; x: number; y: number; grab: number; moving: boolean; toggle: boolean }
@@ -34,7 +35,7 @@ export class CircuitScheduleDialog extends LiteElement {
   #noteEdits = new Map<string, CircuitScheduleNoteEdit>()
   #railEdits = new Map<string, CircuitScheduleRailEdit>()
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   onChange(property: string) {
     if (property === 'open') {
@@ -69,7 +70,8 @@ export class CircuitScheduleDialog extends LiteElement {
   }
 
   #boardRows(boardId: string) {
-    return packCircuitCabinetRows(this.rows.filter((row) => row.boardId === boardId), this.#width(boardId), this.boards)
+    return packCircuitCabinetRows(this.rows.filter((row) => row.boardId === boardId), this.#width(boardId),
+      this.boards.filter((board) => board.id === boardId), true)
   }
 
   #selectedGroup(item: CabinetItem) {
@@ -234,7 +236,10 @@ export class CircuitScheduleDialog extends LiteElement {
     const group = this.#selectedGroup(item)
     const span = group.reduce((total, cell) => total + cell.span, 0)
     const reference = group.length > 1 ? group[0].start - 1 : column
-    const target = { boardId: item.boardId, row: row + step[0], column: reference + step[1], span }
+    let targetRow = row + step[0]
+    const rows = this.#boardRows(item.boardId)
+    while (step[0] && rows[targetRow] && !rows[targetRow].railId && !rows[targetRow].cells.length) targetRow += step[0]
+    const target = { boardId: item.boardId, row: targetRow, column: reference + step[1], span }
     if (target.row < 0 || target.column < 0 || target.column + span > width || !this.#applyMove(item, target)) return
     await this.rendered
     this.shadowRoot?.querySelector<HTMLButtonElement>(`[data-item-id="${CSS.escape(item.id)}"]`)?.focus()
@@ -287,7 +292,7 @@ export class CircuitScheduleDialog extends LiteElement {
       .device-note { grid-row: 4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; max-width: 100%; margin-top: 2mm; text-align: center; font-size: 8pt; line-height: 1.15; white-space: pre-line; }
       @media screen { body { box-sizing: border-box; max-width: 210mm; margin: 8mm auto; padding: 0 5mm; } }
     `
-    preview.querySelectorAll('label, .cabinet-new-row, .drop-target, .edit-description').forEach((element) => element.remove())
+    preview.querySelectorAll('label, .cabinet-new-row, .drop-target, .edit-description, .remove-rail').forEach((element) => element.remove())
     for (const device of preview.querySelectorAll<HTMLButtonElement>('.cabinet-device')) {
       const block = document.createElement('div')
       block.className = device.className
@@ -317,11 +322,26 @@ export class CircuitScheduleDialog extends LiteElement {
     return html`<span aria-hidden="true" class="drop-target" style=${`grid-column:${this.target.column + 1} / span ${this.target.span}`}></span>`
   }
 
-  #renderRow(boardId: string, width: number, row: CabinetRow, index: number) {
+  #renderRow(boardId: string, width: number, row: CabinetRow, index: number, canRemove: boolean) {
     const labels = cabinetRowLabels(row)
     return html`
       <div class="cabinet-rail">
-        <div class="cabinet-row-heading"><span>${cabinetRowTitle(row, index)}</span><span>${row.used}/${width} modules</span></div>
+        <div class="cabinet-row-heading">
+          <span>${cabinetRowTitle(row, index)}</span>
+          <span>${row.used}/${width} modules
+            ${canRemove ? html`<button type="button" class="remove-rail" aria-label=${`${cabinetRowTitle(row, index)} verwijderen`}
+              @click=${(event: Event) => {
+                event.stopPropagation()
+                if (row.cells.length) {
+                  this.announcement = 'Deze rail is bezet. Verplaats de toestellen eerst en sla de indeling op.'
+                  return
+                }
+                this.dispatchEvent(new CustomEvent('schedule-rail-removed', {
+                  bubbles: true, composed: true, detail: { boardId, railId: row.railId }
+                }))
+              }}>Verwijderen</button>` : ''}
+          </span>
+        </div>
         <div class="cabinet-row" data-row=${index} data-cabinet-row=${row.number ?? index + 1} style=${`--modules:${width}`}>
           ${row.cells.map(({ item, start, span }, cellIndex) => {
             const label = circuitScheduleDescriptionLabel(item)
@@ -374,7 +394,7 @@ export class CircuitScheduleDialog extends LiteElement {
               <option value="24" .selected=${this.modulesPerRow === 24}>24 modules</option>
             </select>
           </label>
-          <p>Rij 1 staat onderaan. Gebruik Enter en de pijltjestoetsen om toestellen met het toetsenbord te verplaatsen.</p>
+          <p>Rij 1 staat onderaan. Alleen lege rails kunnen worden verwijderd. Gebruik Enter en de pijltjestoetsen om toestellen met het toetsenbord te verplaatsen.</p>
           <button type="button" class="selection-mode" aria-pressed=${String(this.multiSelect)} @click=${() => {
             this.multiSelect = !this.multiSelect
             if (!this.multiSelect) this.selectedIds = []
@@ -384,11 +404,15 @@ export class CircuitScheduleDialog extends LiteElement {
           <div class="cabinet-preview" aria-label="Module-indeling per kast"
             @pointermove=${this.#pointerMove} @pointerup=${this.#pointerEnd} @pointercancel=${this.#pointerEnd}
             @lostpointercapture=${this.#pointerEnd} @click=${this.#placeSelected}>
-            ${[...new Set(this.rows.map((row) => row.boardId))].map((boardId) => {
+            ${[...new Set([...this.rows.map((row) => row.boardId), ...this.boards.map((board) => board.id)])].map((boardId) => {
               const name = cabinetBoardName(this.boards, boardId)
               const width = this.#width(boardId)
               const rows = this.#boardRows(boardId)
-              const nextRow = (rows.at(-1)?.number ?? rows.length) + 1
+              const vacantRow = rows.findIndex((row) => !row.railId && !row.cells.length && !row.overflow)
+              const nextRow = vacantRow >= 0 ? (rows[vacantRow].number ?? vacantRow + 1)
+                : Math.max(0, ...rows.map((row, index) => row.number ?? index + 1)) + 1
+              const targetRow = vacantRow >= 0 ? vacantRow : rows.length
+              const board = this.boards.find((entry) => entry.id === boardId)
               return html`
                 <section class="cabinet-board" data-board-id=${boardId}>
                   <h4>${name}</h4>
@@ -399,19 +423,24 @@ export class CircuitScheduleDialog extends LiteElement {
                       <option value="24" .selected=${width === 24}>24 modules</option>
                     </select></label>` : ''}
                   ${boardId !== 'unassigned' ? html`
-                    <button type="button" class="cabinet-new-row" data-row=${rows.length}
+                    <button type="button" class="cabinet-new-row" data-row=${targetRow}
                       aria-label=${`Rij ${nextRow} toevoegen aan ${name}`} style=${`--modules:${width}`}
                       @click=${() => this.dispatchEvent(new CustomEvent('schedule-rail-added', {
                         bubbles: true, composed: true, detail: { boardId }
                       }))}>
                       <span>Rij ${nextRow} toevoegen</span>
-                      ${this.#dropIndicator(boardId, rows.length)}
+                      ${this.#dropIndicator(boardId, targetRow)}
                     </button>` : html`
-                    <div class="cabinet-new-row" data-row=${rows.length} style=${`--modules:${width}`}>
+                    <div class="cabinet-new-row" data-row=${targetRow} style=${`--modules:${width}`}>
                       <span>Rij ${nextRow} toevoegen</span>
-                      ${this.#dropIndicator(boardId, rows.length)}
+                      ${this.#dropIndicator(boardId, targetRow)}
                     </div>`}
-                  ${rows.reverse().map((row, index) => this.#renderRow(boardId, width, row, rows.length - 1 - index))}
+                  ${rows.map((row, index) => ({ row, index })).reverse()
+                    .filter(({ row }) => row.railId || row.cells.length)
+                    .map(({ row, index }) => this.#renderRow(boardId, width, row, index,
+                      Boolean(board && board.rails.length > 1 && row.railId && !row.overflow &&
+                        board.rails.some((rail) => rail.id === row.railId) &&
+                        !rows.some((entry) => entry.overflow && entry.railId === row.railId))))}
                 </section>`
             })}
           </div>

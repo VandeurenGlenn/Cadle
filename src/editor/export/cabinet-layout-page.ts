@@ -161,6 +161,8 @@ export const buildCabinetLayoutPages = (project: Project | null, items: readonly
     const name = cabinetBoardName(boards, boardId)
     const width = cabinetModulesPerRow(layout, boardId)
     const rows = packCircuitCabinetRows(configured.filter((item) => item.boardId === boardId), width, boards)
+      .map((row, index) => ({ ...row, number: row.number ?? index + 1 }))
+      .filter((row) => row.railId || row.cells.length)
     const pages = paginateRails(rows)
     return pages.map((rails, index) => ({
       name: `Kastlayout · ${name}${pages.length > 1 ? ` (${index + 1}/${pages.length})` : ''}`,

@@ -4,7 +4,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--md-sys-color-surface-container-low);
+  background: var(--md-sys-color-background);
   color: var(--md-sys-color-on-surface);
 }
 .toolbar {
@@ -14,7 +14,7 @@
   gap: 24px;
   padding: 16px 22px;
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
-  background: color-mix(in srgb, var(--md-sys-color-surface) 92%, transparent);
+  background: var(--md-sys-color-background);
 }
 h2,
 p {
@@ -40,10 +40,10 @@ button {
   min-height: 36px;
   box-sizing: border-box;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 6px;
+  border-radius: 10px;
   padding: 0 10px;
   color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface-container-highest);
+  background: var(--md-sys-color-surface);
   font: inherit;
 }
 button {
@@ -51,7 +51,12 @@ button {
   color: var(--md-sys-color-on-primary);
   background: var(--md-sys-color-primary);
   cursor: pointer;
+  border-radius: 999px;
+  padding-inline: 16px;
+  font-weight: 650;
 }
+button:hover:not(:disabled) { background: color-mix(in srgb, var(--md-sys-color-primary) 88%, black); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
 button:disabled {
   opacity: 0.45;
   cursor: default;
@@ -78,9 +83,8 @@ main {
 .board-section {
   overflow: auto;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 8px;
+  border-radius: 18px;
   background: var(--md-sys-color-surface);
-  box-shadow: var(--cadle-elevation-1);
 }
 .board-heading {
   display: flex;
@@ -89,7 +93,7 @@ main {
   gap: 16px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
-  background: var(--md-sys-color-surface-container);
+  background: var(--md-sys-color-surface);
 }
 .board-heading span {
   color: var(--md-sys-color-on-surface-variant);
@@ -161,7 +165,9 @@ main {
   background: var(--md-sys-color-surface-container);
   text-align: start;
   overflow-wrap: anywhere;
+  border-radius: 10px;
 }
+.description-edit:hover:not(:disabled) { background: var(--cadle-hover-bg); }
 .description-edit custom-icon { flex: none; width: 16px; height: 16px; }
 .description-copy { display: grid; gap: 2px; min-width: 0; }
 .description-text { white-space: pre-line; }

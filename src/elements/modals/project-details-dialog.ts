@@ -1,5 +1,6 @@
 import { LiteElement, html, customElement, property } from '@vandeurenglenn/lite'
 import styles from './project-details-dialog.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 import './signature-pad-dialog.js'
 import type { SignatureRole, SignatureSavedDetail } from './signature-pad-dialog.js'
 import type { Project, Projects, UUID } from '../../types.js'
@@ -59,7 +60,7 @@ export class ProjectDetailsDialog extends LiteElement {
   @property({ type: Number }) accessor mainRcdPoles = 2
   @property({ type: String }) accessor mainRcdType: 'AC' | 'A' | 'F' | 'B' | 'other' = 'A'
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
 
   onChange(property: string) {
     if (property === 'open') {

@@ -1,6 +1,7 @@
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import '@vandeurenglenn/lite-elements/button.js'
 import styles from './onewire-prompt-dialog.css' with { type: 'css' }
+import settingsStyle from './settings-style.css' with { type: 'css' }
 import { interpretOneWirePrompt, oneWireTopologyPrompt, parseOneWirePrompt } from '../../editor/onewire-prompt.js'
 import { defaultPvCableForBreaker } from '../../editor/solar-installation.js'
 import { cableLabelText } from '../../editor/model/cable-designation.js'
@@ -22,7 +23,7 @@ export class OneWirePromptDialog extends LiteElement {
   @property({ attribute: false }) accessor interpretedPlan: OneWireTopologyPlan | null = null
   @property({ type: Array }) accessor interpretationWarnings: string[] = []
 
-  static styles = [styles]
+  static styles = [styles, settingsStyle]
   #interpretationSequence = 0
   #jsonManuallyEdited = false
 

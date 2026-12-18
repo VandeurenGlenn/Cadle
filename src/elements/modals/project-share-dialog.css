@@ -38,9 +38,7 @@ footer {
 header {
   position: relative;
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
-  background:
-    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent), transparent 42%),
-    var(--md-sys-color-surface-container-low);
+  background: var(--md-sys-color-surface);
 }
 
 header custom-button {

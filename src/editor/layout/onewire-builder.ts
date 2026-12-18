@@ -61,7 +61,7 @@ export const buildOneWireCircuit = (
     }, from, 'top', host, index === 0 ? ONE_WIRE_PROTECTION_RAIL_GAP : index === 1 ? cableSpan + 48 : 24)
     const wire: LineShape = {
       id: nextId(), kind: 'line', start: { ...from }, end: placed.connection,
-      stroke: '#000000', strokeWidth: 2, bindingId, groupId,
+      stroke: '#000000', strokeWidth: 2, bindingId, groupId, energyFlow: 'forward', energySource: 'mixed',
       connection: index === 1 ? { kind: 'cable', conductors: defaults.cableConductors,
         sectionMm2, cableType: defaults.cableType, hasProtectiveConductor: true, showLabel: true, labelOwner: 'circuit' }
         : { kind: 'wire', showLabel: false }

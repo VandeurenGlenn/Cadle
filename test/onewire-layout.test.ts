@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ONE_WIRE_PRESETS, ONE_WIRE_SOCKET_SYMBOL_PATH } from '../src/editor/constants.ts'
+import { oneWireEnergyFlowSegments } from '../src/editor/onewire-energy-flow.ts'
 import { buildOneWireCircuit } from '../src/editor/layout/onewire-builder.ts'
 import { symbolTextPresentation } from '../src/editor/symbol-metadata.ts'
 import {
@@ -226,6 +227,12 @@ test('connects the breaker terminal and every branch without grid rounding gaps'
     branchStroke: '#000000'
   })
   assert.ok(result)
+  for (const line of result.shapes) {
+    if (line.kind !== 'line') continue
+    const flows = oneWireEnergyFlowSegments(line)
+    assert.deepEqual(flows.map(flow => flow.source), ['default', 'generator'])
+    assert.ok(flows.every(flow => flow.from === line.start && flow.to === line.end))
+  }
   const breaker = result.shapes.find((shape) => shape.kind === 'symbol' && shape.sourceLink?.role === 'breaker')
   const distribution = result.shapes.find(
     (shape) => shape.kind === 'line' && shape.sourceLink?.role === 'trunk-distribution'

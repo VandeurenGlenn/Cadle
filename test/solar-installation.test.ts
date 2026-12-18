@@ -7,6 +7,7 @@ import { followConnectedConductors } from '../src/editor/interaction/connected-c
 import { expandSelectionWithGroup } from '../src/editor/interaction/pointer-select.ts'
 import { bindingLabelsMarkup } from '../src/editor/svg-templates.ts'
 import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors } from '../src/editor/layout/onewire-connections.ts'
+import { oneWireEnergyFlowSegments, presentHybridFlows } from '../src/editor/onewire-energy-flow.ts'
 import { findConnectionIssues } from '../src/editor/layout/connection-issues.ts'
 import { sanitizeShapes, cloneShapes, shapeBounds } from '../src/editor/model/model.ts'
 import type { LineShape, SymbolShape, TextShape } from '../src/editor/model/types.ts'
@@ -607,7 +608,8 @@ test('uses the DC pair on both battery leads and labels it once, independent of 
     let id = 0
     const shapes = sanitizeShapes(buildSolarInstallation({ ...installation, pvCable: 'PV 4 mm²', battery: { disconnect } },
       'rail', { x: 900, y: 1200 }, () => String(++id)))
-    const wires = shapes.filter((s): s is LineShape => s.kind === 'line' && s.energySource === 'mixed')
+    const wires = shapes.filter((s): s is LineShape => s.kind === 'line' && s.energySource === 'mixed' && s.connection?.kind === 'wire' &&
+      ['solar-battery-connection', 'solar-dc-disconnect-lead'].includes(s.sourceLink?.role ?? ''))
     assert.equal(wires.length, disconnect ? 2 : 1)
     assert.equal(wires.filter(w => w.connection?.showLabel).length, 1)
     for (const wire of wires) {
@@ -621,6 +623,30 @@ test('uses the DC pair on both battery leads and labels it once, independent of 
         connection: { kind: 'wire', sectionMm2: 4, fireClass: 'Cca', showLabel: true } }
       const result = applyLegacySolarDcDefaults([...shapes, legacy]).at(-1) as LineShape
       assert.deepEqual(result.connection, { ...legacy.connection, cableType: 'H1Z2Z2-K', conductors: 2, hasProtectiveConductor: false })
+    }
+  }
+})
+
+test('hybrid AC alternates between charging and supply, while ordinary PV only produces', () => {
+  for (const direction of ['top', 'bottom'] as const) for (const battery of [undefined, {}]) {
+    let id = 0
+    const shapes = buildSolarInstallation({ ...installation, battery }, 'rail', { x: 900, y: 1200 }, () => String(++id), direction)
+    const ac = shapes.find((s): s is LineShape => s.kind === 'line' && s.sourceLink?.role === 'solar-ac-cable')!
+    const feed = shapes.find((s): s is LineShape => s.kind === 'line' && s.start.y === 1200)!
+    for (const line of [ac, feed]) {
+      const expected = [{ from: line.end, to: line.start, source: 'generator' }]
+      if (battery) expected.unshift({ from: line.start, to: line.end, source: 'default' })
+      assert.deepEqual(oneWireEnergyFlowSegments(line), expected)
+    }
+    const legacy = shapes.map(s => s === ac || s === feed ? { ...s, energyFlow: 'reverse' as const, energySource: 'generator' as const } : s)
+    const displayed = presentHybridFlows(legacy)
+    for (const line of [ac, feed]) {
+      const rendered = displayed.find((s): s is LineShape => s.kind === 'line' && s.id === line.id)!
+      assert.deepEqual(oneWireEnergyFlowSegments(rendered), oneWireEnergyFlowSegments(line))
+      assert.equal((legacy.find(s => s.id === line.id) as LineShape).energyFlow, 'reverse')
+    }
+    for (const s of displayed) if (s.kind === 'line' && s.sourceLink?.role === 'solar-string-connection') {
+      assert.equal(s.energyFlow, 'reverse')
     }
   }
 })

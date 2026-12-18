@@ -157,6 +157,7 @@ import { migrateOneWireBreakerPhaseLabels, migrateOneWireCableLabels, placeOneWi
 import { applyLegacySolarDcDefaults, buildSolarInstallation, preserveSolarBreakerSettings, preserveSolarTextPositions, solarInstallationPlacement, updateSolarInstallationCable } from './layout/solar-installation-layout.js'
 import { placeOneWireIncomingCable, spaceOneWireTopologyAnnotations } from './layout/onewire-topology-annotations.js'
 import { presentInheritedPhaseLabels } from './layout/inherited-phase-labels.js'
+import { presentHybridFlows } from './onewire-energy-flow.js'
 import { alignDifferentialCableLabels, presentConnectionLabels } from './layout/connection-label-presentation.js'
 import { insertOneWireInlinePlacement, planOneWireInlinePlacement, type OneWireInlinePlacement } from './interaction/onewire-inline-placement.js'
 import { resizedSymbolStrokeWidth } from './model/symbol-scale.js'
@@ -5969,7 +5970,8 @@ export class CadleApp extends LiteElement {
   }
 
   #committedTemplate(selectedShape: Shape | null) {
-    const displayShapes = this.#displayShapes()
+    const shapes = this.#displayShapes()
+    const displayShapes = this.#symbolPlacementContext() === 'onewire' ? presentHybridFlows(shapes) : shapes
     const wallShapes = displayShapes.filter((shape) => shape.kind === 'wall')
     const openingShapes = displayShapes.filter(
       (shape) => shape.kind === 'door' || shape.kind === 'window' || shape.kind === 'gate'

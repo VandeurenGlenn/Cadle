@@ -68,6 +68,9 @@ export const buildSolarInstallation = (
   const batteryCable = (installation.kind !== 'panels' && installation.battery?.dcCable?.trim()) || SOLAR_DC_LABEL
   const batteryWire = { kind: 'wire' as const, showLabel: batteryCable === SOLAR_DC_LABEL,
     ...(batteryCable === SOLAR_DC_LABEL ? SOLAR_DC_CABLE : { name: batteryCable }) }
+  const production = { energyFlow: 'reverse', energySource: 'generator' } as const
+  const acFlow = installation.kind !== 'panels' && installation.battery
+    ? { energyFlow: 'bidirectional', energySource: 'mixed' } as const : production
   const disconnected = installation.kind === 'panels'
   let connection = tap
   let solarBreakerId: string | undefined
@@ -147,7 +150,7 @@ export const buildSolarInstallation = (
           ? { kind: 'cable', labelOwner: 'solar-installation', showLabel: true }
           : name === 'Zonnepanelen' ? { ...stringWire } : { kind: 'wire', showLabel: false },
         ...(solarCable ? { sourceLink: { kind: 'device' as const, id: solarBreakerId, role: 'solar-ac-cable' } } : {}),
-        energyFlow: 'reverse', energySource: 'generator'
+        ...(name === 'Zonnepanelen' ? production : acFlow)
       }
       shapes.push(cable)
       if (solarCable) {
@@ -173,7 +176,7 @@ export const buildSolarInstallation = (
     if (!skipOutgoing && Math.abs(connection.y - outgoing.y) > 1e-8) shapes.push({
       id: nextId(), kind: 'line', start: outgoing, end: { ...connection }, groupId, oneWireRailId: railId,
       strokeWidth: ONE_WIRE_CONDUCTOR_STROKE_WIDTH, connection: { kind: 'wire', showLabel: false },
-      energyFlow: 'reverse', energySource: 'generator'
+      ...(name === 'PV automaat' ? acFlow : production)
     })
     if (skipOutgoing) connection = { ...outgoing }
     return shape

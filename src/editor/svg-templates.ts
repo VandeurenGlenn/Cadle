@@ -111,7 +111,8 @@ export const shapeTemplate = (
   switch (shape.kind) {
     case 'wall':
     case 'line': {
-      const energyFlows = shape.kind === 'line' ? oneWireEnergyFlowSegments(shape) : []
+      const energyFlows = shape.kind === 'line' ? oneWireEnergyFlowSegments(shape).filter(({ from, to }) =>
+        Math.hypot(to.x - from.x, to.y - from.y) >= 20) : []
       const animationDelay = energyFlows.length
         ? `-${((shape.sourceLink?.role ?? '').split('').reduce((sum, character) => sum + character.charCodeAt(0), 0) % 14) / 10}s`
         : '0s'
@@ -128,15 +129,11 @@ export const shapeTemplate = (
           y2=${shape.end.y}></line>`}
         ${energyFlows.map(
           (energyFlow, index) => svg`
-              <circle
+              <path
                 class=${`onewire-energy-pulse ${energyFlow.source === 'generator' ? 'onewire-energy-pulse-generator' : ''}`}
-                aria-hidden="true"
-                cx=${energyFlow.from.x}
-                cy=${energyFlow.from.y}
-                r="3">
-                <animate attributeName="cx" values=${`${energyFlow.from.x};${energyFlow.to.x}`} dur="1.8s" begin=${index ? '-0.9s' : animationDelay} repeatCount="indefinite"></animate>
-                <animate attributeName="cy" values=${`${energyFlow.from.y};${energyFlow.to.y}`} dur="1.8s" begin=${index ? '-0.9s' : animationDelay} repeatCount="indefinite"></animate>
-                <animate attributeName="r" values="2.2;4.2;2.2" dur="0.9s" begin=${index ? '-0.9s' : animationDelay} repeatCount="indefinite"></animate>
+                aria-hidden="true" d="M 8 0 L -6 -6 L -3 0 L -6 6 Z">
+                <animateMotion path=${`M ${energyFlow.from.x} ${energyFlow.from.y} L ${energyFlow.to.x} ${energyFlow.to.y}`}
+                  rotate="auto" dur="1.8s" begin=${index ? '-0.9s' : animationDelay} repeatCount="indefinite"></animateMotion>
                 <animate
                   attributeName="opacity"
                   values=${energyScenarioOpacityValues(energyFlow.source)}
@@ -144,7 +141,7 @@ export const shapeTemplate = (
                   dur=${ENERGY_SCENARIO_DURATION}
                   begin="0s"
                   repeatCount="indefinite"></animate>
-              </circle>
+              </path>
             `
         )}
       `

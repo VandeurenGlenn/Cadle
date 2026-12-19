@@ -264,7 +264,15 @@ export const cabinetDeviceRating = (item: CircuitScheduleEditorItem): string =>
 const protectionDescriptionLabel = (id: string): string | undefined =>
   id.startsWith('REM:') ? 'remautomaat' : id.startsWith('PV:') ? 'PV-automaat' : id.startsWith('DIFF:') ? 'differentieel' : undefined
 
-export const circuitScheduleDescriptionLabel = (item: CircuitScheduleEditorItem): string | undefined => {
+export const circuitScheduleDescriptionLabel = (item: CircuitScheduleEditorItem, locale: 'nl' | 'en' = 'nl'): string | undefined => {
+  if (locale === 'en') {
+    if (item.kind === 'circuit') return `circuit ${circuitFamilyFromKey(item.id)}`
+    if (item.mainDifferential) return 'main RCD'
+    if (item.id.startsWith('REM:')) return 'limiting breaker'
+    if (item.id.startsWith('PV:')) return 'PV breaker'
+    if (item.id.startsWith('DIFF:')) return 'RCD'
+    return undefined
+  }
   if (item.kind === 'circuit') return `kring ${circuitFamilyFromKey(item.id)}`
   if (item.mainDifferential) return 'hoofddifferentieel'
   return protectionDescriptionLabel(item.id)
@@ -761,11 +769,11 @@ export type CabinetRow = {
   overflow?: boolean
 }
 
-export const cabinetRowTitle = (row: CabinetRow, index: number): string => {
+export const cabinetRowTitle = (row: CabinetRow, index: number, locale: 'nl' | 'en' = 'nl'): string => {
   const number = row.number ?? index + 1
   const name = row.railName === `Rail ${number}` ? row.railName
-    : `Rij ${number}${row.railName && row.railName !== `Rij ${number}` ? ` · ${row.railName}` : ''}`
-  return `${name}${row.overflow ? ' · past niet op deze rail' : ''}`
+    : `${locale === 'en' ? 'Row' : 'Rij'} ${number}${row.railName && row.railName !== `Rij ${number}` ? ` · ${row.railName}` : ''}`
+  return `${name}${row.overflow ? (locale === 'en' ? ' · does not fit on this rail' : ' · past niet op deze rail') : ''}`
 }
 
 const assignedCabinetRail = (item: CabinetItem): string | undefined => item.implicitRail ? undefined : item.railId

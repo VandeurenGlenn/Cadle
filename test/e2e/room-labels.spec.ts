@@ -62,7 +62,7 @@ test('labels rooms by clicking, persists IDs and updates generated circuit names
   expect((await drawing()).filter((shape: any) => shape.roomLabel).map((shape: any) => shape.roomLabel)).toEqual([
     { id: 'R01', name: 'Zitruimte' }, { id: 'R02', name: 'Keuken' }
   ])
-  await page.getByRole('button', { name: 'Legplan automatisch maken', exact: true }).click()
+  await page.getByRole('button', { name: 'Generate pipe layout', exact: true }).click()
   await dialog.getByLabel('Legafstand h.o.h. (mm)').fill('200')
   await dialog.getByRole('button', { name: 'Verdeler plaatsen', exact: true }).click()
   await expect(app.locator('.heating-planner-status')).toContainText('Klik het startpunt')

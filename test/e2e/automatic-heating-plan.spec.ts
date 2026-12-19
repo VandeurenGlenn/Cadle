@@ -23,7 +23,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   await app.locator('input[type="file"][accept="application/json"]').setInputFiles({ name: 'automatic-base.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(state)) })
   await expect(app.locator('[data-shape-id="appliance-1"]')).toBeAttached()
   await app.evaluate(async (element: any) => { await element.flushPendingSave() })
-  await page.getByRole('button', { name: 'Legplan automatisch maken', exact: true }).click()
+  await page.getByRole('button', { name: 'Generate pipe layout', exact: true }).click()
   const dialog = page.locator('input-form-dialog')
   await expect(dialog.locator('input')).toHaveCount(2)
   await dialog.getByLabel('Buisdiameter (mm)').fill('16')
@@ -113,7 +113,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   await expect(inspector.locator('[data-heating-field="diameterMm"]')).toHaveValue('16')
   await inspector.locator('[data-heating-field="spacingMm"]').fill('200')
   await inspector.locator('[data-heating-field="spacingMm"]').press('Tab')
-  await inspector.getByRole('button', { name: 'Legplan opnieuw berekenen', exact: true }).click()
+  await inspector.getByRole('button', { name: 'Recalculate layout', exact: true }).click()
   await withSchedule(async () => { await expect(app.locator('.heating-table')).toContainText('200 mm') })
   await expect(app.locator('.heating-quality-status')).toContainText('Concept')
   await expect(inspector.locator('[data-property-section="heating-checks"]')).toBeAttached()
@@ -126,7 +126,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
     const input = inspector.locator(`[data-heating-room="${room}"]`)
     await input.fill('500'); await input.press('Tab')
   }
-  await inspector.getByRole('button', { name: 'Legplan opnieuw berekenen', exact: true }).click()
+  await inspector.getByRole('button', { name: 'Recalculate layout', exact: true }).click()
   await withSchedule(async () => {
     await expect(app.locator('.heating-table')).toContainText('3 m opstanden/snijreserve')
     await expect(app.locator('.heating-table')).toContainText('Testbuis 16×2')

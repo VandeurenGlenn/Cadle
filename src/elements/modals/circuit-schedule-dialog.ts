@@ -1,4 +1,4 @@
-import { uiText } from '../../preferences/language.js'
+import { language, uiText } from '../../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard } from '../../types.js'
 import {
@@ -105,7 +105,7 @@ export class CircuitScheduleDialog extends LiteElement {
     if (!boardRows) {
       const destination = currentRows[target.row]
       if (ids.length > 1 || (destination && !destination.cells.some(({ item: device }) => device.id === item.id))) {
-        this.announcement = destination ? `Onvoldoende vrije modules op ${cabinetRowTitle(destination, target.row).toLowerCase()}.`
+        this.announcement = destination ? uiText(`Not enough free modules on ${cabinetRowTitle(destination, target.row, language)}.`, `Onvoldoende vrije modules op ${cabinetRowTitle(destination, target.row, language)}.`)
           : uiText('Not enough free modules for this selection.', 'Onvoldoende vrije modules voor deze selectie.')
       }
       return false
@@ -122,8 +122,8 @@ export class CircuitScheduleDialog extends LiteElement {
     this.rows = this.rows.map((row) => row.boardId === item.boardId ? boardRows[index++] : row)
     for (const [index, row] of this.#boardRows(item.boardId).entries()) {
       const moved = row.cells.find((cell) => cell.item.id === item.id)
-      if (moved) this.announcement = ids.length > 1 ? `${ids.length} toestellen verplaatst naar ${cabinetRowTitle(row, index)}.`
-        : `${circuitScheduleItemLabel(item.id)} · ${cabinetRowTitle(row, index)} · module ${moved.start}.`
+      if (moved) this.announcement = ids.length > 1 ? uiText(`${ids.length} devices moved to ${cabinetRowTitle(row, index, language)}.`, `${ids.length} toestellen verplaatst naar ${cabinetRowTitle(row, index, language)}.`)
+        : `${circuitScheduleItemLabel(item.id)} · ${cabinetRowTitle(row, index, language)} · module ${moved.start}.`
     }
     return true
   }
@@ -332,9 +332,9 @@ export class CircuitScheduleDialog extends LiteElement {
     return html`
       <div class="cabinet-rail">
         <div class="cabinet-row-heading">
-          <span>${cabinetRowTitle(row, index)}</span>
+          <span>${cabinetRowTitle(row, index, language)}</span>
           <span>${row.used}/${width} modules
-            ${canRemove ? html`<button type="button" class="remove-rail" aria-label=${`${cabinetRowTitle(row, index)} verwijderen`}
+            ${canRemove ? html`<button type="button" class="remove-rail" aria-label=${uiText(`Remove ${cabinetRowTitle(row, index, language)}`, `${cabinetRowTitle(row, index, language)} verwijderen`)}
               @click=${(event: Event) => {
                 event.stopPropagation()
                 if (row.cells.length) {
@@ -349,7 +349,7 @@ export class CircuitScheduleDialog extends LiteElement {
         </div>
         <div class="cabinet-row" data-row=${index} data-cabinet-row=${row.number ?? index + 1} style=${`--modules:${width}`}>
           ${row.cells.map(({ item, start, span }, cellIndex) => {
-            const label = circuitScheduleDescriptionLabel(item)
+            const label = circuitScheduleDescriptionLabel(item, language)
             const note = circuitScheduleDescription(item)
             const symbols = cabinetSymbols(item)
             const symbolLabels = symbols.map((symbol) => cabinetCircuitSymbols[symbol].label).filter((label) => label !== item.title)
@@ -358,7 +358,7 @@ export class CircuitScheduleDialog extends LiteElement {
             return html`
               <button type="button" class="cabinet-device" data-kind=${item.kind} data-item-id=${item.id}
                 style=${gridColumn}
-                title=${description} aria-label=${`${description} · ${cabinetRowTitle(row, index)}, module ${start}`}
+                title=${description} aria-label=${`${description} · ${cabinetRowTitle(row, index, language)}, module ${start}`}
                 aria-pressed=${String(this.selectedIds.includes(item.id))}
                 @pointerdown=${(event: PointerEvent) => this.#pointerDown(event, item, span)}
                 @click=${(event: MouseEvent) => { if (!event.detail) this.#pick(item, this.multiSelect || event.ctrlKey || event.metaKey) }}
@@ -373,7 +373,7 @@ export class CircuitScheduleDialog extends LiteElement {
               </button>
               ${label ? html`
                 <button type="button" class="edit-description" style=${gridColumn}
-                  title="${uiText('Edit description', 'Omschrijving bewerken')}" aria-label=${`Omschrijving ${label} bewerken`}
+                  title="${uiText('Edit description', 'Omschrijving bewerken')}" aria-label=${uiText(`Edit description for ${label}`, `Omschrijving ${label} bewerken`)}
                   @click=${() => this.#editNote(item)}><custom-icon icon="edit" aria-hidden="true"></custom-icon></button>` : ''}`
           })}
           ${this.#dropIndicator(boardId, index)}
@@ -422,14 +422,14 @@ export class CircuitScheduleDialog extends LiteElement {
                 <section class="cabinet-board" data-board-id=${boardId}>
                   <h4>${name}</h4>
                   ${boardId !== 'unassigned' ? html`<label><span>${uiText('Modules per row', 'Modules per rij')}</span>
-                    <select aria-label=${`Modules per rij voor ${name}`}
+                    <select aria-label=${uiText(`Modules per row for ${name}`, `Modules per rij voor ${name}`)}
                       @change=${(event: Event) => this.#setWidth((event.target as HTMLSelectElement).value, boardId)}>
                       <option value="18" .selected=${width === 18}>18 modules</option>
                       <option value="24" .selected=${width === 24}>24 modules</option>
                     </select></label>` : ''}
                   ${boardId !== 'unassigned' ? html`
                     <button type="button" class="cabinet-new-row" data-row=${targetRow}
-                      aria-label=${`Rij ${nextRow} toevoegen aan ${name}`} style=${`--modules:${width}`}
+                      aria-label=${uiText(`Add row ${nextRow} to ${name}`, `Rij ${nextRow} toevoegen aan ${name}`)} style=${`--modules:${width}`}
                       @click=${() => this.dispatchEvent(new CustomEvent('schedule-rail-added', {
                         bubbles: true, composed: true, detail: { boardId }
                       }))}>

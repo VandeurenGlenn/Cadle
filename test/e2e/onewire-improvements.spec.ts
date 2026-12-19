@@ -218,7 +218,7 @@ test('keeps all 55 circuits reachable and editable in the overview', async ({ pa
   await shell.evaluate(async (element: any) => { await element.openCircuitScheduleDialog() })
   const overview = page.locator('circuit-schedule-field')
   await expect(overview.locator('.device[data-kind="circuit"] .circuit-id').filter({ hasText: /^[A-Z]{1,2}$/ })).toHaveCount(55)
-  const last = overview.getByLabel('Vrije modules voor BC', { exact: true })
+  const last = overview.getByLabel('Spare modules for BC', { exact: true })
   await overview.locator('main').evaluate((element) => { element.scrollTop = element.scrollHeight })
   await expect(last).toBeInViewport()
   await last.fill('3')

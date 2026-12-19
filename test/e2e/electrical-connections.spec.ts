@@ -10,13 +10,13 @@ test('draws and edits electrical connections as single objects and preserves the
   const app = page.locator('cadle-app:not([read-only])')
   const panel = page.locator('#object-inspector')
   const ids: string[] = []
-  for (const [index, [kind, name]] of [['cable', 'kabel'], ['wire', 'draad'], ['branch', 'aftakking'], ['bridge', 'brugverbinding']].entries()) {
+  for (const [index, kind] of ['cable', 'wire', 'branch', 'bridge'].entries()) {
     if (await panel.getAttribute('data-open') === 'true') {
       await panel.getByRole('button', { name: 'Close properties' }).click()
       await expect(panel).toBeHidden()
     }
-    await page.getByLabel('Electrical connections', { exact: true }).click()
-    await page.getByRole('button', { name: `Teken ${name}`, exact: true }).click()
+    await page.getByRole('button', { name: 'Electrical connections', exact: true }).click()
+    await page.getByRole('button', { name: `Draw ${kind}`, exact: true }).click()
     const points = await app.locator('.world').evaluate((world: SVGGElement, index) => {
       const matrix = world.getScreenCTM()!
       const start = new DOMPoint(index === 2 ? 650 : 500 + index * 400, index === 2 ? 154 : 150).matrixTransform(matrix)
@@ -34,20 +34,20 @@ test('draws and edits electrical connections as single objects and preserves the
     const connection = app.locator(`g[data-shape-id="${id}"]`)
     await expect(connection).toHaveAttribute('data-connection-kind', kind)
     await expect(panel).toBeVisible()
-    await expect(panel.getByLabel('Verbindingstype')).toHaveValue(kind)
+    await expect(panel.getByLabel('Connection type')).toHaveValue(kind)
     if (kind === 'cable') {
-      const section = panel.getByLabel('Doorsnede (mm²)', { exact: true })
+      const section = panel.getByLabel('Cross-section (mm²)', { exact: true })
       await expect(section.locator('option[value="2.5"]')).toHaveText('2,5 mm²')
       await section.selectOption('0.75')
       await expect(connection.locator('.connection-label')).toHaveText('3G0.75 mm² XVB')
       await section.selectOption('custom')
       await expect(connection.locator('.connection-label')).toHaveText('3G0.75 mm² XVB')
       await section.selectOption('6')
-      await expect(panel.getByLabel('Eigen doorsnede (mm²)')).toHaveCount(0)
+      await expect(panel.getByLabel('Custom cross-section (mm²)')).toHaveCount(0)
       await expect(connection.locator('.connection-label')).toHaveText('3G6 mm² XVB')
-      await panel.getByLabel('Doorsnede (mm²)', { exact: true }).selectOption('custom')
-      await panel.getByLabel('Eigen doorsnede (mm²)').fill('3.3')
-      await panel.getByLabel('Eigen doorsnede (mm²)').press('Tab')
+      await panel.getByLabel('Cross-section (mm²)', { exact: true }).selectOption('custom')
+      await panel.getByLabel('Custom cross-section (mm²)').fill('3.3')
+      await panel.getByLabel('Custom cross-section (mm²)').press('Tab')
       await expect(connection.locator('.connection-label')).toHaveText('3G3.3 mm² XVB')
     }
     if (kind === 'branch') {
@@ -57,8 +57,8 @@ test('draws and edits electrical connections as single objects and preserves the
     }
     if (kind === 'bridge') {
       const before = await connection.locator('.connection-conductor').getAttribute('d')
-      await panel.getByLabel('Brughoogte (mm)').fill('6')
-      await panel.getByLabel('Brughoogte (mm)').press('Tab')
+      await panel.getByLabel('Bridge height (mm)').fill('6')
+      await panel.getByLabel('Bridge height (mm)').press('Tab')
       await expect(connection.locator('.connection-conductor')).not.toHaveAttribute('d', before!)
     }
     const same = await app.evaluate((element: any, id) => {
@@ -88,8 +88,8 @@ test('draws and edits electrical connections as single objects and preserves the
   await page.mouse.move(plainPoints.b.x, plainPoints.b.y)
   const plainId = (await app.locator('line.shape-line.draft').getAttribute('data-shape-id'))!
   await page.mouse.up()
-  await expect(panel.getByLabel('Verbindingstype')).toHaveValue('')
-  await panel.getByLabel('Verbindingstype').selectOption('cable')
+  await expect(panel.getByLabel('Connection type')).toHaveValue('')
+  await panel.getByLabel('Connection type').selectOption('cable')
   await expect(app.locator(`g[data-shape-id="${plainId}"] .connection-label`)).toHaveText('3G2.5 mm² XVB')
   ids.push(plainId)
   await app.evaluate(async (element: any) => { await element.flushPendingSave() })
@@ -116,9 +116,9 @@ test('generated cable properties update their circuit caption and survive regene
   })
   await page.mouse.click(point.x, point.y)
   const panel = page.locator('#object-inspector')
-  await expect(panel.getByLabel('Verbindingstype')).toHaveValue('cable')
+  await expect(panel.getByLabel('Connection type')).toHaveValue('cable')
   await expect(panel.getByLabel('Toon aanduiding')).toBeChecked()
-  await panel.getByLabel('Doorsnede (mm²)', { exact: true }).selectOption('6')
+  await panel.getByLabel('Cross-section (mm²)', { exact: true }).selectOption('6')
   await expect(app.locator('text.onewire-generated-label').filter({ hasText: /^3G6 mm² VOB$/ })).toHaveCount(1)
   await panel.getByLabel('Benaming verbinding').fill('Voeding keuken')
   const label = app.locator('text.onewire-generated-label').filter({ hasText: /^Voeding keuken$/ })

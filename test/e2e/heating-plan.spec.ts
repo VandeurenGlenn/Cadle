@@ -18,7 +18,7 @@ test('creates a heating plan, edits generated loops and draws persistent manual 
   await page.locator('project-actions').getByRole('button', { name: 'More', exact: true }).click()
   await page.locator('project-actions custom-list-item[data-action="create-heating-plan"]').click()
   await page.locator('input-form-dialog').getByRole('button', { name: 'Verdeler plaatsen', exact: true }).click()
-  await expect(page.locator('.editor-header').getByRole('heading', { name: 'Legplan vloerverwarming', exact: true })).toBeVisible()
+  await expect(page.locator('.editor-header').getByRole('heading', { name: 'Underfloor heating layout', exact: true })).toBeVisible()
   await expect(app.locator('line.shape-wall')).toHaveCount(4)
   const heatingKey = await shell.evaluate((element: any) => element.loadedPage)
   expect(heatingKey).not.toBe(sourceKey)

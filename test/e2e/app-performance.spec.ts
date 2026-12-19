@@ -187,7 +187,7 @@ test('does not construct inactive routes or closed catalog editor content, and d
   await expect(editor.getByRole('heading', { name: 'Catalog editor', exact: true })).toBeVisible()
   await editor.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(editor.locator('.panel')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Instellingen en back-ups', exact: true }).click()
+  await page.getByRole('button', { name: 'Settings and backups', exact: true }).click()
   await expect(page.locator('settings-field')).toBeVisible()
   await expect(page.locator('cadle-app')).toHaveCount(0)
   await page.goBack()

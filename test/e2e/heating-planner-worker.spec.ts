@@ -338,7 +338,7 @@ test('the real background worker completes a 16 mm / 100 mm plan with full circu
   await expect(inspector.getByRole('button', { name: 'Kring losmaken', exact: true })).toHaveCount(manifold.rows.length)
   const beforePipes = heating.filter((shape: any) => shape.heating?.kind === 'pipe').map((shape: any) => JSON.stringify([shape.id, shape.start, shape.end, shape.heating.points]))
   const oldOwner = heating.find((shape: any) => shape.heating?.kind === 'manifold').id
-  await inspector.getByRole('button', { name: 'Legplan opnieuw berekenen', exact: true }).click()
+  await inspector.getByRole('button', { name: 'Recalculate layout', exact: true }).click()
   await expect(app.locator('.heating-planner-status')).toHaveCount(0, { timeout: 15000 })
   const savedShapes = async () => {
     await app.evaluate(async (element: any) => { await element.flushPendingSave() })
@@ -441,7 +441,7 @@ test('keeps the page responsive during heavy calculation and preserves the drawi
     const start = performance.now(); requestAnimationFrame(() => resolve(performance.now() - start))
   }))
   expect(heartbeat).toBeLessThan(1000)
-  await app.getByRole('button', { name: 'Berekening annuleren', exact: true }).click({ timeout: 3000 })
+  await app.getByRole('button', { name: 'Cancel calculation', exact: true }).click({ timeout: 3000 })
   await expect(app.locator('.heating-planner-status')).toHaveCount(0)
   await expect.poll(() => page.workers().length).toBe(0)
   expect(await savedState()).toBe(original)

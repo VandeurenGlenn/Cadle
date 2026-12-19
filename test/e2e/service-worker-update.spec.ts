@@ -62,7 +62,7 @@ test('real SW update requests an explicit reload, keeps the notice across routes
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(notice).toContainText('Update klaar: herladen nodig')
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
-  await page.getByRole('button', { name: 'Instellingen en back-ups', exact: true }).click()
+  await page.getByRole('button', { name: 'Settings and backups', exact: true }).click()
   await expect(page.locator('settings-field')).toBeVisible()
   await expect(notice).toBeVisible()
   await page.goBack()

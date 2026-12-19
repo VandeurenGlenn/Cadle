@@ -1,4 +1,4 @@
-import { uiText } from '../preferences/language.js'
+import { language, uiText } from '../preferences/language.js'
 import { LiteElement, html, property, customElement, query, listen } from '@vandeurenglenn/lite'
 import { shellStyles } from './styles.js'
 import { ref } from 'lit/directives/ref.js'
@@ -1049,7 +1049,7 @@ export class AppShell extends LiteElement {
   }
 
   #requestCircuitNote = async (item: CircuitScheduleEditorItem): Promise<CircuitScheduleNoteEdit | null> => {
-    const label = circuitScheduleDescriptionLabel(item)
+    const label = circuitScheduleDescriptionLabel(item, language)
     if (!label) return null
     const projectKey = this.projectKey
     const values = await this.requestInput({

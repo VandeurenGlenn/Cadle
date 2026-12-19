@@ -1,3 +1,4 @@
+import { uiText } from '../preferences/language.js'
 import { forgetProject, projectSaved, rememberProject, requestProjectPersistence } from '../data/project-safety.js'
 import Storage from '@leofcoin/storage'
 import type { PDFImporter } from '../elements/pdf-importer.js'
@@ -141,7 +142,7 @@ export const importProjectPayload = async (payload: Project & { projectKey?: str
   const project = { ...payload }
   delete project.projectKey
   if (await projectDataStore.has(projectKey)) {
-    const overwrite = confirm(`“${project.name}” bestaat al. Wil je het overschrijven?`)
+    const overwrite = confirm(uiText(`“${project.name}” already exists. Replace it?`, `“${project.name}” bestaat al. Wil je het overschrijven?`))
     if (!overwrite) return false
   }
   await projectDataStore.put(projectKey, JSON.stringify(project))
@@ -166,11 +167,11 @@ export const upload = async () => {
         try {
           result = JSON.parse(payload) as Project & { projectKey?: string }
         } catch {
-          globalThis.alert('This file is not a valid Cadle project.')
+          globalThis.alert(uiText('This file is not a valid Cadle project.', 'Dit bestand is geen geldig Cadle-project.'))
           return
         }
         if (!result.projectKey || !result.name || !result.pages || typeof result.pages !== 'object') {
-          globalThis.alert('This Cadle project is incomplete or damaged.')
+          globalThis.alert(uiText('This Cadle project is incomplete or damaged.', 'Dit Cadle-project is onvolledig of beschadigd.'))
           return
         }
         await importProjectPayload(result)

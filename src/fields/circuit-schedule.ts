@@ -1,5 +1,5 @@
 import settingsStyle from '../elements/modals/settings-style.css' with { type: 'css' }
-import { uiText } from '../preferences/language.js'
+import { language, uiText } from '../preferences/language.js'
 import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite'
 import type { CircuitScheduleLayout, ElectricalBoard, Project } from '../types.js'
 import { cabinetLayoutItems, cabinetModulesPerRow, circuitScheduleDescription, circuitScheduleDescriptionLabel, circuitScheduleItemLabel, configuredScheduleItems, isCabinetDevice, linkCircuitScheduleProtections, type CabinetItem, type CircuitScheduleEditorItem } from '../editor/circuit-schedule-page.js'
@@ -176,16 +176,16 @@ export class CircuitScheduleField extends LiteElement {
                 </div>
                 <div class="board-actions">
                   ${board.id !== 'unassigned' ? html`
-                    <label><span>${uiText('Modules per row', 'Modules per rij')}</span><select aria-label=${`Modules per rij voor ${board.name}`}
+                    <label><span>${uiText('Modules per row', 'Modules per rij')}</span><select aria-label=${uiText(`Modules per row for ${board.name}`, `Modules per rij voor ${board.name}`)}
                       @change=${(event: Event) => this.#setBoardModules(board.id, (event.target as HTMLSelectElement).value)}>
                       <option value="18" .selected=${this.#width(board.id) === 18}>18 modules</option>
                       <option value="24" .selected=${this.#width(board.id) === 24}>24 modules</option>
                     </select></label>
-                    <button type="button" aria-label=${`Rail toevoegen aan ${board.name}`}
+                    <button type="button" aria-label=${uiText(`Add rail to ${board.name}`, `Rail toevoegen aan ${board.name}`)}
                       @click=${() => this.dispatchEvent(new CustomEvent('schedule-rail-added', {
                         bubbles: true, composed: true, detail: { boardId: board.id }
                       }))}>${uiText('Add rail', 'Rail toevoegen')}</button>
-                    <button type="button" aria-label=${`Differentieel toevoegen aan ${board.name}`}
+                    <button type="button" aria-label=${uiText(`Add RCD to ${board.name}`, `Differentieel toevoegen aan ${board.name}`)}
                       @click=${() => this.dispatchEvent(new CustomEvent('schedule-differential-added', {
                         bubbles: true, composed: true, detail: { boardId: board.id }
                       }))}>${uiText('Add RCD', 'Differentieel toevoegen')}</button>` : ''}
@@ -195,7 +195,7 @@ export class CircuitScheduleField extends LiteElement {
               <div class="cable-summary">
                 <label><span>${uiText('Board location on the floor plan', 'Kastpositie op situatieplan')}</span>
                   <select
-                    aria-label=${`Kastpositie voor ${board.name}`}
+                    aria-label=${uiText(`Board location for ${board.name}`, `Kastpositie voor ${board.name}`)}
                     ?disabled=${board.id === 'unassigned'}
                     @change=${(event: Event) => {
                       const location = locations.find((item) => item.key === (event.target as HTMLSelectElement).value)
@@ -210,7 +210,7 @@ export class CircuitScheduleField extends LiteElement {
                   </select>
                 </label>
                 <div class="cable-total" role="status">
-                  <strong>${totals.measured ? `Geschat totaal: ${formatCableMetres(totals.metres)}${partial ? uiText(' (partial)', ' (gedeeltelijk)') : ''}` : uiText('No cable estimate yet', 'Nog geen kabelraming')}</strong>
+                  <strong>${totals.measured ? `${uiText('Estimated total', 'Geschat totaal')}: ${formatCableMetres(totals.metres)}${partial ? uiText(' (partial)', ' (gedeeltelijk)') : ''}` : uiText('No cable estimate yet', 'Nog geen kabelraming')}</strong>
                   <span>${totals.measured} ${uiText('of', 'van')} ${totals.count} ${uiText('circuits', 'kringen')} ${partial ? uiText('(partial) ', '(deels) ') : ''}${uiText('estimated', 'geraamd')}</span>
                   ${totals.byCable.filter(({ measured }) => measured > 0).map(({ cable, metres }) => html`<span>${cable}: ${formatCableMetres(metres)}</span>`)}
                 </div>
@@ -222,7 +222,7 @@ export class CircuitScheduleField extends LiteElement {
                 </div>
                 ${boardRows.length
                   ? boardRows.map((item) => {
-                      const descriptionLabel = circuitScheduleDescriptionLabel(item)
+                      const descriptionLabel = circuitScheduleDescriptionLabel(item, language)
                       const description = circuitScheduleDescription(item)
                       const canChooseRail = board.id !== 'unassigned' && (item.kind === 'circuit' ||
                         item.kind === 'differential' || item.id.startsWith('PV:'))
@@ -241,7 +241,7 @@ export class CircuitScheduleField extends LiteElement {
                           }}>
                           <strong class="circuit-id">${circuitScheduleItemLabel(item.id)}</strong>
                           ${descriptionLabel ? html`
-                            <button type="button" class="description description-edit" aria-label=${`Omschrijving ${descriptionLabel} bewerken`}
+                            <button type="button" class="description description-edit" aria-label=${uiText(`Edit description for ${descriptionLabel}`, `Omschrijving ${descriptionLabel} bewerken`)}
                               @click=${() => this.dispatchEvent(new CustomEvent('schedule-note-edit', {
                                 bubbles: true, composed: true, detail: { id: item.id }
                               }))}>
@@ -253,7 +253,7 @@ export class CircuitScheduleField extends LiteElement {
                             </button>` : html`<span class="description">${item.title}</span>`}
                           <span class="protection">${item.subtitle.replace(`${circuitScheduleItemLabel(item.id)} · `, '')}</span>
                           <span class="protection-assignment">
-                            ${canChooseRail ? html`<select aria-label=${`Rail voor ${descriptionLabel ?? item.id}`}
+                            ${canChooseRail ? html`<select aria-label=${uiText(`Rail for ${descriptionLabel ?? item.id}`, `Rail voor ${descriptionLabel ?? item.id}`)}
                               @change=${(event: Event) => {
                                 const control = event.target as HTMLSelectElement
                                 const railId = control.value
@@ -264,8 +264,8 @@ export class CircuitScheduleField extends LiteElement {
                               ${rails.map((rail) => html`<option value=${rail.id} .selected=${rail.id === item.railId}>${rail.name}</option>`)}
                             </select>` : html`<strong>${item.kind === 'meter-breaker' ? uiText('Meter protection', 'Meterbeveiliging') : item.kind === 'residual-breaker' ? uiText('Supply protection', 'Voedingsbeveiliging') : item.mainDifferential ? uiText('Entire board', 'Hele kast') : rails.find((rail) => rail.id === item.railId)?.name ?? uiText('Row unassigned', 'Rij niet gekoppeld')}</strong>`}
                             ${item.kind === 'differential'
-                              ? html`<span>${item.circuits?.length ? `Voedt: ${item.circuits.join(', ')}` : ''}</span>`
-                              : item.kind === 'meter-breaker' ? html`<span>${uiText('Supplies', 'Voedt:')} ${board.name}</span>`
+                              ? html`<span>${item.circuits?.length ? uiText(`Supplies: ${item.circuits.join(', ')}`, `Voedt: ${item.circuits.join(', ')}`) : ''}</span>`
+                              : item.kind === 'meter-breaker' ? html`<span>${uiText('Supplies:', 'Voedt:')} ${board.name}</span>`
                               : (item.differentialIds ?? []).map((id) => {
                                 const differential = this.rows.find((row) => row.id === id)!
                                 return html`<small>${differential.note || differential.title} · ${differential.subtitle.replace(`${id} · `, '')}</small>`
@@ -280,7 +280,7 @@ export class CircuitScheduleField extends LiteElement {
                           })() : '-'}</span>
                           ${item.kind === 'circuit' || item.id.startsWith('PV:installation:')
                             ? html`<select
-                                aria-label=${`Verdeelbord voor ${descriptionLabel ?? item.id}`}
+                                aria-label=${uiText(`Board for ${descriptionLabel ?? item.id}`, `Verdeelbord voor ${descriptionLabel ?? item.id}`)}
                                 @change=${(event: Event) => {
                                   const control = event.target as HTMLSelectElement
                                   const boardId = control.value
@@ -290,7 +290,7 @@ export class CircuitScheduleField extends LiteElement {
                                 ${item.boardId === 'unassigned' ? html`<option value="unassigned" disabled selected>${uiText('No board assigned', 'Niet gekoppeld aan een kast')}</option>` : ''}
                                 ${boards.filter((option) => option.id !== 'unassigned').map((option) => html`<option value=${option.id} .selected=${option.id === item.boardId}>${option.name}</option>`)}
                               </select>`
-                            : item.kind === 'differential' ? html`<select aria-label=${`Verdeelbord voor differentieel ${item.id}`}
+                            : item.kind === 'differential' ? html`<select aria-label=${uiText(`Board for RCD ${item.id}`, `Verdeelbord voor differentieel ${item.id}`)}
                                 @change=${(event: Event) => {
                                   const control = event.target as HTMLSelectElement
                                   const boardId = control.value
@@ -305,7 +305,7 @@ export class CircuitScheduleField extends LiteElement {
                               </select>` : html`<span>${isCabinetDevice(item) ? board.name : uiText('Meter cabinet', 'kWh-kast')}</span>`}
                           ${isCabinetDevice(item) ? html`<input
                             class="gap"
-                            aria-label=${`Vrije modules voor ${item.id}`}
+                            aria-label=${uiText(`Spare modules for ${item.id}`, `Vrije modules voor ${item.id}`)}
                             type="number"
                             min="0"
                             .max=${String(this.#width(item.boardId))}

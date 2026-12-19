@@ -94,7 +94,7 @@ export class ProjectShareDialog extends LiteElement {
     const pending = this.#pendingSend
     if (!pending || pending.transferId !== message.transferId || pending.peer.id !== message.senderId) return
     void peernetProjectShare.sendProject(pending.peer.id, pending.transferId, pending.project).then(() => {
-      this.status = `${pending.project.name} is verstuurd naar ${pending.peer.name}.`
+      this.status = uiText(`${pending.project.name} was sent to ${pending.peer.name}.`, `${pending.project.name} is verstuurd naar ${pending.peer.name}.`)
       this.#pendingSend = undefined
     })
   }
@@ -117,7 +117,7 @@ export class ProjectShareDialog extends LiteElement {
         throw new Error(uiText('Shared project checksum does not match', 'Controlegetal van het gedeelde project klopt niet'))
       }
       await importProjectPayload(transfer.project)
-      this.status = `${transfer.project.name} is ontvangen en aan je projecten toegevoegd.`
+      this.status = uiText(`${transfer.project.name} was received and added to your projects.`, `${transfer.project.name} is ontvangen en aan je projecten toegevoegd.`)
       this.incomingOffer = undefined
       this.#acceptedOffer = undefined
       this.dispatchEvent(new CustomEvent('project-received', { bubbles: true, composed: true }))
@@ -132,14 +132,14 @@ export class ProjectShareDialog extends LiteElement {
     const project = { ...this.project, projectKey: this.projectKey }
     const transferId = await peernetProjectShare.offer(peer.id, project)
     this.#pendingSend = { peer, transferId, project }
-    this.status = `Wachten op bevestiging van ${peer.name}…`
+    this.status = uiText(`Waiting for ${peer.name} to accept…`, `Wachten op bevestiging van ${peer.name}…`)
   }
 
   #answerOffer = async (accept: boolean) => {
     if (!this.incomingOffer) return
     if (accept) this.#acceptedOffer = this.incomingOffer
     await peernetProjectShare.respond(this.incomingOffer, accept)
-    if (accept) this.status = `${this.incomingOffer.projectName} ontvangen…`
+    if (accept) this.status = uiText(`Receiving ${this.incomingOffer.projectName}…`, `${this.incomingOffer.projectName} ontvangen…`)
     this.incomingOffer = undefined
   }
 

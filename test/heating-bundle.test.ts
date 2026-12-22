@@ -7,6 +7,24 @@ const gridFor = (width = 30, height = 20): HeatingGrid => {
   const size = width * height
   return { width, height, origin: { x: 0, y: 0 }, step: 1, drawingScale: 100, wall: new Uint8Array(size), door: new Uint8Array(size), obstacle: new Uint8Array(size), loopObstacle: new Uint8Array(size), room: new Int32Array(size), rooms: [], point: (i) => ({ x: i % width, y: Math.floor(i / width) }), index: (p) => p.y * width + p.x }
 }
+test('starts both legs in the farthest room by reachable distance, preserving outlet and coil indices', () => {
+  const grid = gridFor(), blocked = new Uint8Array(grid.wall.length)
+  // The room on the right looks close, but its only entrance is at the bottom.
+  for (let y = 0; y < 16; y++) blocked[y * grid.width + 10] = 1
+  const sources = [32, 33, 34, 35, 36, 37], goals = [302, 303, 42, 43]
+  const order: number[] = []
+  const paths = routeHeatingBundle(grid, sources, goals, blocked, { roomFirst: true, onStartPair: i => order.push(i) })!
+  assert.deepEqual(order, [1, 0])
+  assert.deepEqual(paths.map(p => p.cells.at(-1)), goals)
+  assert.equal(new Set(paths.map(p => p.source)).size, goals.length)
+  for (const p of paths) {
+    assert.equal(p.cells[0], sources[p.source])
+    assert.ok(p.cells.every(cell => !blocked[cell]))
+  }
+  const cells = paths.flatMap(p => p.cells)
+  assert.equal(new Set(cells).size, cells.length)
+})
+
 test('routes a whole bundle through a common opening without overlapping paths', () => {
   const grid = gridFor(), blocked = new Uint8Array(grid.wall.length)
   for (let y = 0; y < 20; y++) if (y < 6 || y > 11) blocked[y * grid.width + 15] = 1

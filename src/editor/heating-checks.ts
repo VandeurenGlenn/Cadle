@@ -77,6 +77,8 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
     }
     for (const piece of geometry.pieces) for (const box of obstacles) {
       const radius = data.diameterMm * 4 / data.drawingScale
+      if (Math.max(piece.a.x, piece.b.x) < box.x - radius || Math.min(piece.a.x, piece.b.x) > box.x + box.width + radius ||
+          Math.max(piece.a.y, piece.b.y) < box.y - radius || Math.min(piece.a.y, piece.b.y) > box.y + box.height + radius) continue
       // Sampling step is bounded by half a pipe diameter, including the rendered arcs.
       const n = Math.max(1, Math.ceil(Math.hypot(piece.b.x - piece.a.x, piece.b.y - piece.a.y) / Math.max(.2, radius)))
       for (let i = 0; i <= n; i++) {
@@ -92,19 +94,27 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
   }
   // Spatial buckets avoid comparing every piece of every pipe against the whole drawing.
   type Entry = { pipe: number; piece: number; minX: number; minY: number }
-  // An unfocused piece only needs to compare with earlier focused pieces.
-  const buckets = new Map<string, { all: Entry[]; focused: Entry[] }>(), bucket = 4000 / scale
+  // Insert the candidate pipes first. The rest of the floor only probes
+  // those buckets; unchanged pipes never need to be compared to each other.
+  // Keep the broad phase local to a few bends. The expanded piece bounds
+  // below still visit every cell touched by a long straight pipe.
+  const buckets = new Map<string, Entry[]>(), bucket = 1000 / scale
   const tightPairs = new Map<string, { distance: number; issue: HeatingCheck }>()
   let comparisons = 0
-  for (const [i, geometry] of geometries.entries()) for (const [j, piece] of geometry.pieces.entries()) {
+  const order = [...geometries.keys()]
+  if (options.focusPipeIds) order.sort((a, b) => Number(focused[b]) - Number(focused[a]))
+  for (const i of order) for (const [j, piece] of geometries[i].pieces.entries()) {
     options.checkpoint?.()
     const diameter = pipes[i].heating!.diameterMm * 8 / scale + tightClearance / 2
     const minX = Math.floor((Math.min(piece.a.x, piece.b.x) - diameter) / bucket), maxX = Math.floor((Math.max(piece.a.x, piece.b.x) + diameter) / bucket)
     const minY = Math.floor((Math.min(piece.a.y, piece.b.y) - diameter) / bucket), maxY = Math.floor((Math.max(piece.a.y, piece.b.y) + diameter) / bucket)
     const entry: Entry = { pipe: i, piece: j, minX, minY }
     for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
-      const key = `${x},${y}`, group = buckets.get(key) ?? { all: [], focused: [] }
-      const entries = focused[i] ? group.all : group.focused
+      const key = `${x},${y}`, entries = buckets.get(key)
+      if (!entries) {
+        if (focused[i]) buckets.set(key, [entry])
+        continue
+      }
       for (const other of entries) {
         if (++comparisons % 512 === 0) options.checkpoint?.()
         if (other.pipe === i && Math.abs(geometries[i].pieces[other.piece].primitive - piece.primitive) <= 1) continue
@@ -116,7 +126,8 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
         const minimum = (first.diameterMm + second.diameterMm) * 4 / scale
         const dx = Math.max(0, Math.min(a.a.x, a.b.x) - Math.max(b.a.x, b.b.x), Math.min(b.a.x, b.b.x) - Math.max(a.a.x, a.b.x))
         const dy = Math.max(0, Math.min(a.a.y, a.b.y) - Math.max(b.a.y, b.b.y), Math.min(b.a.y, b.b.y) - Math.max(a.a.y, a.b.y))
-        if (Math.hypot(dx, dy) >= minimum + (tightClearance || -clearanceTolerance)) continue
+        const reach = minimum + (tightClearance || -clearanceTolerance)
+        if (dx >= reach || dy >= reach || Math.hypot(dx, dy) >= reach) continue
         const distance = separation(a.a, a.b, b.a, b.b)
         if (other.pipe === i) {
           const pa = project(distance.point, a.a, a.b), pb = project(distance.point, b.a, b.b)
@@ -144,12 +155,11 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
           message: `${ids.join(' / ')}: kruising of onvoldoende ruimte tussen buizen${severity === 'review' ? ' bij de verdeler' : ''}.` })
         if (options.stopOnConflict && severity === 'error') return audit()
       }
-      group.all.push(entry)
-      if (options.focusPipeIds && focused[i]) group.focused.push(entry)
-      buckets.set(key, group)
+      if (focused[i]) entries.push(entry)
     }
   }
   for (const [key, { issue }] of tightPairs) if (!seen.has(`collision:${key}:error`)) add(`tight:${key}`, issue)
+  const connectedPorts: { point: Point; circuit: string }[] = []
   for (const row of rows) {
     options.checkpoint?.()
     const rowDesign = design ?? pipes.find((pipe) => pipe.heating?.circuitId === row.id && pipe.heating.design)?.heating?.design
@@ -195,6 +205,13 @@ export const checkHeatingPlan = (shapes: readonly Shape[], rows: readonly Heatin
         return { x: cx + dx * Math.cos(angle) - dy * Math.sin(angle), y: cy + dx * Math.sin(angle) + dy * Math.cos(angle) }
       }
       const a = port(0), b = port(1)
+      for (const point of [a, b]) {
+        if (!point) continue
+        const other = connectedPorts.find((p) => Math.hypot(p.point.x - point.x, p.point.y - point.y) < .01)
+        if (other) add(`${row.id}:shared-port`, { code: 'continuity', severity: 'error',
+          circuits: [...new Set([other.circuit, row.id])], point, message: `${row.id}: verdeleraansluiting is al in gebruik door ${other.circuit}.` })
+        connectedPorts.push({ point, circuit: row.id })
+      }
       if (!a || !b || Math.hypot(a.x - s[0].x, a.y - s[0].y) > .01 || Math.hypot(b.x - r.at(-1)!.x, b.y - r.at(-1)!.y) > .01) {
         add(`${row.id}:manifold`, { code: 'continuity', severity: 'error', circuits: [row.id], point: s[0], message: `${row.id}: aanvoer of retour sluit niet aan op de verdeler.` })
       }

@@ -25,7 +25,11 @@ export const heatingAreaFromCells = (grid: HeatingGrid, cells: readonly number[]
     rectangles.push(rectangularHeatingArea({ x: p.x - grid.step / 2, y: p.y - grid.step / 2,
       width: (end - cell + 1) * grid.step, height: grid.step }, entry))
   }
-  return unionHeatingAreas(rectangles, entry)
+  // Clipper can leave two row runs sharing an edge after a bulk union.
+  // Dissolve those seams before applying the wall setback, otherwise an
+  // uninterrupted floor gets an artificial wall across the whole room.
+  const floor = unionHeatingAreas(rectangles, entry)
+  return floor.boundaries.length > 1 ? unionHeatingAreas([floor], entry) : floor
 }
 
 type HeatingAreaFieldsResult = { jobs: HeatingSpiralField[]; occupied: Set<number>; targets?: Map<string, number>; estimatedMaxM?: number; allocationAlternatives?: number;
@@ -62,6 +66,7 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
   options: { fieldEntryVariants?: ReadonlyMap<string, number>; measuredLeads?: readonly HeatingMeasuredLead[]; entryVariants?: ReadonlyMap<string, number>; targets: ReadonlyMap<string, number>; omitted?: ReadonlySet<number>; leads?: Int32Array; checkpoint: () => void;
     nativeGrid?: HeatingGrid; capacity?: number; preferredMaxM?: number; fixedCounts?: boolean; reserveFeeds?: boolean; allowPatchJoining?: boolean; allocationVariant?: number;
     skipCount?: { roomKey: string; count: number };
+    roomCircuitCounts?: Record<string, number>;
     onFieldSearch?: (join: string, attempt: string) => void;
     onParts?: (group: string, parts: { room: string; areaM2: number; boundaries: Point[][] }[]) => void;
     onRejectedPart?: (room: string, area: HeatingArea, trace?: HeatingAreaTrace) => void;
@@ -102,12 +107,15 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
       return Number.isFinite(bounds.x) && Number.isFinite(bounds.y) ? [{ key, variant, bounds }] : []
     } catch { return [] }
   })
+  const pinnedRoomIds = new Set(native.rooms.filter(room => options.roomCircuitCounts?.[heatingRoomKey(room)]).map(room => room.id))
   const lead = (p: Point) => {
     const cell = native.index(p), distance = cell >= 0 ? options.leads?.[cell] : -1
     // Four-neighbour grid distance is a square-guide estimate, not a lower
     // bound for continuous rounded/diagonal routes. Use an optimistic bound
     // for allocation; actual routed leads replace it before final acceptance.
-    const baseline = distance !== undefined && distance >= 0 ? distance * native.step * scale / 8000 / Math.SQRT2 :
+    // Fixed counts should not be rejected solely on a provisional guide's
+    // detour. The complete routed approach still has to meet the hard limit.
+    const baseline = !pinnedRoomIds.has(native.room[cell]) && distance !== undefined && distance >= 0 ? distance * native.step * scale / 8000 / Math.SQRT2 :
       Math.hypot(p.x - source.x, p.y - source.y) * scale / 8000
     const room = cell >= 0 ? native.room[cell] : -1
     return heatingMeasuredLeadEstimate(p, room, baseline, options.measuredLeads ?? [], scale)
@@ -174,7 +182,7 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
     return cells.filter((cell) => !narrow.has(cell) || notFeedCovered(native.point(cell)))
   }
   const joinPatch = (jobs: HeatingSpiralField[], patch: HeatingSpiralField) =>
-    joinHeatingFieldPatch(jobs, patch, native, scene, settings, scale, { source, feedPipes, checkpoint, obstacles, completeM, raster,
+    !settings.requireSpiral && joinHeatingFieldPatch(jobs, patch, native, scene, settings, scale, { source, feedPipes, checkpoint, obstacles, completeM, raster,
       reserveFeeds: options.reserveFeeds, feedCorridor: grid.feedCorridor, onSearch: options.onFieldSearch })
   type Proposal = { jobs: HeatingSpiralField[]; count: number; maxM: number; key: string; gapM2: number; reviewM2: number }
   const overPreferred = (length: number) => Math.max(0, length - preferredMaxM)
@@ -185,12 +193,26 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
     (!settings.preferSpiral || proposal.jobs.every((job) => job.pattern === 'spiral'))
   const groups: Proposal[][] = []
   let completed = 0
-  for (const group of grid.rooms) {
+  const approach = (cells: readonly number[]) => {
+    let distance = Infinity
+    if (!options.leads) return -1
+    for (const cell of cells) {
+      const steps = options.leads?.[cell]
+      if (steps >= 0 && !options.omitted?.has(cell)) distance = Math.min(distance, steps)
+    }
+    return Number.isFinite(distance) ? distance : -1
+  }
+  const nativeDistance = new Map(native.rooms.map(room => [room.id, approach(room.cells)]))
+  const orderedRooms = grid.rooms.map(group => ({ group, distance: approach(group.cells) }))
+    .sort((a, b) => b.distance - a.distance)
+  for (const { group } of orderedRooms) {
     checkpoint(); options.onRoom?.(group.name, completed, grid.rooms.length)
     const target = options.targets.get(heatingRoomKey(group)) ?? 0
     if (!target) { completed++; continue }
     const keys = new Set(group.members?.map((member) => member.key) ?? [heatingRoomKey(group)])
-    const parts = native.rooms.filter((room) => keys.has(heatingRoomKey(room))).flatMap((room) => {
+    const members = native.rooms.filter((room) => keys.has(heatingRoomKey(room)))
+      .sort((a, b) => nativeDistance.get(b.id)! - nativeDistance.get(a.id)!)
+    const parts = members.flatMap((room) => {
       const doors = room.cells.filter((cell) => native.door[cell]).map(native.point)
       const wallEntries = (grid.feedPaths ?? []).flatMap((path) => {
         const end = path.at(-1)
@@ -254,8 +276,9 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
       roomMembers: [{ key: heatingRoomKey(part.room), name: part.room.name }], areaM2,
       spacingMinMm: settings.spacingMm, spacingMaxMm: settings.spacingMm }
     }
-    const counts = (options.fixedCounts ? [target] : [...new Set([target, target + 1, target + 2, Math.max(large.length, target - 1), Math.max(large.length, target - 2)])])
-      .filter((count) => options.skipCount?.roomKey !== heatingRoomKey(group) || options.skipCount.count !== count)
+    const pinned = options.roomCircuitCounts?.[heatingRoomKey(group)]
+    const counts = (options.fixedCounts || pinned ? [target] : [...new Set([target, target + 1, target + 2, Math.max(large.length, target - 1), Math.max(large.length, target - 2)])])
+      .filter((count) => pinned || options.skipCount?.roomKey !== heatingRoomKey(group) || options.skipCount.count !== count)
     const otherGroups = grid.rooms.filter((room) => room.id !== group.id && (options.targets.get(heatingRoomKey(room)) ?? 0) > 0).length
     for (const count of counts) {
       // A room may use fewer groups within the authorised fallback length so
@@ -281,13 +304,28 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
       // First solve allocation with complete, independently accessible coils.
       // A spare authorised circuit is preferable to chaining remote pockets.
       // Only search physical two-leg splices if this allocation cannot fit.
-      if (!options.allowPatchJoining) separateChoices = separateChoices.filter((choice) => choice.length === small.length)
+      if (!options.allowPatchJoining || settings.requireSpiral) separateChoices = separateChoices.filter((choice) => choice.length === small.length)
       let completeAlternatives = 0
       try { for (const separate of separateChoices) {
         const dedicated = [...large, ...separate], allocation = dedicated.map(() => 1)
+        const estimatedArea = dedicated.map(part => part.eligible)
+        if (!settings.requireSpiral) for (const patch of small.filter(part => !separate.includes(part))) {
+          // A pocket without its own circuit still needs pipe. Reserve that
+          // length with its nearest host before splitting the main fields.
+          const box = heatingAreaBounds(patch.area)
+          let host = 0, nearest = Infinity
+          for (const [i, part] of dedicated.entries()) {
+            if (part.room.id !== patch.room.id) continue
+            const bounds = heatingAreaBounds(part.area)
+            const distance = Math.hypot(Math.max(0, bounds.x - box.x - box.width, box.x - bounds.x - bounds.width),
+              Math.max(0, bounds.y - box.y - box.height, box.y - bounds.y - bounds.height))
+            if (distance < nearest) { host = i; nearest = distance }
+          }
+          if (nearest < Infinity) estimatedArea[host] += patch.eligible
+        }
         for (let n = dedicated.length; n < count; n++) {
           let next = 0
-          for (let i = 1; i < large.length; i++) if (dedicated[i].eligible / allocation[i] > dedicated[next].eligible / allocation[next]) next = i
+          for (let i = 1; i < large.length; i++) if (estimatedArea[i] / allocation[i] > estimatedArea[next] / allocation[next]) next = i
           allocation[next]++
         }
         const variants = [allocation]
@@ -392,7 +430,8 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
           if (!valid) continue
           const tooLong = jobs.find((job) => completeM(job) > limits.maxCircuitLengthM + .05)
           if (tooLong) {
-            options.onRejectedPart?.(tooLong.roomName, dedicated[0].area, { message: `Prepared coil ${completeM(tooLong).toFixed(2)}m exceeds ${limits.maxCircuitLengthM}m` })
+            failureDetail = `${tooLong.roomName}: geschatte lengte inclusief aanvoer en retour ${completeM(tooLong).toFixed(1)} m, limiet ${limits.maxCircuitLengthM} m.`
+            options.onRejectedPart?.(tooLong.roomName, dedicated[0].area, { message: failureDetail })
             continue
           }
           for (const part of small.filter((part) => !separate.includes(part))) {
@@ -411,6 +450,10 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
                 { message: `${loop ? 'Patch connection' : 'Patch loop'} failed for ${part.eligible.toFixed(2)}m2; hosts ${jobs.map((job) => `${job.roomName}:${completeM(job).toFixed(1)}m`).join(', ')}` })
               valid = false; break
             }
+          }
+          if (valid && settings.requireSpiral && jobs.some(job => job.pattern !== 'spiral')) {
+            failureDetail = 'Binnen dit aantal kringen is geen geldig slakkenhuis gevonden.'
+            continue
           }
           if (valid) {
             const coverage = measureHeatingCoverage({ ...native, rooms: native.rooms.filter((room) => keys.has(heatingRoomKey(room))) },

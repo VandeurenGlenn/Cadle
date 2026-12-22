@@ -6,6 +6,16 @@ import { createHeatingPipe, heatingDefaults } from '../src/editor/heating-plan.t
 import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
 import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
 
+test('strict spiral search never reuses a cached mixed or meander fallback', () => {
+  const area = JSON.parse(readFileSync(new URL('./fixtures/heating-concave-inlet.json', import.meta.url), 'utf8'))
+  const settings = { diameterMm: 16, spacingMm: 100, edgeMm: 198 }
+  generateHeatingAreaLoop(area, settings, 100)
+  for (const entryVariant of [0, 1, 2]) {
+    const strict = generateHeatingAreaLoop(area, { ...settings, entryVariant, requireSpiral: true }, 100)
+    if (strict) assert.equal(strict.pattern, 'spiral')
+  }
+})
+
 test('a narrow recovered spiral still passes the area kernel clearance and coverage audit', () => {
   const settings = { diameterMm: 16, spacingMm: 100, edgeMm: 100, preferSpiral: true }
   const area = rectangularHeatingArea({ x: 0, y: 0, width: 48, height: 96 }, { x: 0, y: 0 })

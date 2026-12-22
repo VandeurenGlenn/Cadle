@@ -8,6 +8,8 @@ import { heatingFallbackPassage, heatingInternalWallCells } from '../src/editor/
 import type { Shape } from '../src/editor/model/types.ts'
 import { reserveHeatingAccess, reserveHeatingFeedPairs, shareSmallHeatingRooms } from '../src/editor/heating-zones.ts'
 import { allocateHeatingCircuits } from '../src/editor/heating-allocation.ts'
+import { heatingAreaFromCells } from '../src/editor/heating-area-fields.ts'
+import { heatingAreaSurface } from '../src/editor/heating-area-kernel.ts'
 import { measureHeatingCoverage } from '../src/editor/heating-coverage.ts'
 import { heatingAccessDistances } from '../src/editor/heating-access-distances.ts'
 import { generateAutomaticHeatingPlan } from '../src/editor/automatic-heating-plan.ts'
@@ -213,6 +215,44 @@ test('an unheated transit room cannot join two heating areas through itself', ()
   const adjacent = shareSmallHeatingRooms(grid, shapes, 100, 16, () => {}, new Set(rightRoom.cells))
   assert.equal(adjacent.room[left], adjacent.room[hall], 'other heated neighbours may still share')
   assert.notEqual(adjacent.room[hall], adjacent.room[right])
+})
+
+test('lower-right bedroom stays continuous and its three circuits are reserved before allocating other rooms', () => {
+  const grid = buildHeatingGrid(sanitizeShapes(project.shapes), 100, 100, source, { pipeDiameterMm: 16, minBendRadiusMm: 80 })
+  const room = grid.rooms.find(r => r.id === grid.room[grid.index({ x: 1400, y: 800 })])!
+  const cells = room.cells.filter(c => !grid.wall[c])
+  const floor = heatingAreaFromCells(grid, cells, source)
+  assert.equal(floor.boundaries.length, 1)
+  assert.ok(Math.abs(heatingAreaSurface(floor) - cells.length * grid.step ** 2) < .001)
+  const omitted = new Set(heatingSourceRoom(grid, source)!.cells)
+  const key = 'region-' + room.id
+  for (const count of [2, 3, 4]) {
+    const { targets } = allocateHeatingCircuits(grid, source, 12, 100, 120, 100, 100, 0, omitted, { [key]: count })
+    assert.equal(targets.get(key), count)
+    assert.equal([...targets.values()].reduce((sum, n) => sum + n, 0), 12)
+  }
+  assert.throws(() => allocateHeatingCircuits(grid, source, 12, 100, 120, 100, 100, 0, omitted, { [key]: 9 }), /verdeler/)
+})
+
+test('separate rooms reserve their own feeds and the thirteenth pair goes to room 1', () => {
+  const scene = sanitizeShapes(project.shapes)
+  for (const capacity of [12, 13]) {
+    const stop = new Error('reservations checked')
+    assert.throws(() => generateAutomaticHeatingPlan(scene, source, {
+      connectionMode: 'ports', manifoldSide: 'auto', diameterMm: 16, spacingMm: 100, edgeMm: 120,
+      capacity, shareSmallRooms: false, heatSourceRoom: false, allowWallPassages: true
+    }, project.drawingScale, () => 'unused', { x: 80, y: 80, width: project.worldWidth - 160, height: project.worldHeight - 160 },
+    0, 0, { routes: 600, onFeedReservations(grid, native, targets) {
+      const byRoom = Object.fromEntries(native.rooms.map(room => [room.name, targets.get('region-' + room.id) ?? 0]))
+      assert.deepEqual(byRoom, { 'Ruimte 1': capacity - 9, 'Ruimte 2': 4, 'Ruimte 3': 0, 'Ruimte 5': 1, 'Ruimte 6': 3, 'Ruimte 8': 1 })
+      assert.equal(grid.feedPaths!.length, capacity * 2)
+      for (const room of native.rooms) {
+        const ends = grid.feedPaths!.filter(path => native.room[path.at(-1)!] === room.id)
+        assert.equal(ends.length, byRoom[room.name] * 2)
+      }
+      throw stop
+    } }), error => error === stop)
+  }
 })
 
 test('the supplied drawing keeps its unheated manifold room out of shared heating areas', () => {

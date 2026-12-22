@@ -38,6 +38,7 @@ export type HeatingData = {
   allowLongerCircuits?: boolean
   allowWallPassages?: boolean
   circuitSpacingMm?: Record<string, number>
+  roomCircuitCounts?: Record<string, number>
   shareSmallRooms?: boolean
   heatSourceRoom?: boolean
   manifoldSide?: 'auto' | 'top' | 'bottom'
@@ -127,6 +128,12 @@ export const sanitizeHeating = (value: unknown): HeatingData | undefined => {
   if (typeof raw.preferredCircuitLengthM === 'number' && Number.isFinite(raw.preferredCircuitLengthM)) data.preferredCircuitLengthM = Math.max(20, Math.min(300, raw.preferredCircuitLengthM))
   const circuitSpacing = sanitizeHeatingCircuitSpacing(raw.circuitSpacingMm)
   if (circuitSpacing) data.circuitSpacingMm = circuitSpacing
+  if (raw.kind === 'manifold' && raw.roomCircuitCounts && typeof raw.roomCircuitCounts === 'object') {
+    const counts = Object.entries(raw.roomCircuitCounts).filter(([key, count]) =>
+      key.length > 0 && key.length <= 160 && !['__proto__', 'constructor', 'prototype'].includes(key) &&
+      typeof count === 'number' && Number.isInteger(count) && count > 0 && count <= MAX_HEATING_CIRCUITS)
+    if (counts.length) data.roomCircuitCounts = Object.fromEntries(counts.slice(0, MAX_HEATING_CIRCUITS))
+  }
   if (raw.connectionMode === 'zone' || raw.connectionMode === 'ports') data.connectionMode = raw.connectionMode
   if (typeof raw.connectionZoneRadiusMm === 'number' && Number.isFinite(raw.connectionZoneRadiusMm)) data.connectionZoneRadiusMm = Math.max(100, Math.min(5000, raw.connectionZoneRadiusMm))
   if (typeof raw.circuitLocked === 'boolean') data.circuitLocked = raw.circuitLocked

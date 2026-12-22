@@ -398,7 +398,9 @@ export const repairHeatingCoverageLoops = (native: HeatingGrid, input: readonly 
         }
       }
       if (accepted) continue
-      if (options.rebalanceRuns) break
+      // Run shifts can preserve a single winding; grafting a second pipe
+      // section onto it cannot guarantee that topology.
+      if (options.rebalanceRuns || settings.requireSpiral) break
       if (result.attempts >= maxCandidates) { result.bounded = true; break }
       proposals: for (const box of gaps.rectangles) {
         const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
@@ -492,6 +494,7 @@ export const repairHeatingCoverageLoops = (native: HeatingGrid, input: readonly 
               const points = simplifyHeatingPath([...before, ...bridges[0].slice(1, -1), ...body, ...bridges[1].slice(1, -1), ...after])
               const candidate = pipe(host, points)
               candidate.heating!.pattern = combineHeatingPatterns([data.pattern, patch.pattern])
+              if (settings.requireSpiral && candidate.heating!.pattern !== 'spiral') continue
               const geometry = geometryFor(candidate)
               if (!samePorts(original, geometry.points)) { reject('ports'); continue }
               if (heatingCurveWallConflict(native, geometry.pieces, { permittedWallCells: new Set() })) { reject('wall'); continue }

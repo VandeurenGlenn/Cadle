@@ -66,6 +66,11 @@ test('allocation retry skips a previously rejected count but still considers oth
   assert.equal(retry.failedRoom, undefined)
   assert.equal(retry.jobs.length, 2)
   assert.equal(repeated, 0, 'the known failed single-circuit layout is not searched again')
+  const pinned = buildHeatingAreaFields(grid, scene, settings, 100, source, {
+    ...options, roomCircuitCounts: { [roomKey]: 1 }, skipCount: { roomKey, count: 1 }
+  })
+  assert.ok(pinned.failedRoom)
+  assert.ok(pinned.failureDetail, 'retry the requested count and report its real failure instead of skipping it or adding a circuit')
   let otherAttempts = 0
   const normal = buildHeatingAreaFields(grid, scene, settings, 100, source, {
     ...options, skipCount: { roomKey: 'other-room', count: 1 }, onRejectedPart: () => { otherAttempts++ }

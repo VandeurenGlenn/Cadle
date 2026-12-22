@@ -91,7 +91,11 @@ export const reserveHeatingFeedPairs = (grid: HeatingGrid, original: HeatingGrid
   for (const cell of interior) blocked[cell] = 1
   const stubs = sources.filter((stub) => stub.length > 0 && stub.every((cell) => cell >= 0 && cell < grid.wall.length && !grid.obstacle[cell]))
   for (const stub of stubs) for (const cell of stub.slice(0, -1)) blocked[cell] = 1
-  const cellPenalty = grid.feedReservation ? Float32Array.from(grid.feedReservation, (value, cell) => !value && grid.room[cell] > 0 ? 10 : 0) : undefined
+  const wallFirst = !interior.length
+  const wallBand = 2000 / scale / grid.step
+  const cellPenalty = grid.feedReservation || wallFirst ? Float32Array.from(distances, (steps, cell) =>
+    (grid.feedReservation && !grid.feedReservation[cell] && grid.room[cell] > 0 ? 10 : 0) +
+    (wallFirst ? Math.min(.35, Math.max(0, steps - wallBand) * .035) : 0)) : undefined
   onProgress?.(0, goals.length)
   let blockedGoal = 0
   const endpoints = stubs.map((stub) => stub.at(-1)!)
@@ -101,12 +105,13 @@ export const reserveHeatingFeedPairs = (grid: HeatingGrid, original: HeatingGrid
   // Reserve the actual door network before laying any coils. Cheap wall
   // shortcuts otherwise leave the source door with no usable transit corridor.
   let routeWalls: ReadonlySet<number> = new Set()
+  const roomFirst = !interior.length && new Set(nativeIds).size > 1
   let paths = routeHeatingBundle(grid, doors.map((index) => endpoints[index]), goals, blocked,
-    { checkpoint, cellPenalty, onBlocked: (indices) => { blockedGoal = indices[0] ?? 0 } }, progress)
+    { roomFirst, checkpoint, cellPenalty, onBlocked: (indices) => { blockedGoal = indices[0] ?? 0 } }, progress)
     ?.map((path) => ({ ...path, source: doors[path.source] })) ?? null
   if ((!paths || goals.length === 2) && permittedWallCells.size) {
     const throughWall = routeHeatingBundle(grid, endpoints, goals, blocked,
-      { allowWalls: true, permittedWallCells, checkpoint, cellPenalty, onBlocked: (indices) => { blockedGoal = indices[0] ?? 0 } }, progress)
+      { roomFirst, allowWalls: true, permittedWallCells, checkpoint, cellPenalty, onBlocked: (indices) => { blockedGoal = indices[0] ?? 0 } }, progress)
     if (throughWall && (!paths || throughWall.reduce((sum, path) => sum + path.cells.length, 0) +
       goals.length * 8000 / scale / grid.step < paths.reduce((sum, path) => sum + path.cells.length, 0))) {
       routeWalls = permittedWallCells; paths = throughWall

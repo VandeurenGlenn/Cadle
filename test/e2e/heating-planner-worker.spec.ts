@@ -290,7 +290,7 @@ test('the real background worker completes a 16 mm / 100 mm plan with full circu
       worldWidth: 2376, worldHeight: 1680, printMargin: 10, shapes })) })
   await expect(app.locator('[data-shape-id="wall-3"]')).toBeAttached()
   await app.evaluate((element: any) => element.startAutomaticHeatingPlan({ diameterMm: 16, spacingMm: 100 }))
-  await expect(app.locator('.heating-planner-status')).toContainText('Klik het startpunt')
+  await expect(app.locator('.heating-planner-status')).toContainText(/Klik het startpunt|Click the manifold starting point/)
   const point = await app.locator('.world').evaluate((world: SVGGElement) => {
     const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)
     return { x: p.x, y: p.y }
@@ -313,9 +313,24 @@ test('the real background worker completes a 16 mm / 100 mm plan with full circu
   }
   await expect(app.locator('.heating-pipe')).toHaveCount(manifold.rows.length * 3)
   expect(manifold.capacity).toBe(12)
-  expect(manifold.connectionMode).toBe('zone')
-  expect(manifold.audit.issues.some((issue: any) => issue.code === 'open-connections')).toBe(true)
-  await expect(app.locator('.heating-connection-position')).toHaveCount(1)
+  expect(manifold.connectionMode).toBe('ports')
+  expect(manifold.audit.issues.some((issue: any) => issue.code === 'open-connections')).toBe(false)
+  await expect(app.locator('.heating-connection-position')).toHaveCount(0)
+  const owner = heating.find((s: any) => s.heating?.kind === 'manifold')
+  const used = new Set<string>()
+  for (const row of manifold.rows) {
+    for (const [offset, role] of ['supply', 'return'].entries()) {
+      const pipe = heating.find((s: any) => s.heating?.circuitId === row.id && s.heating.pipeRole === role)
+      const endpoint = pipe.heating.points.at(offset ? -1 : 0)
+      const port = manifold.points[(Number(row.id.slice(2)) - 1) * 2 + offset]
+      for (const axis of ['x', 'y']) {
+        const point = pipe.start[axis] + endpoint[axis] * (pipe.end[axis] - pipe.start[axis])
+        expect(point).toBeCloseTo(owner.start[axis] + port[axis] * (owner.end[axis] - owner.start[axis]), 4)
+      }
+      used.add(JSON.stringify(port))
+    }
+  }
+  expect(used.size).toBe(manifold.rows.length * 2)
   const inspector = page.locator('#object-inspector')
   await expect(inspector.locator('[data-heating-field="capacity"]')).toHaveValue('12')
   await expect(inspector.locator('[data-heating-field="edgeMm"]')).toHaveValue('100')
@@ -334,8 +349,8 @@ test('the real background worker completes a 16 mm / 100 mm plan with full circu
   expect(manifold.circuitSpacingMm[selected]).toBe(150)
   expect(manifold.audit.errors).toBe(0)
   expect(heating.filter((s: any) => s.heating?.kind === 'pipe' && s.heating.circuitId !== selected).map((s: any) => JSON.stringify([s.id, s.start, s.end, s.heating.points]))).toEqual(unchanged)
-  for (let i = 0; i < manifold.rows.length; i++) await inspector.getByRole('button', { name: 'Kring vastzetten', exact: true }).first().click()
-  await expect(inspector.getByRole('button', { name: 'Kring losmaken', exact: true })).toHaveCount(manifold.rows.length)
+  for (let i = 0; i < manifold.rows.length; i++) await inspector.getByRole('button', { name: 'Lock circuit', exact: true }).first().click()
+  await expect(inspector.getByRole('button', { name: 'Unlock circuit', exact: true })).toHaveCount(manifold.rows.length)
   const beforePipes = heating.filter((shape: any) => shape.heating?.kind === 'pipe').map((shape: any) => JSON.stringify([shape.id, shape.start, shape.end, shape.heating.points]))
   const oldOwner = heating.find((shape: any) => shape.heating?.kind === 'manifold').id
   await inspector.getByRole('button', { name: 'Recalculate layout', exact: true }).click()
@@ -348,11 +363,11 @@ test('the real background worker completes a 16 mm / 100 mm plan with full circu
   const after = await savedShapes()
   expect(after.filter((s: any) => s.heating?.kind === 'pipe').map((s: any) => JSON.stringify([s.id, s.start, s.end, s.heating.points]))).toEqual(beforePipes)
   await inspector.locator('[data-property-section="heating-rooms"] summary').click()
-  await expect(inspector.getByRole('button', { name: 'Deze ruimte herberekenen', exact: true })).toHaveCount(1)
-  await inspector.getByRole('button', { name: 'Dekkingskaart tonen/verbergen', exact: true }).click()
+  await expect(inspector.getByRole('button', { name: 'Recalculate this room', exact: true })).toHaveCount(1)
+  await inspector.getByRole('button', { name: 'Show or hide coverage', exact: true }).click()
   await expect(app.locator('.heating-coverage-overlay')).toHaveCount(1)
   await page.getByRole('button', { name: 'More drawing tools', exact: true }).click()
-  await page.getByRole('button', { name: 'Verboden verwarmingszone tekenen', exact: true }).click()
+  await page.getByRole('button', { name: 'Draw heating exclusion zone', exact: true }).click()
   const screenPoint = async (x: number, y: number) => app.locator('.world').evaluate((world: SVGGElement, p) => {
     const s = new DOMPoint(p.x, p.y).matrixTransform(world.getScreenCTM()!); return { x: s.x, y: s.y }
   }, { x, y })
@@ -363,7 +378,7 @@ test('the real background worker completes a 16 mm / 100 mm plan with full circu
   const middle = await screenPoint(950, 550)
   await page.mouse.click(middle.x, middle.y)
   await expect(app.locator('.heating-exclusion[data-selected="true"]')).toHaveCount(1)
-  await expect(inspector).toContainText('Verboden verwarmingszone')
+  await expect(inspector).toContainText('Heating exclusion zone')
   await page.screenshot({ path: '/private/tmp/cadle-slakkenhuis-16-100.png' })
 })
 

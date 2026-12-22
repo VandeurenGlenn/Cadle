@@ -24,10 +24,36 @@ class Heap {
  * Rounded geometry remains a separate, mandatory validation step. */
 export const routeHeatingBundle = (grid: HeatingGrid, sources: readonly number[], goals: readonly number[], blocked: Uint8Array,
   options: HeatingRoutingOptions & { onBlocked?: (goals: number[]) => void;
+    roomFirst?: boolean; onStartPair?: (pair: number) => void;
     onBottleneck?: (routed: number, cut: number[]) => void }, onProgress?: (done: number) => void): Path[] | null => {
   if (!sources.length || sources.length < goals.length || new Set(sources).size !== sources.length || new Set(goals).size !== goals.length) return null
   const size = grid.wall.length, states = size * 2
+  const roomFirst = options.roomFirst && goals.length % 2 === 0
+  const required = goals.length
   if ([...sources, ...goals].some((c) => c < 0 || blocked[c] || grid.obstacle[c] || !heatingWallAllowed(grid, c, options))) return null
+  // Measure access from every available outlet before reversing the flow.
+  // Both ends of a circuit get consecutive turns, even at a shared doorway.
+  const free = (cell: number) => !blocked[cell] && !grid.obstacle[cell] && heatingWallAllowed(grid, cell, options)
+  const access = new Int32Array(size).fill(-1), reachQueue = new Int32Array(size)
+  let read = 0, write = 0
+  for (const cell of sources) { access[cell] = 0; reachQueue[write++] = cell }
+  while (read < write) {
+    if (read % 2048 === 0) options.checkpoint?.()
+    const cell = reachQueue[read++], x = cell % grid.width, y = Math.floor(cell / grid.width)
+    for (const neighbour of [x ? cell - 1 : -1, x + 1 < grid.width ? cell + 1 : -1, y ? cell - grid.width : -1, y + 1 < grid.height ? cell + grid.width : -1]) {
+      if (neighbour >= 0 && access[neighbour] < 0 && free(neighbour)) { access[neighbour] = access[cell] + 1; reachQueue[write++] = neighbour }
+    }
+  }
+  const enclosed = goals.flatMap((cell, i) => access[cell] < 0 ? [i] : [])
+  if (enclosed.length) { options.onBlocked?.(enclosed); return null }
+  const order: number[] = []
+  if (roomFirst) {
+    const reach = (i: number) => Math.min(access[goals[i]], access[goals[i + 1]])
+    for (const i of goals.map((_, i) => i).filter(i => i % 2 === 0).sort((a, b) => reach(b) - reach(a))) order.push(i, i + 1)
+    const ports = sources
+    sources = goals
+    goals = ports
+  }
   const used = new Uint8Array(size), next = new Int32Array(size).fill(-1), incoming = new Int32Array(size).fill(-1)
   const goalIndex = new Int16Array(size).fill(-1), goalUsed = new Uint8Array(goals.length), sourceUsed = new Uint8Array(sources.length)
   const sourceCell = new Uint8Array(size)
@@ -35,26 +61,13 @@ export const routeHeatingBundle = (grid: HeatingGrid, sources: readonly number[]
   goals.forEach((cell, i) => { goalIndex[cell] = i })
   const potential = new Float64Array(states), distance = new Float64Array(states), previous = new Int32Array(states), closed = new Uint8Array(states)
   const turns = new Uint16Array(states), roots = new Int16Array(states), heading = new Int32Array(states)
-  const free = (cell: number) => !blocked[cell] && !grid.obstacle[cell] && heatingWallAllowed(grid, cell, options)
-  const cost = (a: number, b: number) => 1 + wallStepCost(grid, a, b, options)
-  // Reject enclosed coil entries before doing any multi-tube search.
-  const reachQueue = new Int32Array(size); let read = 0, write = 0
-  for (const cell of sources) if (!used[cell]) { used[cell] = 1; reachQueue[write++] = cell }
-  while (read < write) {
-    if (read % 2048 === 0) options.checkpoint?.()
-    const cell = reachQueue[read++], x = cell % grid.width, y = Math.floor(cell / grid.width)
-    for (const neighbour of [x ? cell - 1 : -1, x + 1 < grid.width ? cell + 1 : -1, y ? cell - grid.width : -1, y + 1 < grid.height ? cell + grid.width : -1]) {
-      if (neighbour >= 0 && !used[neighbour] && free(neighbour)) { used[neighbour] = 1; reachQueue[write++] = neighbour }
-    }
-  }
-  const enclosed = goals.flatMap((cell, i) => !used[cell] ? [i] : [])
-  used.fill(0)
-  if (enclosed.length) { options.onBlocked?.(enclosed); return null }
-  for (let flow = 0; flow < goals.length; flow++) {
+  const cost = (a: number, b: number) => 1 + (roomFirst ? wallStepCost(grid, b, a, options) : wallStepCost(grid, a, b, options))
+  for (let flow = 0; flow < required; flow++) {
     options.checkpoint?.(); onProgress?.(flow)
+    if (roomFirst && flow % 2 === 0) options.onStartPair?.(order[flow] / 2)
     distance.fill(Infinity); previous.fill(-1); closed.fill(0); turns.fill(65535); roots.fill(-1); heading.fill(0)
     const heap = new Heap()
-    sources.forEach((cell, i) => { if (!sourceUsed[i]) { const state = cell * 2; distance[state] = 0; turns[state] = 0; roots[state] = i; heap.push(state, 0, 0) } })
+    sources.forEach((cell, i) => { if (!sourceUsed[i] && (!roomFirst || i === order[flow])) { const state = cell * 2; distance[state] = 0; turns[state] = 0; roots[state] = i; heap.push(state, 0, 0) } })
     let found = -1, iterations = 0
     const relax = (from: number, to: number, edgeCost: number, direction = 0) => {
       if (closed[to]) return
@@ -87,7 +100,7 @@ export const routeHeatingBundle = (grid: HeatingGrid, sources: readonly number[]
         for (let cell = 0; cell < size; cell++) if (used[cell] && closed[cell * 2] && !closed[cell * 2 + 1]) cut.push(cell)
         options.onBottleneck(flow, cut)
       }
-      options.onBlocked?.(goals.flatMap((_, i) => !goalUsed[i] ? [i] : [])); return null
+      options.onBlocked?.(roomFirst ? order.slice(flow) : goals.flatMap((_, i) => !goalUsed[i] ? [i] : [])); return null
     }
     const endDistance = distance[found]
     for (let i = 0; i < states; i++) potential[i] += Math.min(distance[i], endDistance)
@@ -110,7 +123,7 @@ export const routeHeatingBundle = (grid: HeatingGrid, sources: readonly number[]
     }
     sourceUsed[roots[found]] = 1; goalUsed[goalIndex[found >> 1]] = 1
   }
-  const result: Path[] = Array(goals.length)
+  const result: Path[] = Array(required)
   for (let source = 0; source < sources.length; source++) {
     if (!sourceUsed[source]) continue
     const cells = [sources[source]]
@@ -120,10 +133,11 @@ export const routeHeatingBundle = (grid: HeatingGrid, sources: readonly number[]
       cells.push(cell)
     }
     const goal = goalIndex[cells.at(-1)!]
-    if (result[goal]) return null
-    result[goal] = { source, cells }
+    const index = roomFirst ? source : goal
+    if (result[index]) return null
+    result[index] = roomFirst ? { source: goal, cells: cells.reverse() } : { source, cells }
   }
-  onProgress?.(goals.length)
+  onProgress?.(required)
   return result
 }
 

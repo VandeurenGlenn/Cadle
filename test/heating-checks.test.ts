@@ -109,10 +109,13 @@ test('reports moved manifold, missing circuit parts and cut lengths beyond the c
     { id: 'wall-3', kind: 'wall', start: { x: 400, y: 720 }, end: { x: 400, y: 400 } },
     { id: 'entrance', kind: 'door', start: { x: 560, y: 400 }, end: { x: 640, y: 400 } }]
   let id = 0
-  const result = generateAutomaticHeatingPlan(shapes, { x: 180, y: 280 }, { diameterMm: 16, spacingMm: 150, design: { maxCircuitLengthM: 70, allowanceM: 3 } }, 100,
+  const result = generateAutomaticHeatingPlan(shapes, { x: 180, y: 280 }, { connectionMode: 'ports', diameterMm: 16, spacingMm: 150, design: { maxCircuitLengthM: 70, allowanceM: 3 } }, 100,
     () => String(id++), { x: 80, y: 80, width: 2216, height: 1384 })
   assert.ok(result.rows.length > 1)
   const manifold = result.shapes.find((s) => s.heating?.kind === 'manifold')!
+  const saved = sanitizeShapes(JSON.parse(JSON.stringify(result.shapes)))
+  assert.equal(saved.find((s) => s.kind === 'rect' && s.heating?.kind === 'manifold')?.heating?.connectionMode, 'ports')
+  assert.ok(!checkHeatingPlan(saved, result.rows).issues.some((i) => i.code === 'continuity' || i.code === 'open-connections'))
   assert.ok(!manifold.heating!.audit!.issues.some((i) => i.code === 'continuity'))
   for (const row of result.rows) assert.ok(row.cutM! <= 70.05 || manifold.heating!.audit!.issues.some((i) => i.code === 'length' && i.circuits.includes(row.id)))
   manifold.start.x += 50; manifold.end.x += 50
@@ -140,6 +143,10 @@ test('audits complete 70m circuits independently of the planner search', () => {
   assert.equal(rows.length, 2)
   assert.ok(rows.every((row) => row.allowanceM === 3 && row.cutM === row.totalM + 3 && row.cutM <= 70.05))
   assert.equal(checkHeatingPlan(shapes, rows).errors, 0)
+  const duplicate = structuredClone(manifold)
+  duplicate.heating!.points![2] = duplicate.heating!.points![0]
+  assert.ok(checkHeatingPlan([duplicate, ...pipes], rows).issues.some((issue) =>
+    issue.code === 'continuity' && issue.severity === 'error' && issue.circuits.includes('VV01') && issue.circuits.includes('VV02')))
   assert.ok(checkHeatingPlan(shapes, [{ ...rows[0], cutM: 70.06 }]).issues.some((issue) =>
     issue.code === 'length' && issue.severity === 'error' && issue.circuits.includes('VV01')))
   manifold.start.x += 50; manifold.end.x += 50

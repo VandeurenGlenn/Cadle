@@ -10,7 +10,8 @@ import { createDriveway, createDrivewayArea, drivewayAreaError, drivewayRouteErr
 import { heatingMaterialsCSV } from './heating-materials.js'
 import { readHeatingPipeProfiles, applyHeatingPipeProfile } from './heating-products.js'
 import { HeatingPlanningFailure, type HeatingPlanningDiagnostic } from './heating-diagnostics.js'
-import { heatingCoverageSignature } from './heating-coverage.js'
+import { heatingCoverageSignature, heatingRoomKey } from './heating-coverage.js'
+import { heatingDesignLimits } from './heating-design.js'
 import type { AutomaticHeatingSettings } from './automatic-heating-plan.js'
 import { runHeatingPlanner } from './heating-planner.js'
 import { heatingProgressText, type HeatingPlanningProgress } from './heating-planner-protocol.js'
@@ -6582,9 +6583,14 @@ export class CadleApp extends LiteElement {
         }
         return
       }
+      case 'connect-heating-manifold':
       case 'regenerate-heating-plan': {
         const manifold = this.#document.shapes.find((shape) => shape.kind === 'rect' && shape.heating?.kind === 'manifold' && shape.heating.automatic)
-        if (manifold?.kind === 'rect') void this.#generateHeatingAt(manifold.start, this.#heatingSettingsFrom(manifold.heating!))
+        if (manifold?.kind === 'rect') {
+          const settings = this.#heatingSettingsFrom(manifold.heating!)
+          if (payload.action === 'connect-heating-manifold') settings.connectionMode = 'ports'
+          void this.#generateHeatingAt(manifold.start, settings)
+        }
         return
       }
       case 'calibrate-drawing-scale':
@@ -6751,7 +6757,7 @@ export class CadleApp extends LiteElement {
 
   #heatingSettingsFrom(data: HeatingData): AutomaticHeatingSettings {
     return { diameterMm: data.diameterMm, spacingMm: data.spacingMm, design: data.design, edgeMm: data.edgeMm,
-      connectionMode: data.connectionMode ?? 'zone', preferredCapacity: data.preferredCapacity, preferredCircuitLengthM: data.preferredCircuitLengthM,
+      connectionMode: data.connectionMode ?? 'ports', roomCircuitCounts: data.roomCircuitCounts, preferredCapacity: data.preferredCapacity, preferredCircuitLengthM: data.preferredCircuitLengthM,
       allowExtraCircuit: data.allowExtraCircuit ?? true, allowLongerCircuits: data.allowLongerCircuits ?? true, allowWallPassages: data.allowWallPassages ?? true, circuitSpacingMm: data.circuitSpacingMm, shareSmallRooms: data.shareSmallRooms, heatSourceRoom: data.heatSourceRoom, manifoldSide: data.manifoldSide,
       capacity: data.capacity ?? Math.max(data.circuits, 12), excludedRoomKeys: data.excludedRoomKeys }
   }
@@ -6775,7 +6781,7 @@ export class CadleApp extends LiteElement {
     this.#heatingDiagnosticRoom = null
     this.#automaticHeatingError = null
     this.#automaticHeatingRetry = null
-    this.#automaticHeatingSettings = { allowExtraCircuit: true, allowLongerCircuits: true, allowWallPassages: true, connectionMode: 'zone', shareSmallRooms: true, heatSourceRoom: false, manifoldSide: 'auto', ...settings }
+    this.#automaticHeatingSettings = { allowExtraCircuit: false, allowLongerCircuits: false, allowWallPassages: true, connectionMode: 'ports', shareSmallRooms: false, heatSourceRoom: false, manifoldSide: 'auto', ...settings }
     this.#activateTool('heating-manifold')
   }
 
@@ -6784,8 +6790,24 @@ export class CadleApp extends LiteElement {
     const previous = pending?.settings ?? this.#automaticHeatingSettings
     if (!previous) return
     const page = this.#pageKey
+    const walls = this.#document.shapes.filter(s => s.kind === 'wall' && !s.hidden)
+    const anchor = pending?.point ?? (walls[0]?.kind === 'wall' ? walls[0].start : undefined)
+    const roomFields = () => {
+      if (!anchor || !walls.length) return []
+      try {
+        const grid = buildHeatingGrid(this.#document.shapes, this.#drawingScale ?? DEFAULT_DRAWING_SCALE,
+          previous.spacingMm, anchor, { pipeDiameterMm: previous.diameterMm,
+            minBendRadiusMm: heatingDesignLimits(previous.diameterMm, previous.design).minBendRadiusMm })
+        return grid.rooms.map(room => ({ key: heatingRoomKey(room), label: room.name }))
+      } catch { return [] } // Keep the settings available even on an incomplete floor.
+    }
+    const rooms = roomFields()
     const values = await globalThis.cadleShell.requestInput({ title: uiText('Manifold settings', 'Verdelerinstellingen'), submitLabel: retry ? uiText('Recalculate', 'Opnieuw berekenen') : uiText('Apply', 'Toepassen'), fields: [
-      { name: 'capacity', label: uiText('Available manifold outlets', 'Beschikbare verdelergroepen'), type: 'number', min: 1, max: 24, value: String(previous.capacity ?? 12), required: true },
+      { name: 'capacity', label: uiText('Available manifold outlets', 'Beschikbare verdelergroepen'), type: 'number', min: 1, max: 24, value: String(previous.preferredCapacity ?? previous.capacity ?? 12), required: true },
+      { name: 'connectionMode', label: uiText('Connection', 'Aansluiting'), value: previous.connectionMode ?? 'ports', options: [
+        { value: 'ports', label: uiText('Connect to manifold outlets', 'Aansluiten op verdelergroepen') },
+        { value: 'zone', label: uiText('Draft with open ends', 'Schets met open uiteinden') }
+      ] },
       { name: 'allowExtraCircuit', label: uiText('One extra circuit', 'Eén extra kring'), value: previous.allowExtraCircuit ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('Add if it improves the layout', 'Toevoegen als dat een beter plan geeft') }, { value: 'no', label: uiText('Stay within the selected count', 'Binnen het ingestelde aantal blijven') }] },
       { name: 'allowLongerCircuits', label: uiText('Longer circuits', 'Langere kringen'), value: previous.allowLongerCircuits ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('Up to 120 m as a last resort', 'Tot 120 m als laatste terugval') }, { value: 'no', label: uiText('Keep the selected length limit', 'De ingestelde lengtegrens aanhouden') }] },
       { name: 'allowWallPassages', label: uiText('Wall penetrations', 'Muurdoorvoeren'), value: previous.allowWallPassages !== false ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('Limited use for long detours via doors', 'Beperkt, bij een grote omweg via deuren') }, { value: 'no', label: uiText('Existing openings only', 'Alleen bestaande doorgangen') }] },
@@ -6794,6 +6816,9 @@ export class CadleApp extends LiteElement {
       { name: 'shareSmallRooms', label: uiText('Small adjacent rooms', 'Kleine aangrenzende ruimtes'), value: previous.shareSmallRooms ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('May share a circuit', 'Mogen een kring delen') }, { value: 'no', label: uiText('Separate circuits', 'Afzonderlijke kringen') }] },
       { name: 'manifoldSide', label: uiText('Manifold connection side', 'Aansluitzijde verdeler'), value: previous.manifoldSide ?? 'auto', options: [{ value: 'auto', label: uiText('Automatically towards opening', 'Automatisch richting doorgang') }, { value: 'top', label: uiText('Top of plan', 'Bovenkant op plan') }, { value: 'bottom', label: uiText('Bottom of plan', 'Onderkant op plan') }] },
       { name: 'maxCircuitLengthM', label: uiText('Maximum circuit length including connections (m)', 'Maximale kringlengte incl. aansluitingen (m)'), type: 'number', min: 20, max: 300, value: String(previous.design?.maxCircuitLengthM ?? 100), required: true, description: uiText('Only adjust using the selected pipe specifications and hydraulic calculations.', 'Alleen aanpassen volgens het gekozen buisproduct en de hydraulische berekening.') },
+      ...rooms.map(({ key, label }) => ({ name: key, label: label + uiText(' · circuits', ' · kringen'),
+        type: 'number' as const, min: 0, max: 24, step: 1, value: String(previous.roomCircuitCounts?.[key] ?? 0),
+        description: uiText('0 = automatic. Fixed counts keep rooms separate.', '0 = automatisch. Vaste aantallen houden ruimtes apart.') })),
       ...(readHeatingPipeProfiles().length ? [{ name: 'profile', label: uiText('Pipe profile', 'Buisprofiel'), value: '', options: [{ value: '', label: uiText('Keep current product data', 'Huidige productgegevens behouden') }, ...readHeatingPipeProfiles().map((p) => ({ value: p.id, label: p.name }))] }] : [])
     ] })
     if (!values || page !== this.#pageKey) return
@@ -6803,6 +6828,9 @@ export class CadleApp extends LiteElement {
     if (!Number.isFinite(maxCircuitLengthM) || maxCircuitLengthM < 20 || maxCircuitLengthM > 300) return
     const profile = readHeatingPipeProfiles().find((p) => p.id === values.profile)
     const settings: AutomaticHeatingSettings = { ...previous, capacity, preferredCapacity: capacity, preferredCircuitLengthM: maxCircuitLengthM,
+      roomCircuitCounts: rooms.length ? Object.fromEntries(rooms.filter(({ key }) => Number(values[key]) > 0)
+        .map(({ key }) => [key, Number(values[key])])) : previous.roomCircuitCounts,
+      connectionMode: values.connectionMode === 'zone' ? 'zone' : 'ports',
       allowExtraCircuit: values.allowExtraCircuit === 'yes', allowLongerCircuits: values.allowLongerCircuits === 'yes', allowWallPassages: values.allowWallPassages === 'yes', edgeMm, heatSourceRoom: values.heatSourceRoom === 'yes', shareSmallRooms: values.shareSmallRooms === 'yes',
       manifoldSide: values.manifoldSide as AutomaticHeatingSettings['manifoldSide'], diameterMm: profile?.diameterMm ?? previous.diameterMm,
       design: profile ? applyHeatingPipeProfile(profile, previous.design) : { ...previous.design, maxCircuitLengthM } }
@@ -6844,6 +6872,8 @@ export class CadleApp extends LiteElement {
       const scope = onlyRoom ? heatingRoomScope(oldPipes.map((pipe) => pipe.heating!), onlyRoom) : undefined
       const locked = new Set(oldPipes.filter((pipe) => pipe.heating!.circuitLocked || (onlyCircuitId ? pipe.heating!.circuitId !== onlyCircuitId : settings.circuitSpacingMm?.[pipe.heating!.circuitId!] !== undefined || (scope && !scope.has(pipe.heating!.roomKey ?? '')))).map((pipe) => pipe.heating!.circuitId))
       const preserved = oldPipes.filter((pipe) => locked.has(pipe.heating!.circuitId))
+      if (preserved.length && existingManifold?.heating?.connectionMode === 'zone' && settings.connectionMode === 'ports')
+        throw new Error(uiText('Unlock circuits and reset individual spacing before connecting open ends.', 'Maak vaste kringen los en herstel de individuele legafstanden vóór het aansluiten van open uiteinden.'))
       const result = await runHeatingPlanner({ scene, position: point, settings, preserved, existingManifold, onlyRoom, reflowCircuit,
         scale: this.#drawingScale ?? DEFAULT_DRAWING_SCALE, pageArea: this.#safeAreaRect() }, {
         signal: controller.signal,

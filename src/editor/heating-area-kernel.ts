@@ -14,7 +14,7 @@ import { joinHeatingZoneFields } from './heating-zone-join.js'
 type Bounds = { x: number; y: number; width: number; height: number }
 export type HeatingArea = { boundaries: Point[][]; entry: Point;
   clearance?: { boundaries: Point[][]; edge: number; bounds: Bounds; layingBoundaries?: Point[][]; entryBoundaries?: Point[][]; coverageStep?: number } }
-export type HeatingAreaSettings = { preferSpiral?: boolean; entryVariant?: number; diameterMm: number; spacingMm: number; edgeMm?: number; design?: HeatingDesignInputs }
+export type HeatingAreaSettings = { preferSpiral?: boolean; requireSpiral?: boolean; entryVariant?: number; diameterMm: number; spacingMm: number; edgeMm?: number; design?: HeatingDesignInputs }
 export type HeatingAreaLoop = { points: Point[]; pattern: 'spiral' | 'meander' | 'mixed'; lengthM: number; gapRatio: number }
 export type HeatingAreaTrace = { rings?: number; fields?: number; candidates?: number; rejected?: Record<string, number>; point?: Point; message?: string }
 const precision = 1000
@@ -117,19 +117,23 @@ const segmentDistance = (p: Point, a: Point, b: Point) => {
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
 }
 const segmentIndex = (segments: readonly { a: Point; b: Point }[], reach: number, bucket: number) => {
-  const cells = new Map<string, { a: Point; dx: number; dy: number; length2: number }[]>()
+  type Segment = { a: Point; dx: number; dy: number; length2: number }
+  const cells = new Map<number, Map<number, Segment[]>>()
   for (const { a, b } of segments) {
     const dx = b.x - a.x, dy = b.y - a.y
     const segment = { a, dx, dy, length2: dx * dx + dy * dy }
     for (let y = Math.floor((Math.min(a.y, b.y) - reach) / bucket); y <= Math.floor((Math.max(a.y, b.y) + reach) / bucket); y++) {
+      let row = cells.get(y)
+      if (!row) cells.set(y, row = new Map())
       for (let x = Math.floor((Math.min(a.x, b.x) - reach) / bucket); x <= Math.floor((Math.max(a.x, b.x) + reach) / bucket); x++) {
-        const key = `${x}:${y}`, list = cells.get(key) ?? []
-        list.push(segment); cells.set(key, list)
+        const list = row.get(x)
+        if (list) list.push(segment)
+        else row.set(x, [segment])
       }
     }
   }
   return (p: Point, distance: number, inclusive = false) => {
-    const segments = cells.get(`${Math.floor(p.x / bucket)}:${Math.floor(p.y / bucket)}`)
+    const segments = cells.get(Math.floor(p.y / bucket))?.get(Math.floor(p.x / bucket))
     if (!segments) return false
     const limit = distance * distance
     for (const { a, dx, dy, length2 } of segments) {
@@ -238,6 +242,7 @@ const buildHeatingAreaLoopVariants = (area: HeatingArea, settings: HeatingAreaSe
     return patternRank(a) - patternRank(b) || entryDistance(a.points) - entryDistance(b.points)
   }
   const evaluate = (raw: Point[], pattern: HeatingAreaLoop['pattern'], repaired = false) => {
+    if (settings.requireSpiral && pattern !== 'spiral') return
     checkpoint()
     if (trace) trace.candidates = (trace.candidates ?? 0) + 1
     const points = openHeatingTurns(compact(raw), radius, diameter), pipe = make(points), geometry = heatingPipeGeometry(pipe)
@@ -255,7 +260,7 @@ const buildHeatingAreaLoopVariants = (area: HeatingArea, settings: HeatingAreaSe
         if (!inside(p)) { reject('clearance', p); repair(); return }
       }
     }
-    if (checkHeatingPlan([pipe], [], settings.design, [], { stopOnConflict: true, checkpoint }).errors) { reject('collision'); return }
+    if (checkHeatingPlan([pipe], [], settings.design, [], { stopOnConflict: true, checkpoint, geometryFor: () => geometry }).errors) { reject('collision'); return }
     const nearTube = segmentIndex(geometry.pieces, Math.max(coverageRadius, diameter), pitch)
     // A collision-free coil can still have an unusable entrance: a concave
     // return may cross its outward tangent. Reject that seam here, while other
@@ -307,28 +312,33 @@ const buildHeatingAreaLoopVariants = (area: HeatingArea, settings: HeatingAreaSe
     const outer = orientedRings[0] ?? []
     const seams = outer.map((corner, i) => ({ corner, previous: outer[(i + outer.length - 1) % outer.length], score: distance(corner, area.entry) }))
       .filter(({ corner, previous }) => distance(corner, previous) >= 2 * pitch).sort((a, b) => a.score - b.score)
-    for (const seam of seams.slice(0, 8)) {
+    for (const seam of seams.slice(0, settings.requireSpiral ? 16 : 8)) {
       const ux = seam.corner.x - seam.previous.x, uy = seam.corner.y - seam.previous.y, length = Math.hypot(ux, uy)
-      const open = (ring: Point[]) => {
-        const choices = ring.map((corner, index) => ({ corner, index, previous: ring[(index + ring.length - 1) % ring.length] }))
-          .filter(({ corner, previous }) => Math.abs((corner.x - previous.x) * uy - (corner.y - previous.y) * ux) < 1e-6 &&
-            (corner.x - previous.x) * ux + (corner.y - previous.y) * uy > 0 && distance(corner, previous) >= 2 * pitch)
-          .sort((a, b) => distance(a.corner, seam.corner) - distance(b.corner, seam.corner))
-        const selected = choices[0]
-        if (!selected) return null
-        return [...Array.from({ length: ring.length }, (_, n) => ring[(selected.index + n) % ring.length]),
-          { x: selected.corner.x - ux / length * 2 * pitch, y: selected.corner.y - uy / length * 2 * pitch }]
-      }
-      const paths = orientedRings.map(open)
-      for (let count = paths.findIndex((path) => !path) < 0 ? paths.length : paths.findIndex((path) => !path); count >= 2; count--) {
-        const supply = paths.slice(0, count).filter((_, i) => !(i % 2)).flat(), inwardReturn = paths.slice(0, count).filter((_, i) => i % 2).flat()
-        const advance = (path: Point[], amount: number) => {
-          const end = path.at(-1)!, previous = path.at(-2)!, length = distance(end, previous)
-          return [...path.slice(0, -1), { x: end.x + (end.x - previous.x) / length * amount, y: end.y + (end.y - previous.y) / length * amount }]
+      // Recesses can put the nominal entry seam right against an inner turn.
+      // Try a wider throat without changing the pitch of the winding.
+      for (const throat of settings.requireSpiral ? [2, 2.5, 3] : [2]) {
+        const open = (ring: Point[]) => {
+          const choices = ring.map((corner, index) => ({ corner, index, previous: ring[(index + ring.length - 1) % ring.length] }))
+            .filter(({ corner, previous }) => Math.abs((corner.x - previous.x) * uy - (corner.y - previous.y) * ux) < 1e-6 &&
+              (corner.x - previous.x) * ux + (corner.y - previous.y) * uy > 0 && distance(corner, previous) >= throat * pitch)
+            .sort((a, b) => distance(a.corner, seam.corner) - distance(b.corner, seam.corner))
+          const selected = choices[0]
+          if (!selected) return null
+          return [...Array.from({ length: ring.length }, (_, n) => ring[(selected.index + n) % ring.length]),
+            { x: selected.corner.x - ux / length * throat * pitch, y: selected.corner.y - uy / length * throat * pitch }]
         }
-        for (const amount of [0, pitch / 2, pitch, pitch * 1.5]) {
-          const x = advance(supply, amount), y = advance(inwardReturn, amount), a = x.at(-1)!, b = y.at(-1)!
-          for (const corner of [{ x: a.x, y: b.y }, { x: b.x, y: a.y }]) evaluate([...x, corner, ...[...y].reverse()], 'spiral')
+        const paths = orientedRings.map(open)
+        for (let count = paths.findIndex((path) => !path) < 0 ? paths.length : paths.findIndex((path) => !path); count >= 2; count--) {
+          const supply = paths.slice(0, count).filter((_, i) => !(i % 2)).flat(), inwardReturn = paths.slice(0, count).filter((_, i) => i % 2).flat()
+          const advance = (path: Point[], amount: number) => {
+            const end = path.at(-1)!, previous = path.at(-2)!, length = distance(end, previous)
+            return [...path.slice(0, -1), { x: end.x + (end.x - previous.x) / length * amount, y: end.y + (end.y - previous.y) / length * amount }]
+          }
+          for (const amount of [0, pitch / 2, pitch, pitch * 1.5]) {
+            const x = advance(supply, amount), y = advance(inwardReturn, amount), a = x.at(-1)!, b = y.at(-1)!
+            for (const corner of [{ x: a.x, y: b.y }, { x: b.x, y: a.y }]) evaluate([...x, corner, ...[...y].reverse()], 'spiral')
+          }
+          if (best?.gapRatio < .02) break
         }
         if (best?.gapRatio < .02) break
       }
@@ -520,7 +530,9 @@ const buildHeatingAreaLoopVariants = (area: HeatingArea, settings: HeatingAreaSe
       if (trace) trace.fields = fields.length
       const oneComponent = heatingAreaComponents(initial).length === 1
       if (oneComponent && fields.length === 1) for (const points of fields[0]) consider(points, patterns.get(points) ?? 'spiral')
-      if (fields.length > 1 && fields.length <= 12) {
+      // Joining two individual spirals produces a compound circuit, not
+      // one inward/outward winding around a single centre.
+      if (!settings.requireSpiral && fields.length > 1 && fields.length <= 12) {
         const valid = (raw: Point[], remaining: readonly Point[][]) => {
           const pipes = [raw, ...remaining].map((points, i) => {
             const pipe = make(openHeatingTurns(compact(points), radius, diameter))
@@ -531,7 +543,8 @@ const buildHeatingAreaLoopVariants = (area: HeatingArea, settings: HeatingAreaSe
           for (const piece of geometry.pieces) for (const fraction of [0, .25, .5, .75, 1]) {
             if (!inside({ x: piece.a.x + (piece.b.x - piece.a.x) * fraction, y: piece.a.y + (piece.b.y - piece.a.y) * fraction })) { reject('join-clearance'); return false }
           }
-          const audit = checkHeatingPlan(pipes, [], settings.design, [], { stopOnConflict: true, checkpoint })
+          const audit = checkHeatingPlan(pipes, [], settings.design, [], { stopOnConflict: true, checkpoint,
+            geometryFor: (pipe) => pipe === pipes[0] ? geometry : heatingPipeGeometry(pipe) })
           if (audit.errors) { reject(`join-${audit.issues[0]?.code}`, audit.issues[0]?.point); if (trace) trace.message = audit.issues[0]?.message }
           return !audit.errors && (remaining.length > 0 || inletClear(geometry.points, geometry.pieces))
         }
@@ -590,7 +603,7 @@ export const generateHeatingAreaLoop = (area: HeatingArea, settings: HeatingArea
       ...(area.clearance.layingBoundaries ? { layingBoundaries: area.clearance.layingBoundaries.map((ring) => ring.map(shift)) } : {}),
       ...(area.clearance.entryBoundaries ? { entryBoundaries: area.clearance.entryBoundaries.map((ring) => ring.map(shift)) } : {}),
       ...(area.clearance.coverageStep !== undefined ? { coverageStep: area.clearance.coverageStep } : {}) } } : {}) }
-  const key = JSON.stringify([normalized, settings.diameterMm, settings.spacingMm, settings.edgeMm ?? 100, settings.design, settings.preferSpiral, scale])
+  const key = JSON.stringify([normalized, settings.diameterMm, settings.spacingMm, settings.edgeMm ?? 100, settings.design, settings.preferSpiral, settings.requireSpiral, scale])
   let cached = areaLoopCache.get(key)
   if (!cached) {
     const details: HeatingAreaTrace = {}, variants = buildHeatingAreaLoopVariants(normalized, settings, scale, checkpoint, details)
@@ -623,7 +636,10 @@ const partitionHeatingAreaWithAxes = (source: HeatingArea, count: number, settin
     const components = heatingAreaComponents(a)
     if (groups > 1 && components.length === groups) return Math.max(...components.map((component) => cost(component, 1)))
     const b = heatingAreaBounds(a), surface = heatingAreaSurface(a), length = surface * (scale / 8000) ** 2 / (settings.spacingMm / 1000)
-    const lead = options.leadM?.({ x: b.x + b.width / 2, y: b.y + b.height / 2 }) ?? 0
+    // Let a field with a short approach carry more heated floor. The
+    // available length is shared by the winding and both collector leads.
+    const centre = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    const lead = options.leadM?.(centre) ?? 0
     return length / groups + 2 * lead
   }
   let expanded = 0
@@ -676,8 +692,25 @@ const partitionHeatingAreaWithAxes = (source: HeatingArea, count: number, settin
     const box = heatingAreaBounds(a), areaM2 = heatingAreaSurface(a), candidates: { a: HeatingArea; b: HeatingArea; left: number; score: number; family: string }[] = []
     for (const axis of options.axis ? [options.axis] : ['x', 'y'] as const) {
       const start = axis === 'x' ? box.x : box.y, span = axis === 'x' ? box.width : box.height
-      const values = new Set(a.boundaries.flatMap((path) => path.flatMap((p) => [-4, -2, 0, 2, 4].map((n) => p[axis] + n * pitch))))
+      const shifts = rejected.size && count === 3 ? [-4, -2, -1, -.5, 0, .5, 1, 2, 4] : [-4, -2, 0, 2, 4]
+      const values = new Set(a.boundaries.flatMap((path) => path.flatMap((p) => shifts.map((n) => p[axis] + n * pitch))))
       for (let group = 1; group < groups; group++) for (const shift of [-.06, 0, .06]) values.add(start + span * (group / groups + shift))
+      if (groups === 3 && (rejected.size || settings.requireSpiral)) {
+        // A third of the width is not a third of the floor when a room
+        // has recesses. Retry around equal-area cuts, offset by half a pitch.
+        const fractions = settings.requireSpiral ? [.23, .28, 1 / 3, .39, .44, .56, .61, 2 / 3, .72, .77] : [1 / 3, 2 / 3]
+        for (const fraction of fractions) {
+          let lo = start, hi = start + span
+          for (let step = 0; step < 9; step++) {
+            const mid = (lo + hi) / 2
+            const clip = rectangularHeatingArea({ ...box,
+              ...(axis === 'x' ? { width: mid - start } : { height: mid - start }) })
+            if (heatingAreaSurface(intersectHeatingAreas(a, clip)) < fraction * areaM2) lo = mid
+            else hi = mid
+          }
+          for (const delta of [-1, -.5, 0, .5, 1]) values.add((lo + hi) / 2 + delta * pitch)
+        }
+      }
       for (const value of values) {
         if (value < start + 3 * pitch || value > start + span - 3 * pitch) continue
         const first = layingContours(intersectHeatingAreas(a, rectangularHeatingArea({ ...box, ...(axis === 'x' ? { width: value - box.x } : { height: value - box.y }) })), pitch, radius)
@@ -691,19 +724,23 @@ const partitionHeatingAreaWithAxes = (source: HeatingArea, count: number, settin
         for (const left of new Set([Math.round(ratio * groups), Math.floor(ratio * groups), Math.ceil(ratio * groups), firstCount, groups - secondCount])) {
           if (left < firstCount || groups - left < secondCount) continue
           const ca = cost(first, left), cb = cost(second, groups - left)
-          candidates.push({ a: first, b: second, left, family: `${axis}:${firstCount}:${secondCount}:${left}`,
+          // Keep the exact cut at a recess as its own candidate family.
+          // Shifting a cut a few centimetres off that corner can leave an
+          // extra tail that needs a second winding instead of one spiral.
+          const atCorner = settings.requireSpiral && a.boundaries.some(ring => ring.some(p => Math.abs(p[axis] - value) < 1e-6))
+          candidates.push({ a: first, b: second, left, family: `${axis}:${firstCount}:${secondCount}:${left}:${atCorner ? 'corner' : 'offset'}`,
             score: Math.max(ca, cb) + Math.abs(ca - cb) * .1 })
         }
       }
     }
     candidates.sort((a, b) => a.score - b.score)
     const result: AreaPartition[] = []
-    for (const choice of diverse(candidates, (choice) => choice.family).slice(0, depth ? 8 : 16)) {
+    for (const choice of diverse(candidates, (choice) => choice.family).slice(0, depth ? 8 : rejected.size && count === 3 ? 40 : 16)) {
       const left = plan(choice.a, choice.left, depth + 1), right = plan(choice.b, groups - choice.left, depth + 1)
       for (const a of left.slice(0, 2)) for (const b of right.slice(0, 2)) result.push({ areas: [...a.areas, ...b.areas], score: Math.max(a.score, b.score) + (a.score + b.score) * .001 })
     }
     result.sort((a, b) => a.score - b.score)
-    const retained = diverse(result, (partition) => family(partition.areas)).slice(0, 8)
+    const retained = diverse(result, (partition) => family(partition.areas)).slice(0, settings.requireSpiral && count === 3 ? 16 : 8)
     memo.set(key, retained); return retained
   }
   if (!Number.isInteger(count) || count < 1 || count > 24 || !area.boundaries.length) return null
@@ -721,7 +758,7 @@ const partitionHeatingAreaWithAxes = (source: HeatingArea, count: number, settin
   }
   for (let round = 0; round < 4; round++) {
     const previousRejected = rejected.size, plans = plan(area, count)
-    for (const proposal of plans.slice(0, 8)) {
+    for (const proposal of plans.slice(0, settings.requireSpiral && count === 3 ? 16 : 8)) {
     const loops: HeatingAreaLoop[] = []
     for (const a of proposal.areas) {
       const key = JSON.stringify(a.boundaries)
@@ -738,14 +775,35 @@ const partitionHeatingAreaWithAxes = (source: HeatingArea, count: number, settin
         }
       }
       if (!loopMemo.has(key)) { const trace = {}; traces.set(key, trace); loopMemo.set(key, generateHeatingAreaLoop(a, { ...localSettings, entryVariant: options.fieldEntryVariants?.get(key) ?? localSettings.entryVariant }, scale, checkpoint, trace)) }
-      const loop = loopMemo.get(key)
+      let loop = loopMemo.get(key)
       if (!loop) { rejected.add(key); options.onRejectedArea?.(a, traces.get(key)); break }
       const localCoverageLimit = Math.max(options.coverageLimit ?? .05,
         (options.coverageBudgetM2 ?? 0) / Math.max(.0001, heatingAreaSurface(a) * (scale / 8000) ** 2))
+      if (loop.gapRatio > localCoverageLimit && !options.fieldEntryVariants?.has(key)) {
+        // A marginal field can need a different entry even before any feeds
+        // have been routed. Try the cached alternatives on this same floor.
+        for (let entryVariant = 1; entryVariant < 8; entryVariant++) {
+          const other = generateHeatingAreaLoop(a, { ...localSettings, entryVariant }, scale, checkpoint)
+          if (other && other.gapRatio < loop.gapRatio) loop = other
+        }
+        loopMemo.set(key, loop)
+      }
       if (loop.gapRatio > localCoverageLimit) {
         rejected.add(key); options.onRejectedArea?.(a, { ...traces.get(key), message: `Coverage gap ${(loop.gapRatio * 100).toFixed(2)}%` }); break
       }
-      const completeLength = loop.lengthM + (options.leadM?.(loop.points[0]) ?? 0) + (options.leadM?.(loop.points.at(-1)!) ?? 0) + limits.allowanceM
+      const lengthWithFeeds = (candidate: HeatingAreaLoop) => candidate.lengthM + (options.leadM?.(candidate.points[0]) ?? 0) +
+        (options.leadM?.(candidate.points.at(-1)!) ?? 0) + limits.allowanceM
+      let completeLength = lengthWithFeeds(loop)
+      // Reuse cached inlet variants before rejecting an otherwise usable
+      // split. A corner nearer the collector can save both feed lengths.
+      if (completeLength > limits.maxCircuitLengthM + .05 && completeLength < limits.maxCircuitLengthM * 1.15 && !options.fieldEntryVariants?.has(key)) {
+        for (let entryVariant = 0; entryVariant < 8; entryVariant++) {
+          const other = generateHeatingAreaLoop(a, { ...localSettings, entryVariant }, scale, checkpoint)
+          if (!other || other.gapRatio > Math.min(localCoverageLimit, Math.max(.02, loop.gapRatio))) continue
+          const length = lengthWithFeeds(other)
+          if (length < completeLength) { loop = other; completeLength = length; loopMemo.set(key, loop) }
+        }
+      }
       if (completeLength > limits.maxCircuitLengthM + .05) {
         // Feed lengths can unbalance unequal wings even when their combined
         // average looks fine. Feed this failed leaf back into the partitioner.

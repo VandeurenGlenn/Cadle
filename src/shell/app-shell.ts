@@ -1945,8 +1945,8 @@ export class AppShell extends LiteElement {
       spacingMm,
       edgeMm: 120,
       capacity: 12,
-      connectionMode: 'zone',
-      shareSmallRooms: true,
+      connectionMode: 'ports',
+      shareSmallRooms: false,
       heatSourceRoom: false,
       manifoldSide: 'auto'
     })

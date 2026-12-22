@@ -58,9 +58,12 @@ const bytes = readFileSync(input), document = JSON.parse(bytes), shapes = saniti
 const scale = document.drawingScale ?? 100
 const edgeMm = Number(option('edge', '100'))
 if (!Number.isFinite(edgeMm) || edgeMm < 0 || edgeMm > 1000) throw new Error('Use --edge=0..1000 (millimetres).')
-const settings = { connectionMode: 'zone', diameterMm: 16, spacingMm: 100, capacity: Number(option('capacity', '12')),
+const settings = { ...(process.argv.includes('--ports') ? { connectionMode: 'ports', manifoldSide: 'auto' } : { connectionMode: 'zone' }), diameterMm: 16, spacingMm: 100, capacity: Number(option('capacity', '12')),
+  ...(option('manifold-side', '') ? { manifoldSide: option('manifold-side', 'auto') } : {}),
+  ...(option('preferred-length', '') ? { preferredCircuitLengthM: Number(option('preferred-length', '100')) } : {}),
   ...(edgeMm === 100 ? {} : { edgeMm }),
-  shareSmallRooms: true, heatSourceRoom: false, allowExtraCircuit: process.argv.includes('--extra'), allowLongerCircuits: process.argv.includes('--longer'),
+  ...(process.argv.includes('--pin-rooms') ? { roomCircuitCounts: Object.fromEntries(roomTargets) } : {}),
+  shareSmallRooms: !process.argv.includes('--separate-rooms'), heatSourceRoom: false, allowExtraCircuit: process.argv.includes('--extra'), allowLongerCircuits: process.argv.includes('--longer'),
   ...(option('exclude-rooms', '') ? { excludedRoomKeys: option('exclude-rooms', '').split(',') } : {}),
   allowWallPassages: !process.argv.includes('--doors-only'), ...(option('max-length', '') ? { design: { maxCircuitLengthM: Number(option('max-length', '100')) } } : {}) }
 if (new Set(roomTargets.map(([room]) => room)).size !== roomTargets.length || roomTargets.reduce((sum, [, count]) => sum + count, 0) > settings.capacity)
@@ -145,9 +148,15 @@ if (mode !== 'manual') {
     worldHeight: document.worldHeight ?? 1680, shapes: [...shapes, ...result.shapes.filter((shape) => !result.tableOnSeparatePage || shape.heating?.kind !== 'table')] })
   try {
     const budget = { session, measuredLeads: resume?.measuredLeads ?? resumeBundle?.measuredLeads ?? warmLeads,
-        ...(roomTargets.length ? { roomTargets: new Map(roomTargets), areaTargetsFixed: fixedRoomTargets } : {}),
+        ...(process.argv.includes('--trace-fields') ? { onFieldRejection(room, area, trace) {
+          console.log(JSON.stringify({ room, detail: trace?.message, rejected: trace?.rejected, entry: area.entry }))
+        } } : {}),
+        ...(roomTargets.length && !settings.roomCircuitCounts ? { roomTargets: new Map(roomTargets), areaTargetsFixed: fixedRoomTargets } : {}),
         allocationVariant, entryVariants: new Map(entryVariants), fieldEntryVariants: new Map(resume?.fieldEntryVariants ?? resumeBundle?.fieldEntryVariants ?? []), pauseOnDeadline: slices > 1, routes: 600, deadline: Date.now() + timeout,
         onFeedReservations(grid, nativeFloor, targets) {
+          report.allocations ??= []
+          report.allocations.push(Object.fromEntries(targets))
+          if (process.argv.includes('--show-targets')) console.log(JSON.stringify(report.allocations.at(-1)))
           if (fixedRoomTargets && (targets.size !== requestedTargets.size ||
             [...targets].some(([key, count]) => requestedTargets.get(key) !== count)))
             throw new Error('De gekozen vaste kringverdeling moet worden gewijzigd om verder te rekenen.')

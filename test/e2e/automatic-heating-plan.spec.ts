@@ -26,10 +26,10 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   await page.getByRole('button', { name: 'Generate pipe layout', exact: true }).click()
   const dialog = page.locator('input-form-dialog')
   await expect(dialog.locator('input')).toHaveCount(2)
-  await dialog.getByLabel('Buisdiameter (mm)').fill('16')
-  await dialog.getByLabel('Legafstand h.o.h. (mm)').fill('150')
+  await dialog.getByLabel('Pipe diameter (mm)').fill('16')
+  await dialog.getByLabel('Centre spacing (mm)').fill('150')
   await dialog.getByRole('button', { name: 'Verdeler plaatsen', exact: true }).click()
-  await expect(app.locator('.heating-planner-status')).toContainText('Klik het startpunt')
+  await expect(app.locator('.heating-planner-status')).toContainText('Click the manifold starting point')
   const heatingKey = await shell.evaluate((element: any) => element.loadedPage)
   const point = await app.locator('.world').evaluate((world: SVGGElement) => {
     const p = new DOMPoint(180, 280).matrixTransform(world.getScreenCTM()!)

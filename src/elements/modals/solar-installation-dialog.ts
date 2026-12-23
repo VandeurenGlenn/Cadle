@@ -3,11 +3,17 @@ import { LiteElement, customElement, html, property } from '@vandeurenglenn/lite
 import baseStyles from './input-form-dialog.css' with { type: 'css' }
 import styles from './solar-installation-dialog.css' with { type: 'css' }
 import settingsStyle from './settings-style.css' with { type: 'css' }
-import { SOLAR_DC_LABEL, distributeSolarPanels, parseInverterDatasheet, parseSolarDatasheet, solarStringPanelCounts, solarPanelFields, validateSolarInstallation,
+import { distributeSolarPanels, parseInverterDatasheet, parseSolarDatasheet, solarCableDetails, solarStringPanelCounts, solarPanelFields, validateSolarInstallation,
+  type SolarCableDetails,
   type SolarInstallation, type SolarInverter, type SolarPanel, type SolarPanelArray } from '../../editor/solar-installation.js'
 import { readSolarDatasheet } from '../../editor/solar-datasheet-import.js'
 import { parseBatteryDatasheet } from '../../editor/battery-datasheet.js'
 import type { SolarBattery } from '../../editor/solar-installation.js'
+import { CABLE_INSTALLATION_LABELS, CABLE_TYPES, missingCableFields } from '../../editor/model/cable-designation.js'
+
+const cableInputs = (prefix: string, cable?: SolarCableDetails) => Object.fromEntries(
+  Object.entries(cable ?? {}).map(([key, value]) => [`${prefix}-${key}`, String(value)])
+)
 
 export type SolarInstallationRequest = {
   rails: { id: string; label: string }[]
@@ -41,17 +47,22 @@ export class SolarInstallationDialog extends LiteElement {
     this.#request = request
     const previous = request.installation
     this.values = { railId: request.rails.some((rail) => rail.id === request.railId) ? request.railId! : request.rails[0]?.id ?? '',
-      panelCount: '1', stringCount: '1', pvCable: SOLAR_DC_LABEL, batteryCable: SOLAR_DC_LABEL, phases: '1', kind: previous?.kind ?? 'installation',
-      ...(previous ? Object.fromEntries(Object.entries(previous).filter(([key]) => !['panel', 'kind', 'panelsPerString', 'battery'].includes(key)).map(([key, value]) => [key, String(value)])) : {}),
+      panelCount: '1', stringCount: '1', phases: '1', kind: previous?.kind ?? 'installation',
+      ...(previous ? Object.fromEntries(Object.entries(previous).filter(([key]) => !['panel', 'kind', 'panelsPerString', 'battery', 'pvCableDetails', 'acCableDetails'].includes(key)).map(([key, value]) => [key, String(value)])) : {}),
+      ...(previous && previous.kind !== 'panels' ? cableInputs('ac', previous.acCableDetails) : {}),
       ...(previous && previous.kind !== 'panels' && previous.battery ? {
         batteryEnabled: 'true', batteryManufacturer: previous.battery.manufacturer ?? '',
         batteryModel: previous.battery.model ?? '',
-        batteryCable: previous.battery.dcCable?.trim() || SOLAR_DC_LABEL, batteryDisconnect: previous.battery.disconnect ?? '',
+        batteryCable: previous.battery.dcCable ?? '', batteryDisconnect: previous.battery.disconnect ?? '',
+        ...cableInputs('battery', previous.battery.dcCableDetails),
         chargeKW: String(previous.battery.chargeKW ?? ''), dischargeKW: String(previous.battery.dischargeKW ?? ''),
         nominalVoltageV: String(previous.battery.nominalVoltageV ?? ''),
         batteryCapacityKWh: previous.battery.capacityKWh === undefined ? '' : String(previous.battery.capacityKWh)
       } : {}),
-      ...(previous && previous.kind !== 'inverter' ? Object.fromEntries(Object.entries(previous.panel).map(([key, value]) => [key, String(value)])) : {}) }
+      ...(previous && previous.kind !== 'inverter' ? {
+        ...Object.fromEntries(Object.entries(previous.panel).map(([key, value]) => [key, String(value)])),
+        ...cableInputs('pv', previous.pvCableDetails)
+      } : {}) }
     this.stringPanels = previous && previous.kind !== 'inverter' ? solarStringPanelCounts(previous).map(String) : ['1']
     this.panels = []
     this.inverters = []
@@ -81,7 +92,7 @@ export class SolarInstallationDialog extends LiteElement {
     const kind = this.#request.installation?.kind === 'panels' ? 'inverter' : 'panels'
     this.#request = { ...this.#request, installation: undefined }
     this.values = { kind, railId: this.#request.railId ?? this.#request.rails[0]?.id ?? '',
-      panelCount: '1', stringCount: '1', pvCable: SOLAR_DC_LABEL, batteryCable: SOLAR_DC_LABEL, phases: '1' }
+      panelCount: '1', stringCount: '1', phases: '1' }
     this.stringPanels = ['1']
     this.panels = []
     this.inverters = []
@@ -181,6 +192,7 @@ export class SolarInstallationDialog extends LiteElement {
     const disconnect = (value: string) => value === 'integrated' || value === 'external' ? value : undefined
     const panels: SolarPanelArray = {
       ...(values.pvCable?.trim() ? { pvCable: values.pvCable.trim() } : {}),
+      pvCableDetails: this.#cable('pv'),
       ...(kind === 'installation' && values.pvDisconnect ? { pvDisconnect: disconnect(values.pvDisconnect) } : {}),
       panel: { manufacturer: values.manufacturer?.trim() ?? '', model: values.model?.trim() ?? '', powerWp: Number(values.powerWp),
         ...Object.fromEntries(solarPanelFields.slice(1).filter(({ key }) => values[key]?.trim())
@@ -189,6 +201,7 @@ export class SolarInstallationDialog extends LiteElement {
       panelsPerString: this.stringPanels.map(Number)
     }
     const inverter: SolarInverter = {
+      acCableDetails: this.#cable('ac'),
       ...(values.inverterSerial?.trim() ? { inverterSerial: values.inverterSerial.trim() } : {}),
       ...(values.maxAcKva ? { maxAcKva: Number(values.maxAcKva) } : {}),
       ...(values.acVoltageV ? { acVoltageV: Number(values.acVoltageV) } : {}),
@@ -199,6 +212,7 @@ export class SolarInstallationDialog extends LiteElement {
       ...(values.mpptCount?.trim() ? { mpptCount: Number(values.mpptCount) } : {}),
       ...(values.batteryEnabled === 'true' ? { battery: {
         ...(values.batteryCable?.trim() ? { dcCable: values.batteryCable.trim() } : {}),
+        dcCableDetails: this.#cable('battery'),
         ...(values.batteryDisconnect ? { disconnect: disconnect(values.batteryDisconnect) } : {}),
         ...(values.chargeKW ? { chargeKW: Number(values.chargeKW) } : {}),
         ...(values.dischargeKW ? { dischargeKW: Number(values.dischargeKW) } : {}),
@@ -212,6 +226,45 @@ export class SolarInstallationDialog extends LiteElement {
       : kind === 'inverter' ? { ...inverter, kind } : { ...panels, ...inverter }
     this.error = validateSolarInstallation(installation) ?? ''
     if (!this.error) this.#close({ railId: values.railId, installation, newEquipment: !this.#request.installation })
+  }
+
+  #cable(prefix: string) {
+    return solarCableDetails({
+      cableType: this.values[`${prefix}-cableType`],
+      customCableType: this.values[`${prefix}-cableType`] === 'other' ? this.values[`${prefix}-customCableType`] : undefined,
+      sectionMm2: Number(this.values[`${prefix}-sectionMm2`]),
+      conductors: Number(this.values[`${prefix}-conductors`]),
+      installation: this.values[`${prefix}-installation`],
+      hasProtectiveConductor: this.values[`${prefix}-hasProtectiveConductor`] === 'true'
+    })
+  }
+
+  #cableFields(prefix: string, title: string) {
+    const select = (field: string, label: string, options: [string, string][]) => {
+      const key = `${prefix}-${field}`
+      return html`<label><span>${label}</span><select aria-label=${`${title} – ${label}`}
+        @change=${(event: Event) => { this.values = { ...this.values, [key]: (event.target as HTMLSelectElement).value } }}>
+        <option value="" .selected=${!this.values[key]}>${uiText('Not specified', 'Niet opgegeven')}</option>
+        ${options.map(([value, name]) => html`<option value=${value} .selected=${this.values[key] === value}>${name}</option>`)}
+      </select></label>`
+    }
+    const missing = missingCableFields(this.#cable(prefix))
+    const legacy = prefix === 'ac' ? undefined : this.values[prefix === 'pv' ? 'pvCable' : 'batteryCable']
+    return html`<p>${title}</p><div class="fields">
+      ${select('cableType', uiText('Cable type', 'Kabeltype'), CABLE_TYPES.map(type =>
+        [type, type === 'other' ? uiText('Other', 'Ander') : type]))}
+      ${this.values[`${prefix}-cableType`] === 'other'
+        ? this.#field(`${prefix}-customCableType`, `${title} – ${uiText('Custom cable type', 'Eigen kabeltype')}`) : ''}
+      ${this.#field(`${prefix}-sectionMm2`, `${title} – ${uiText('Cross-section (mm²)', 'Sectie (mm²)')}`, true)}
+      ${this.#field(`${prefix}-conductors`, `${title} – ${uiText('Number of conductors', 'Aantal aders')}`, true, false, true)}
+      ${select('installation', uiText('Installation method', 'Plaatsingswijze'), Object.entries(CABLE_INSTALLATION_LABELS))}
+      <label class="battery-option"><input type="checkbox" .checked=${this.values[`${prefix}-hasProtectiveConductor`] === 'true'}
+        @change=${(event: Event) => { this.values = { ...this.values,
+          [`${prefix}-hasProtectiveConductor`]: String((event.target as HTMLInputElement).checked) } }}>
+        ${uiText('Includes protective conductor', 'Met beschermingsgeleider')}</label>
+    </div>
+    ${legacy ? html`<small>${uiText('Previous designation', 'Vorige aanduiding')}: ${legacy}</small>` : ''}
+    ${missing.length ? html`<p role="status">AREI: ${uiText('Incomplete cable details', 'Ontbrekende kabelgegevens')}: ${missing.join(', ')}.</p>` : ''}`
   }
 
   #field(key: string, label: string, numeric = false, required = false, integer = false) {
@@ -296,9 +349,9 @@ export class SolarInstallationDialog extends LiteElement {
         ${solarPanelFields.map(({ key, label }) => this.#field(key, key === 'powerWp' ? uiText('Panel power at STC (Wp)', label) : label, true, key === 'powerWp'))}
         ${this.#field('panelCount', uiText('Panel count', 'Aantal panelen'), true, true, true)}
         ${this.#field('stringCount', uiText('String count', 'Aantal strings'), true, true, true)}
-        ${this.#field('pvCable', uiText('DC cable per string (type and cross-section in mm²)', 'DC-kabel per string (type en sectie in mm²)'))}
         ${this.values.kind === 'installation' ? this.#disconnect('pvDisconnect', uiText('DC isolator per string', 'DC-scheider per string')) : ''}
       </div>
+      ${this.#cableFields('pv', uiText('DC cable per string', 'DC-kabel per string'))}
       <div class="fields">${this.stringPanels.map((count, index) => html`
         <label><span>String ${index + 1} ${uiText('– panel count', '– aantal panelen')}</span>
           <input aria-label=${`String ${index + 1} – ${uiText('panel count', 'aantal panelen')}`} type="number" min="1" step="1" required
@@ -341,6 +394,11 @@ export class SolarInstallationDialog extends LiteElement {
           ${this.#request.rails.length ? this.#request.rails.map((rail) => html`<option value=${rail.id} .selected=${this.values.railId === rail.id}>${rail.label}</option>`)
             : html`<option value="">${uiText('New busbar', 'Nieuwe kamrail')}</option>`}</select></label>
       </div>
+      ${this.#cableFields('ac', uiText('AC cable from breaker to inverter', 'AC-kabel van automaat naar omvormer'))}
+      ${(!this.values.inverterSerial?.trim() || !this.values.maxAcKva) ? html`<p role="status">${uiText(
+        'PV inspection report: add the inverter serial number and maximum AC power (kVA) if missing.',
+        'PV-keuringsverslag: vul het serienummer en het maximale AC-vermogen (kVA) van de omvormer aan als die ontbreken.'
+      )}</p>` : ''}
       <label class="battery-option"><input type="checkbox" aria-label="${uiText('Add battery', 'Batterij toevoegen')}" .checked=${this.values.batteryEnabled === 'true'}
         @change=${(event: Event) => { this.values = { ...this.values, batteryEnabled: (event.target as HTMLInputElement).checked ? 'true' : 'false' } }}> ${uiText('Add battery', 'Batterij toevoegen')}</label>
       ${this.values.batteryEnabled === 'true' ? html`<div data-equipment="battery">
@@ -361,9 +419,9 @@ export class SolarInstallationDialog extends LiteElement {
         ${this.#field('chargeKW', uiText('Maximum charge power (kW)', 'Maximaal laadvermogen (kW)'), true)}
         ${this.#field('dischargeKW', uiText('Maximum discharge power (kW)', 'Maximaal ontlaadvermogen (kW)'), true)}
         ${this.#field('nominalVoltageV', uiText('Rated battery voltage (V DC)', 'Nominale batterijspanning (V DC)'), true)}
-        ${this.#field('batteryCable', uiText('Battery DC cable (type and cross-section in mm²)', 'DC-kabel batterij (type en sectie in mm²)'))}
         ${this.#disconnect('batteryDisconnect', uiText('Battery DC isolator', 'DC-scheider batterij'))}
         </div>
+        ${this.#cableFields('battery', uiText('Battery DC cable', 'DC-kabel batterij'))}
       </div><small>${uiText('The diagram uses a dedicated battery DC input on the inverter, separate from the panels. Check compatibility, protection and wiring requirements.', 'De batterij wordt schematisch op een afzonderlijke DC-batterijaansluiting van de omvormer getekend, niet in serie met de panelen. Controleer of de omvormer en batterij compatibel zijn en welke beveiliging en bedrading nodig zijn.')}</small>` : ''}
       <small>${uiText('Verify protection, cables, DC switching and inverter compatibility. Cadle does not check sizing.', 'Controleer de beveiliging, kabels, DC-schakeling en omvormercompatibiliteit zelf; dit is geen dimensioneringscontrole.')}</small></fieldset>` : ''}
       ${this.status ? html`<p role="status">${this.status}</p>` : ''}

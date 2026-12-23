@@ -1,5 +1,21 @@
 import type { PdfVectorText } from './pdf-vector-conversion.js'
 import { cableLabelText } from './model/cable-designation.js'
+import { sanitizeConnection, type ElectricalConnection } from './model/electrical-connection.js'
+
+export type SolarCableDetails = Pick<ElectricalConnection,
+  'cableType' | 'customCableType' | 'sectionMm2' | 'conductors' | 'installation' | 'hasProtectiveConductor'>
+
+export const solarCableDetails = (input: unknown): SolarCableDetails | undefined => {
+  if (!input || typeof input !== 'object') return undefined
+  const { cableType, customCableType, sectionMm2, conductors, installation, hasProtectiveConductor } =
+    sanitizeConnection({ ...input, kind: 'cable' })!
+  return {
+    ...(cableType ? { cableType } : {}), ...(customCableType ? { customCableType } : {}),
+    ...(sectionMm2 ? { sectionMm2 } : {}),
+    ...(conductors ? { conductors } : {}), ...(installation ? { installation } : {}),
+    ...(hasProtectiveConductor !== undefined ? { hasProtectiveConductor } : {})
+  }
+}
 
 export const SOLAR_DC_CABLE = {
   conductors: 2, sectionMm2: 6, cableType: 'H1Z2Z2-K', hasProtectiveConductor: false
@@ -18,6 +34,7 @@ export type SolarPanel = {
 
 export type SolarPanelArray = {
   pvCable?: string
+  pvCableDetails?: SolarCableDetails
   pvDisconnect?: 'integrated' | 'external'
   panel: SolarPanel
   panelCount: number
@@ -37,6 +54,7 @@ export const solarStringPanelCounts = (array: SolarPanelArray): number[] =>
   array.panelsPerString ?? Array.from({ length: array.stringCount }, () => array.panelCount / array.stringCount)
 
 export type SolarInverter = {
+  acCableDetails?: SolarCableDetails
   inverterSerial?: string
   maxAcKva?: number
   acVoltageV?: number
@@ -52,6 +70,7 @@ export type SolarInverter = {
 
 export type SolarBattery = {
   dcCable?: string
+  dcCableDetails?: SolarCableDetails
   disconnect?: 'integrated' | 'external'
   chargeKW?: number
   dischargeKW?: number
@@ -292,6 +311,7 @@ export const sanitizeSolarInstallation = (input: unknown): SolarInstallation | u
         .map(({ key }) => [key, number(panel[key])])) },
       panelCount: number(raw.panelCount), stringCount: number(raw.stringCount),
       ...(text(raw.pvCable) ? { pvCable: text(raw.pvCable) } : {}),
+      ...(raw.pvCableDetails ? { pvCableDetails: solarCableDetails(raw.pvCableDetails) } : {}),
       ...(raw.pvDisconnect === 'integrated' || raw.pvDisconnect === 'external' ? { pvDisconnect: raw.pvDisconnect } : {}),
       ...(raw.panelsPerString !== undefined ? {
         panelsPerString: Array.isArray(raw.panelsPerString) ? raw.panelsPerString.map(number) : []
@@ -308,6 +328,7 @@ export const sanitizeSolarInstallation = (input: unknown): SolarInstallation | u
         (source.model !== undefined && typeof source.model !== 'string')) return undefined
       battery = {
         ...(text(source.dcCable) ? { dcCable: text(source.dcCable) } : {}),
+        ...(source.dcCableDetails ? { dcCableDetails: solarCableDetails(source.dcCableDetails) } : {}),
         ...(source.disconnect === 'integrated' || source.disconnect === 'external' ? { disconnect: source.disconnect } : {}),
         ...(source.chargeKW !== undefined ? { chargeKW: number(source.chargeKW) } : {}),
         ...(source.dischargeKW !== undefined ? { dischargeKW: number(source.dischargeKW) } : {}),
@@ -318,6 +339,7 @@ export const sanitizeSolarInstallation = (input: unknown): SolarInstallation | u
       }
     }
     inverter = { inverterManufacturer: text(raw.inverterManufacturer), inverterModel: text(raw.inverterModel),
+      ...(raw.acCableDetails ? { acCableDetails: solarCableDetails(raw.acCableDetails) } : {}),
       ...(text(raw.inverterSerial) ? { inverterSerial: text(raw.inverterSerial) } : {}),
       ...(raw.maxAcKva !== undefined ? { maxAcKva: number(raw.maxAcKva) } : {}),
       ...(raw.acVoltageV !== undefined ? { acVoltageV: number(raw.acVoltageV) } : {}),

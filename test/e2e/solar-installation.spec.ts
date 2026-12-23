@@ -410,6 +410,8 @@ test('edits the PV breaker circuit and cable like a normal breaker and keeps the
   await dialog.getByLabel('Omvormermodel', { exact: true }).fill('INV-5000')
   await dialog.getByLabel('Nominaal AC-vermogen omvormer (W)', { exact: true }).fill('5000')
   await dialog.getByLabel('PV-automaat (A)', { exact: true }).fill('32')
+  await dialog.getByLabel('AC-kabel van automaat naar omvormer – Aantal aders', { exact: true }).fill('3')
+  await dialog.getByLabel('AC-kabel van automaat naar omvormer – Sectie (mm²)', { exact: true }).fill('4')
   await dialog.getByRole('button', { name: 'Plaats PV-installatie', exact: true }).click()
   await clickPlacementPoint(page)
   const breaker = (await stored()).find((shape) => shape.kind === 'symbol' && shape.name === 'PV automaat')!
@@ -425,7 +427,7 @@ test('edits the PV breaker circuit and cable like a normal breaker and keeps the
   await pane.locator('[data-electrical-field="cableType"]').selectOption('XVB')
   await expect.poll(async () => (await stored()).find((shape) =>
     shape.kind === 'text' && shape.sourceLink?.role === 'solar-ac-cable-label'))
-    .toMatchObject({ text: '3G6 mm² XVB', rotation: -90 })
+    .toMatchObject({ text: '3X6 mm² XVB\nAREI: ontbreekt\nplaatsingswijze', rotation: -90 })
   await expect.poll(async () => (await stored()).find((shape) => shape.id === breaker.id))
     .toMatchObject({ bindingId: 'A', electrical: { cableSectionMm2: 6, cableType: 'XVB' } })
   const label = app.locator(`.binding-label[data-shape-id="${breaker.id}"] text`)
@@ -456,7 +458,7 @@ test('edits the PV breaker circuit and cable like a normal breaker and keeps the
   await expect(app.locator(`.binding-label[data-shape-id="${savedBreaker!.id}"] text`))
     .toHaveAttribute('y', String(rail.start.y + 24))
   expect(saved.find((shape) => shape.kind === 'text' && shape.sourceLink?.role === 'solar-ac-cable-label'))
-    .toMatchObject({ text: '3G6 mm² XVB', rotation: -90 })
+    .toMatchObject({ text: '3X6 mm² XVB\nAREI: ontbreekt\nplaatsingswijze', rotation: -90 })
   const cable = saved.find((shape) => shape.kind === 'line' && shape.sourceLink?.role === 'solar-ac-cable')
   if (!cable || cable.kind !== 'line') throw new Error('PV cable missing.')
   const line = app.locator(`line[data-shape-id="${cable.id}"]`).first()
@@ -471,7 +473,7 @@ test('edits the PV breaker circuit and cable like a normal breaker and keeps the
     .toMatchObject({ bindingId: 'A', electrical: { cableSectionMm2: 10, cableType: 'XVB' } })
   await expect.poll(async () => (await stored()).find((shape) =>
     shape.kind === 'text' && shape.sourceLink?.role === 'solar-ac-cable-label'))
-    .toMatchObject({ text: '3G10 mm² XVB' })
+    .toMatchObject({ text: '3X10 mm² XVB\nAREI: ontbreekt\nplaatsingswijze' })
   await app.locator(`g.shape-symbol[data-shape-id="${savedBreaker!.id}"] text.onewire-technical-annotation`)
     .filter({ hasText: 'C25A' }).click()
   await binding.fill('D')

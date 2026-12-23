@@ -45,11 +45,14 @@ test('PV cable captions follow the connection and survive topology regeneration'
     { start: { x: 100, y: 500 }, end: { x: 900, y: 500 } }, () => `pv-${++id}`)
   const shapes = build()
   const connection = shapes.find((shape) => shape.sourceLink?.role === 'solar-breaker-to-inverter') as LineShape
-  connection.connection = { ...connection.connection!, sectionMm2: 6 }
+  connection.connection = { ...connection.connection!, sectionMm2: 6, installation: 'conduit' }
+  const dc = shapes.find((shape) => shape.sourceLink?.role === 'solar-inverter-to-panels') as LineShape
+  dc.connection = { ...dc.connection!, cableType: 'H1Z2Z2-K', conductors: 2, sectionMm2: 6, installation: 'on-wall' }
   plan.solarCable.sectionMm2 = 6
   const regenerated = presentConnectionLabels(sanitizeShapes(reconcileGeneratedOneWire(shapes, build()).shapes))
   const label = regenerated.find((shape) => shape.sourceLink?.role === 'solar-cable-label')
-  assert.equal(label?.kind === 'text' ? label.text : undefined, 'PV-kabel:\n3G6 mm² XVB')
+  assert.equal(label?.kind === 'text' ? label.text : undefined, 'PV-kabel AC:\n3G6 mm² XVB\nIn buis')
+  assert.equal((regenerated.find((shape) => shape.id === dc.id) as LineShape).connection?.installation, 'on-wall')
   assert.equal((regenerated.find((shape) => shape.id === connection.id) as LineShape).connection?.labelOwner, 'solar')
 })
 

@@ -1,4 +1,4 @@
-import type { Point } from './model/types.js'
+import type { Point, Shape } from './model/types.js'
 import { heatingSourceRoom, type HeatingGrid } from './heating-routing.js'
 import { heatingWallDistances } from './heating-coverage.js'
 import { heatingAccessDistances } from './heating-access-distances.js'
@@ -104,11 +104,81 @@ export const heatingFallbackPassage = (grid: HeatingGrid, source: Point, target:
     savedM: Number.isFinite(baseline) ? (baseline - best.cost) * grid.step * scale / 8000 : Infinity } : undefined
 }
 
+/** Separately drawn rooms can share a doorway but have no door from the
+ * open collector corridor. Reserve one local inlet per inaccessible room,
+ * never a general permission to travel through perimeter walls. */
+const corridorPassages = (grid: HeatingGrid, source: Point, scale: number, checkpoint: () => void, scene: readonly Shape[]) => {
+  const root = grid.index(source)
+  const result: NonNullable<ReturnType<typeof heatingFallbackPassage>>[] = []
+  if (root < 0 || grid.room[root] !== -1 || grid.obstacle[root]) return result
+  const access = heatingAccessDistances(grid, [root], new Set(), false, checkpoint)
+  const blocked = grid.rooms.filter(room => !room.cells.some(cell => access[cell] >= 0))
+  if (!blocked.length) return result
+  // Furniture blocking an existing doorway must not turn it into permission
+  // to make another opening. Check structural reachability separately.
+  const doorAccess = heatingAccessDistances({ ...grid, obstacle: new Uint8Array(grid.wall.length) }, [root], new Set(), false, checkpoint)
+  const windows = scene.flatMap(shape => shape.kind === 'window' && !shape.hidden ? [shape] : [])
+  const half = Math.floor(800 / scale / grid.step), approach = Math.ceil(1600 / scale / grid.step)
+  const depth = Math.ceil(2400 / scale / grid.step)
+  if (half < 1) return result
+  for (const room of blocked) {
+    if (room.cells.some(cell => doorAccess[cell] >= 0)) continue
+    // Test the wall facing the source first, starting at its midpoint.
+    const sides = [
+      { axis: 'y', edge: room.minY, sign: 1, lo: room.minX, hi: room.maxX },
+      { axis: 'y', edge: room.maxY, sign: -1, lo: room.minX, hi: room.maxX },
+      { axis: 'x', edge: room.minX, sign: 1, lo: room.minY, hi: room.maxY },
+      { axis: 'x', edge: room.maxX, sign: -1, lo: room.minY, hi: room.maxY }
+    ] as const
+    const candidates = sides.map(side => ({ ...side, distance: side.sign *
+      (side.edge - (source[side.axis] - grid.origin[side.axis]) / grid.step) }))
+      .filter(side => side.distance > approach).sort((a, b) => a.distance - b.distance)
+    for (const { axis, edge, sign, lo, hi } of candidates) {
+      const normal = axis === 'y' ? { x: 0, y: sign } : { x: sign, y: 0 }
+      const cellAt = (along: number, intoRoom: number) => axis === 'y'
+        ? (edge + sign * intoRoom) * grid.width + along : along * grid.width + edge + sign * intoRoom
+      const mid = Math.round((lo + hi) / 2)
+      const centres = Array.from({ length: Math.max(0, hi - lo + 1 - 2 * half) }, (_, i) => lo + half + i)
+        .sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))
+      for (const centre of centres) {
+        checkpoint()
+        let thickness = 0
+        while (thickness < depth && grid.wall[cellAt(centre, -1 - thickness)]) thickness++
+        if (!thickness || thickness === depth) continue
+        const cells = new Set<number>(), clearance: number[] = []
+        let clear = true
+        for (let lane = centre - half; lane <= centre + half && clear; lane++) {
+          for (let i = -thickness - approach; i <= approach; i++) {
+            const cell = cellAt(lane, i)
+            const wall = i < 0 && i >= -thickness
+            if (grid.obstacle[cell] || grid.door[cell] ||
+              (wall ? !grid.wall[cell] : i >= 0 ? grid.room[cell] !== room.id : grid.room[cell] !== -1 || access[cell] < 0)) {
+              clear = false; break
+            }
+            if (wall) cells.add(cell)
+            clearance.push(cell)
+          }
+        }
+        if (!clear) continue
+        const inner = grid.point(cellAt(centre, -1)), outer = grid.point(cellAt(centre, -thickness))
+        const point = { x: (inner.x + outer.x) / 2, y: (inner.y + outer.y) / 2 }
+        if (windows.some(({ start, end }) => point.x >= Math.min(start.x, end.x) - approach * grid.step &&
+          point.x <= Math.max(start.x, end.x) + approach * grid.step && point.y >= Math.min(start.y, end.y) - approach * grid.step &&
+          point.y <= Math.max(start.y, end.y) + approach * grid.step)) continue
+        result.push({ cells, clearance, point, normal, rooms: [room.id, -1], savedM: Infinity })
+        break
+      }
+      if (result.at(-1)?.rooms[0] === room.id) break
+    }
+  }
+  return result
+}
+
 /** Doors remain the normal network. Local passages may shorten substantial
  * detours or connect otherwise unreachable rooms through the source wall. */
-export const heatingPlanningPassages = (grid: HeatingGrid, source: Point, scale: number, checkpoint: () => void) => {
+export const heatingPlanningPassages = (grid: HeatingGrid, source: Point, scale: number, checkpoint: () => void, scene: readonly Shape[] = []) => {
   const room = heatingSourceRoom(grid, source)
-  if (!room) return []
+  if (!room) return corridorPassages(grid, source, scale, checkpoint, scene)
   let root = grid.index(source)
   if (grid.wall[root] || grid.obstacle[root]) root = room.cells.filter((cell) => !grid.obstacle[cell]).reduce((a, b) => {
     const p = grid.point(a), q = grid.point(b)

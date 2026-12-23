@@ -230,7 +230,7 @@ import {
   type BomRow
 } from './circuit-analysis.js'
 import { circuitDefaults, defaultHasProtectiveConductor } from './circuit-defaults.js'
-import { defaultPvCableForBreaker, type SolarInstallation } from './solar-installation.js'
+import { defaultPvCableForBreaker, solarCableDetails, type SolarInstallation } from './solar-installation.js'
 import { ViewportController } from './controllers/viewport-controller.js'
 import { ToolController } from './controllers/tool-controller.js'
 import { CanvasDocumentController } from './controllers/canvas-document-controller.js'
@@ -1024,6 +1024,7 @@ export class CadleApp extends LiteElement {
         if ('cableType' in payload.connection) electrical.cableType = connection.cableType ?? null
         if ('fireClass' in payload.connection) electrical.cableFireClass = connection.fireClass ?? null
         if ('hasProtectiveConductor' in payload.connection) electrical.hasProtectiveConductor = connection.hasProtectiveConductor ?? null
+        if ('installation' in payload.connection) electrical.cableInstallation = connection.installation ?? null
         if (breaker && Object.keys(electrical).length) {
           const updated = updateSelectionProperties(this.#document.shapes, { electrical },
             { selectedIds: new Set([breaker.id]), selectedId: breaker.id, groupedSelection: false })
@@ -6266,7 +6267,19 @@ export class CadleApp extends LiteElement {
       this.#isKamrailShape(shape) && !shape.hidden && !shape.locked && Math.abs(shape.start.y - shape.end.y) < 0.01)
     const result = await globalThis.cadleShell.requestSolarInstallation({
       rails: rails.map((rail, index) => ({ id: rail.id, label: `Kamrail ${index + 1}${rail.bindingId ? ` · ${rail.bindingId}` : ''}` })),
-      railId: selected?.oneWireRailId, installation: previous
+      railId: selected?.oneWireRailId,
+      installation: previous && previous.kind !== 'panels' && previousBreaker?.electrical
+        ? { ...previous, acCableDetails: solarCableDetails({
+          cableType: previousBreaker.electrical.cableType,
+          customCableType: this.#document.shapes.find((shape): shape is LineShape =>
+            shape.kind === 'line' && shape.sourceLink?.role === 'solar-ac-cable' &&
+            shape.sourceLink.id === previousBreaker.id)?.connection?.customCableType,
+          sectionMm2: previousBreaker.electrical.cableSectionMm2,
+          conductors: previousBreaker.electrical.cableConductors,
+          installation: previousBreaker.electrical.cableInstallation,
+          hasProtectiveConductor: previousBreaker.electrical.hasProtectiveConductor
+        }) }
+        : previous
     })
     if (!result) return
     if (pageKey !== this.#pageKey || project !== this.#project || this.readOnly) {
@@ -6816,6 +6829,7 @@ export class CadleApp extends LiteElement {
       { name: 'shareSmallRooms', label: uiText('Small adjacent rooms', 'Kleine aangrenzende ruimtes'), value: previous.shareSmallRooms ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('May share a circuit', 'Mogen een kring delen') }, { value: 'no', label: uiText('Separate circuits', 'Afzonderlijke kringen') }] },
       { name: 'manifoldSide', label: uiText('Manifold connection side', 'Aansluitzijde verdeler'), value: previous.manifoldSide ?? 'auto', options: [{ value: 'auto', label: uiText('Automatically towards opening', 'Automatisch richting doorgang') }, { value: 'top', label: uiText('Top of plan', 'Bovenkant op plan') }, { value: 'bottom', label: uiText('Bottom of plan', 'Onderkant op plan') }] },
       { name: 'maxCircuitLengthM', label: uiText('Maximum circuit length including connections (m)', 'Maximale kringlengte incl. aansluitingen (m)'), type: 'number', min: 20, max: 300, value: String(previous.design?.maxCircuitLengthM ?? 100), required: true, description: uiText('Only adjust using the selected pipe specifications and hydraulic calculations.', 'Alleen aanpassen volgens het gekozen buisproduct en de hydraulische berekening.') },
+      { name: 'allowanceM', label: uiText('Risers and spare per circuit (m)', 'Opstanden + snijreserve per kring (m)'), type: 'number', min: 0, max: 30, step: .1, value: String(previous.design?.allowanceM ?? ''), description: uiText('Included in the maximum circuit length.', 'Telt mee voor de maximale kringlengte.') },
       ...rooms.map(({ key, label }) => ({ name: key, label: label + uiText(' · circuits', ' · kringen'),
         type: 'number' as const, min: 0, max: 24, step: 1, value: String(previous.roomCircuitCounts?.[key] ?? 0),
         description: uiText('0 = automatic. Fixed counts keep rooms separate.', '0 = automatisch. Vaste aantallen houden ruimtes apart.') })),
@@ -6826,6 +6840,8 @@ export class CadleApp extends LiteElement {
     if (!Number.isInteger(capacity) || capacity < 1 || capacity > 24 || !Number.isFinite(edgeMm) || edgeMm < 0 || edgeMm > 1000) return
     const maxCircuitLengthM = Number(values.maxCircuitLengthM)
     if (!Number.isFinite(maxCircuitLengthM) || maxCircuitLengthM < 20 || maxCircuitLengthM > 300) return
+    const allowanceM = values.allowanceM?.trim() ? Number(values.allowanceM) : undefined
+    if (allowanceM !== undefined && (!Number.isFinite(allowanceM) || allowanceM < 0 || allowanceM > 30)) return
     const profile = readHeatingPipeProfiles().find((p) => p.id === values.profile)
     const settings: AutomaticHeatingSettings = { ...previous, capacity, preferredCapacity: capacity, preferredCircuitLengthM: maxCircuitLengthM,
       roomCircuitCounts: rooms.length ? Object.fromEntries(rooms.filter(({ key }) => Number(values[key]) > 0)
@@ -6833,7 +6849,7 @@ export class CadleApp extends LiteElement {
       connectionMode: values.connectionMode === 'zone' ? 'zone' : 'ports',
       allowExtraCircuit: values.allowExtraCircuit === 'yes', allowLongerCircuits: values.allowLongerCircuits === 'yes', allowWallPassages: values.allowWallPassages === 'yes', edgeMm, heatSourceRoom: values.heatSourceRoom === 'yes', shareSmallRooms: values.shareSmallRooms === 'yes',
       manifoldSide: values.manifoldSide as AutomaticHeatingSettings['manifoldSide'], diameterMm: profile?.diameterMm ?? previous.diameterMm,
-      design: profile ? applyHeatingPipeProfile(profile, previous.design) : { ...previous.design, maxCircuitLengthM } }
+      design: { ...(profile ? applyHeatingPipeProfile(profile, previous.design) : { ...previous.design, maxCircuitLengthM }), allowanceM } }
     if (pending && pending === this.#automaticHeatingRetry) void this.#generateHeatingAt(pending.point, settings, pending.onlyRoom, pending.onlyCircuitId)
     else if (this.#automaticHeatingSettings === previous) { this.#automaticHeatingSettings = settings; this.#render() }
   }

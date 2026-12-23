@@ -171,7 +171,7 @@ test('stores an optional battery and connects it to a separate inverter port in 
           'no PV or AC conductor touches the dedicated battery lead')
       }
     }
-    assert.ok(shapes.some((shape) => shape.kind === 'text' && shape.text === 'Batterij\nMerk\nB10\n10 kWh'))
+    assert.ok(shapes.some((shape) => shape.kind === 'text' && shape.text.startsWith('Batterij\nMerk\nB10\n10 kWh\nDC batterij: AREI:')))
     const saved = sanitizeShapes(cloneShapes(shapes))
     assert.deepEqual(saved.find((shape) => shape.id === battery.id && shape.kind === 'symbol')?.electrical?.solar, config)
     const savedInverter = saved.find((shape): shape is SymbolShape => shape.id === inverter.id && shape.kind === 'symbol')!
@@ -205,10 +205,11 @@ test('dragging a battery repeatedly keeps the DC wire on both terminals without 
   }
 })
 
-test('defaults each PV string to two single-core solar cables, including both sides of DC disconnects', () => {
+test('preserves documented cable details on both sides of each PV string disconnect', () => {
   for (const stringCount of [1, 3]) for (const pvDisconnect of [undefined, 'external'] as const) {
     let id = 0
-    const shapes = sanitizeShapes(buildSolarInstallation({ ...installation, stringCount, pvDisconnect, battery: {} },
+    const shapes = sanitizeShapes(buildSolarInstallation({ ...installation, stringCount, pvDisconnect, battery: {},
+      pvCableDetails: { cableType: 'H1Z2Z2-K', conductors: 2, sectionMm2: 6, installation: 'conduit', hasProtectiveConductor: false } },
       'rail', { x: 1000, y: 1200 }, () => String(++id)))
     const wires = shapes.filter((s): s is LineShape => s.kind === 'line' && s.energySource === 'generator' && s.connection?.cableType === 'H1Z2Z2-K')
     assert.equal(wires.length, stringCount * (pvDisconnect ? 2 : 1))
@@ -219,7 +220,7 @@ test('defaults each PV string to two single-core solar cables, including both si
       assert.equal(wire.connection?.fireClass, undefined)
       assert.equal(wire.energySource, 'generator')
     }
-    assert.ok(shapes.some(s => s.kind === 'text' && s.text.includes('DC per string: 2 × 1 × 6 mm² H1Z2Z2-K')))
+    assert.ok(shapes.some(s => s.kind === 'text' && s.text.includes('DC per string: 2 × 1 × 6 mm² H1Z2Z2-K\nIn buis')))
   }
 })
 
@@ -446,17 +447,17 @@ test('connects actual PV terminals, annotates STC quantities and preserves equip
   assert.match(labels, /2 string\(s\) van 6 panelen/)
   assert.match(labels, /Voc 34.77 V/)
   assert.match(labels, /INV-5000/)
-  assert.match(labels, /nog op te geven/)
+  assert.match(labels, /AREI: ontbreekt\ntype, sectie\naders, plaatsingswijze/)
   assert.doesNotMatch(labels, /PV-kabel AC:|^PV$/m)
   const breaker = shapes.find((shape): shape is SymbolShape => shape.kind === 'symbol' && shape.name === 'PV automaat')!
   const configured = updateSolarInstallationCable(shapes, {
     ...breaker,
-    electrical: { ...breaker.electrical!, cableSectionMm2: 6, cableConductors: 3, cableType: 'XVB' }
+    electrical: { ...breaker.electrical!, cableSectionMm2: 6, cableConductors: 3, cableType: 'XVB', cableInstallation: 'on-wall' }
   })
   const cable = configured.find((shape) => shape.sourceLink?.role === 'solar-ac-cable')
   const cableLabel = configured.find((shape) => shape.sourceLink?.role === 'solar-ac-cable-label')
   assert.equal(cable?.kind === 'line' ? cable.connection?.sectionMm2 : undefined, 6)
-  assert.equal(cableLabel?.kind === 'text' ? cableLabel.text : undefined, '3G6 mm² XVB')
+  assert.equal(cableLabel?.kind === 'text' ? cableLabel.text : undefined, '3G6 mm² XVB\nOp de muur')
   const restored = sanitizeShapes(cloneShapes(configured))
   const restoredCable = restored.find((shape) => shape.sourceLink?.role === 'solar-ac-cable')
   assert.equal(restoredCable?.kind === 'line' ? restoredCable.connection?.labelOwner : undefined, 'solar-installation')
@@ -485,14 +486,14 @@ test('defaults a 32 A PV breaker to 3G4 and lets its cable settings override tha
   const cableLabel = shapes.find((shape) => shape.sourceLink?.role === 'solar-ac-cable-label')
   assert.equal(breaker.electrical?.cableSectionMm2, 4)
   assert.equal(breaker.electrical?.cableConductors, 3)
-  assert.equal(cableLabel?.kind === 'text' ? cableLabel.text : undefined, '3G4 mm²')
+  assert.equal(cableLabel?.kind === 'text' ? cableLabel.text : undefined, '3G4 mm²\nAREI: ontbreekt\ntype, plaatsingswijze')
 
   const adjusted = updateSolarInstallationCable(shapes, {
     ...breaker,
     electrical: { ...breaker.electrical!, cableSectionMm2: 6, cableConductors: 3 }
   })
   const adjustedLabel = adjusted.find((shape) => shape.sourceLink?.role === 'solar-ac-cable-label')
-  assert.equal(adjustedLabel?.kind === 'text' ? adjustedLabel.text : undefined, '3G6 mm²')
+  assert.equal(adjustedLabel?.kind === 'text' ? adjustedLabel.text : undefined, '3G6 mm²\nAREI: ontbreekt\ntype, plaatsingswijze')
 })
 
 test('selects the PV breaker independently and preserves its circuit and cable settings after editing', () => {
@@ -513,7 +514,7 @@ test('selects the PV breaker independently and preserves its circuit and cable s
   assert.equal(restored.bindingId, 'A')
   assert.equal(restored.electrical?.cableSectionMm2, 6)
   assert.equal(restored.symbolTextOverrides?.['rated-current'], 'B32A')
-  assert.equal(label?.kind === 'text' ? label.text : undefined, '5G6 mm² XVB')
+  assert.equal(label?.kind === 'text' ? label.text : undefined, '5G6 mm² XVB\nAREI: ontbreekt\nplaatsingswijze')
   assert.equal(label?.kind === 'text' ? label.rotation : undefined, -90)
 })
 
@@ -603,15 +604,18 @@ test('recognizes a legacy PV wire by both terminals and leaves other leads and e
   }
 })
 
-test('uses the DC pair on both battery leads and labels it once, independent of PV cable choice', () => {
+test('uses the documented DC pair on both battery leads and labels it once', () => {
   for (const disconnect of [undefined, 'integrated', 'external'] as const) {
     let id = 0
-    const shapes = sanitizeShapes(buildSolarInstallation({ ...installation, pvCable: 'PV 4 mm²', battery: { disconnect } },
+    const shapes = sanitizeShapes(buildSolarInstallation({ ...installation, pvCable: 'PV 4 mm²', battery: {
+      disconnect, dcCableDetails: { cableType: 'H1Z2Z2-K', conductors: 2, sectionMm2: 6, installation: 'on-wall' }
+    } },
       'rail', { x: 900, y: 1200 }, () => String(++id)))
     const wires = shapes.filter((s): s is LineShape => s.kind === 'line' && s.energySource === 'mixed' && s.connection?.kind === 'wire' &&
       ['solar-battery-connection', 'solar-dc-disconnect-lead'].includes(s.sourceLink?.role ?? ''))
     assert.equal(wires.length, disconnect ? 2 : 1)
-    assert.equal(wires.filter(w => w.connection?.showLabel).length, 1)
+    assert.equal(wires.filter(w => w.connection?.showLabel).length, 0)
+    assert.equal(shapes.filter(s => s.kind === 'text' && s.text.includes('DC batterij: 2 × 1 × 6 mm² H1Z2Z2-K\nOp de muur')).length, 1)
     for (const wire of wires) {
       assert.equal(wire.connection?.cableType, 'H1Z2Z2-K')
       assert.equal(wire.connection?.conductors, 2)

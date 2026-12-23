@@ -145,6 +145,33 @@ const segmentIndex = (segments: readonly { a: Point; b: Point }[], reach: number
   }
 }
 
+/** Wind a single counterflow spiral around a rectangular island. Bounds
+ * describe allowed centre lines. Stop the inward offsets at the island,
+ * not at the middle of its footprint. Keep both tails on the north edge. */
+export function annularHeatingSpiral(outer: Bounds, hole: Bounds, pitch: number, radius: number, diameter: number, mirror = false): Point[] | undefined {
+  const left = hole.x - outer.x, top = hole.y - outer.y
+  const right = outer.width - hole.width - left, bottom = outer.height - hole.height - top
+  const gaps = [left, top, right, bottom]
+  if (!(pitch > 0) || Math.min(...gaps) <= 0 || hole.width < 2 * radius || hole.height < 2 * radius) return
+  // Use the same winding count on every side, with the original requested
+  // pitch as a target. Very eccentric islands need separate field splits.
+  const count = Math.round(gaps.reduce((sum, gap) => sum + gap, 0) / (4 * pitch))
+  if (!Number.isFinite(count) || count < 2 || count > 200 ||
+    gaps.some(gap => gap / count < radius + diameter / 2 || gap / count > pitch * 1.35)) return
+  const dx = (mirror ? right : left) / count, opposite = (mirror ? left : right) / count
+  const point = (x: number, y: number) => ({ x: outer.x + (mirror ? outer.width - x : x), y: outer.y + y })
+  const arms = [[point(0, 0)], [point(dx, 0)]]
+  for (let i = 0; i <= count; i++) {
+    const far = outer.width - i * opposite, low = outer.height - i * bottom / count, high = i * top / count
+    // Both arms finish at the same abscissa, over the top of the island.
+    // The widened return needs a straight approach on both sides.
+    const turn = Math.min(i + 2, count + 1) * dx
+    if (far - turn < 2 * radius) return
+    arms[i % 2].push(point(i * dx, low), point(far, low), point(far, high), point(turn, high))
+  }
+  return [...arms[0], ...arms[1].reverse()]
+}
+
 /** Both callers get the same rounded geometry and the same rejection rules.
  * An unsuccessful area never turns into extra, unrequested circuits. */
 const buildHeatingAreaLoopVariants = (area: HeatingArea, settings: HeatingAreaSettings, scale: number,
@@ -286,6 +313,24 @@ const buildHeatingAreaLoopVariants = (area: HeatingArea, settings: HeatingAreaSe
     return [best, ...[...entries.values()]
       .filter((loop) => physicalEntryKey(loop.points) !== bestKey && loop.gapRatio <= Math.max(.02, best!.gapRatio + .001))
       .sort((a, b) => patternRank(a) - patternRank(b) || entryDistance(a.points) - entryDistance(b.points))]
+  }
+  if (initial.boundaries.length === 2 && initial.boundaries.every(ring => ring.length === 4 &&
+    ring.every((p, i) => p.x === ring[(i + 1) % 4].x || p.y === ring[(i + 1) % 4].y))) {
+    const outer = initial.boundaries.find(ring => signedArea(ring) > 0)
+    const hole = initial.boundaries.find(ring => signedArea(ring) < 0)
+    if (outer && hole) for (const transpose of [false, true]) for (const flip of [false, true]) {
+      const bounds = (ring: Point[]) => heatingAreaBounds({ entry: area.entry, boundaries: [ring.map(({ x, y }) => {
+        const [u, v] = transpose ? [y, x] : [x, y]
+        return { x: u, y: flip ? -v : v }
+      })] })
+      for (const mirror of [false, true]) {
+        const raw = annularHeatingSpiral(bounds(outer), bounds(hole), pitch, radius, diameter, mirror)
+        if (raw) evaluate(raw.map(({ x, y }) => {
+          const v = flip ? -y : y
+          return transpose ? { x: v, y: x } : { x, y: v }
+        }), 'spiral')
+      }
+    }
   }
   // Rectangles retain the established, audited centre turn. Irregular areas
   // use complete inset outlines, rather than independent rectangle fragments.

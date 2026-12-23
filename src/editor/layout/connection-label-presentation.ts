@@ -1,5 +1,5 @@
 import type { ElectricalConnection } from '../model/electrical-connection.js'
-import { cableLabelText, withCableFireClass } from '../model/cable-designation.js'
+import { cableLabelText, solarCableLabel, withCableFireClass } from '../model/cable-designation.js'
 import type { Shape, TextShape } from '../model/types.js'
 import { CABLE_LABEL_LIFT } from './protection-label-layout.js'
 import { PAPER_WORLD_UNITS_PER_MM } from '../constants.js'
@@ -38,8 +38,24 @@ export const presentConnectionLabels = (shapes: readonly Shape[]): Shape[] => {
     const ownerKey = key(shape, shape.connection.labelOwner)
     if (!owners.has(ownerKey) || shape.connection.name) owners.set(ownerKey, shape.connection)
   }
+  const solarSymbols = new Map(shapes.flatMap(shape => shape.kind === 'symbol' && shape.electrical?.solar
+    ? [[shape.id, shape.electrical.solar] as const] : []))
   return shapes.map((shape) => {
+    if (shape.kind === 'line' && shape.sourceLink?.role === 'solar-inverter-to-panels' &&
+      shape.connection && !shape.connection.solarDc) {
+      return { ...shape, connection: { ...shape.connection, solarDc: true } }
+    }
     if (shape.kind !== 'text') return shape
+    const role = shape.sourceLink?.role
+    if ((role === 'solar-panel-description' || role === 'solar-battery-description') && !shape.text.includes('AREI:')) {
+      const solar = solarSymbols.get(shape.sourceLink!.id)
+      const details = role === 'solar-panel-description'
+        ? solar && solar.kind !== 'inverter' ? solar.pvCableDetails : undefined
+        : solar && solar.kind !== 'panels' ? solar.battery?.dcCableDetails : undefined
+      if (solar && !details) {
+        return { ...shape, text: `${shape.text}\nAREI: controleer DC-type,\nsectie, aders en plaatsingswijze` }
+      }
+    }
     const owner = shape.sourceLink?.role === 'cable-section' ? 'circuit'
       : shape.sourceLink?.role === 'incoming-cable-label' ? 'topology'
       : shape.sourceLink?.role === 'meter-cable-label' ? 'meter'
@@ -48,12 +64,10 @@ export const presentConnectionLabels = (shapes: readonly Shape[]): Shape[] => {
     if (!owner) return shape
     const connection = owners.get(key(shape, owner))
     if (!connection) return shape
-    const text = connection.name?.trim() ? withCableFireClass(connection.name.trim(), connection.fireClass)
+    const text = owner === 'solar' ? `PV-kabel AC:\n${solarCableLabel(connection)}`
+      : owner === 'solar-installation' ? solarCableLabel(connection)
+      : connection.name?.trim() ? withCableFireClass(connection.name.trim(), connection.fireClass)
       : shape.sourceLink?.role === 'meter-cable-label' ? meterCableLabel(connection)
-      : owner === 'solar' ? `PV-kabel:\n${connection.conductors && connection.sectionMm2 && connection.cableType && connection.cableType !== 'none'
-        ? cableLabelText(connection) : 'nog op te geven'}`
-      : owner === 'solar-installation' ? connection.conductors && connection.sectionMm2
-        ? cableLabelText(connection) : 'nog op te geven'
       : owner === 'topology' ? cableLabelText(connection, 'x') : cableLabelText(connection)
     const hidden = connection.showLabel === false
     return shape.text === text && Boolean(shape.hidden) === hidden ? shape : { ...shape, text, hidden }

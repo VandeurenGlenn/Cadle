@@ -7,10 +7,10 @@ import { paperTextScale } from './page-layout.js'
 import { protectionDescriptionLayout } from './protection-label-layout.js'
 import { setProtectionDescription } from './protection-descriptions.js'
 import { spaceOneWireTopologyAnnotations } from './onewire-topology-annotations.js'
-import { meterCableLabel } from './connection-label-presentation.js'
+import { meterCableLabel, presentConnectionLabels } from './connection-label-presentation.js'
 import { assessOneWireCapacity } from '../onewire-capacity.js'
 import { DEFAULT_RCD_TYPE, isRcdType, neutralPositionForManufacturer, phaseConfigurationLabelForPoles, rcdTypeFromLabel, rcdTypeLabel } from '../model/electrical.js'
-import { SOLAR_DC_CABLE, defaultPvCableForBreaker } from '../solar-installation.js'
+import { defaultPvCableForBreaker } from '../solar-installation.js'
 
 const KWH_PATH = 'symbols/Consumption appliances/kWh meter.svg'
 const RCD_PATH = 'symbols/Protection devices/Residual-current circuit breaker.svg'
@@ -112,7 +112,7 @@ export const buildOneWireTopology = (
         ...(role !== 'secondary-busbar' ? { connection: role === 'solar-breaker-to-inverter'
           ? { kind: 'cable' as const, ...(solarCable ?? {}), labelOwner: 'solar' as const, showLabel: true }
           : role === 'solar-inverter-to-panels'
-          ? { kind: 'wire' as const, ...SOLAR_DC_CABLE, showLabel: true }
+          ? { kind: 'wire' as const, solarDc: true, showLabel: true }
           : role === 'grid-incoming' && plan.incomingCable
           ? { kind: 'cable' as const, ...plan.incomingCable, labelOwner: 'topology' as const, showLabel: true }
           : role === 'incoming'
@@ -595,5 +595,5 @@ export const buildOneWireTopology = (
     shapes.push(panels)
   }
 
-  return spaceOneWireTopologyAnnotations(shapes)
+  return spaceOneWireTopologyAnnotations(presentConnectionLabels(shapes))
 }

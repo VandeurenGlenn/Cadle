@@ -1,6 +1,6 @@
 import { connectionName } from '../../ui/connection-name.js'
 import { uiText } from '../../preferences/language.js'
-import { CABLE_TYPES, cableTypeLabel } from '../../editor/model/cable-designation.js'
+import { CABLE_TYPES, CABLE_INSTALLATION_LABELS, cableTypeLabel } from '../../editor/model/cable-designation.js'
 import type { RoomLabelData } from '../../editor/room-labels.js'
 import { LiteElement, html, customElement, property, query } from '@vandeurenglenn/lite'
 import { live } from 'lit/directives/live.js'
@@ -697,7 +697,7 @@ export class ObjectPane extends LiteElement {
             this._customCableSection = selected === 'custom'
             if (selected !== 'custom') onChange(selected)
           }}>
-          ${electrical ? html`<option value="" ?selected=${!custom && value === undefined}>${this._selectionCount > 1 ? uiText('Mixed / unspecified', 'Verschillend / niet ingesteld') : uiText('Not set', 'Niet ingesteld')}</option>` : ''}
+          <option value="" ?selected=${!custom && value === undefined}>${this._selectionCount > 1 ? uiText('Mixed / unspecified', 'Verschillend / niet ingesteld') : uiText('Not set', 'Niet ingesteld')}</option>
           ${CABLE_SECTION_OPTIONS.map((section) => html`
             <option value=${String(section)} ?selected=${!custom && value === section}>${String(section).replace('.', ',')} mm²</option>
           `)}
@@ -762,11 +762,14 @@ export class ObjectPane extends LiteElement {
         </label>
         ${conductor ? html`
           <div class="native-row">
-            ${this.#renderCableSection(connection.sectionMm2 ?? 2.5,
+            ${this.#renderCableSection(connection.sectionMm2,
               (value) => this.#updateConnection({ sectionMm2: value ? Number(value) : undefined }))}
             <label><span class="native-label">${uiText('Number of conductors', 'Aantal geleiders')}</span>
-              <input class="native-input" type="number" min="1" max="1000" step="1" .value=${String(connection.conductors ?? 1)}
-                @change=${(event: Event) => { const value = Number((event.target as HTMLInputElement).value); if (Number.isInteger(value) && value > 0) this.#updateConnection({ conductors: value }) }} />
+              <input class="native-input" type="number" min="1" max="1000" step="1" .value=${String(connection.conductors ?? '')}
+                @change=${(event: Event) => {
+                  const input = event.target as HTMLInputElement
+                  if (input.reportValidity()) this.#updateConnection({ conductors: input.value ? input.valueAsNumber : undefined })
+                }} />
             </label>
           </div>
           <label><span class="native-label">${uiText('Cable / wire type', 'Kabel-/draadtype')}</span>
@@ -775,7 +778,22 @@ export class ObjectPane extends LiteElement {
               ${['none', ...CABLE_TYPES].map((type) => html`<option value=${type} ?selected=${(connection.cableType ?? 'none') === type}>${type === 'none' ? uiText('None', 'Geen') : type === 'other' ? uiText('Other', 'Ander') : cableTypeLabel({ cableType: type })}</option>`)}
             </select>
           </label>
+          ${(connection.solarDc || connection.labelOwner === 'solar' || connection.labelOwner === 'solar-installation') && connection.cableType === 'other'
+            ? html`<label><span class="native-label">${uiText('Custom cable type', 'Eigen kabeltype')}</span>
+                <input class="native-input" .value=${connection.customCableType ?? ''}
+                  @change=${(event: Event) => this.#updateConnection({ customCableType: (event.target as HTMLInputElement).value })} />
+              </label>` : ''}
           ${this.#renderCableFireClass(connection.fireClass ?? '', (fireClass) => this.#updateConnection({ fireClass }))}
+          <label><span class="native-label">${uiText('Installation method', 'Plaatsingswijze')}</span>
+            <select class="native-select"
+              @change=${(event: Event) => this.#updateConnection({
+                installation: ((event.target as HTMLSelectElement).value || undefined) as ElectricalConnection['installation']
+              })}>
+              <option value="" ?selected=${!connection.installation}>${uiText('Not specified', 'Niet opgegeven')}</option>
+              ${Object.entries(CABLE_INSTALLATION_LABELS).map(([value, label]) => html`<option value=${value}
+                ?selected=${connection.installation === value}>${label}</option>`)}
+            </select>
+          </label>
           <label class="native-check"><input type="checkbox" .checked=${connection.hasProtectiveConductor ?? false}
             @change=${(event: Event) => this.#updateConnection({ hasProtectiveConductor: (event.target as HTMLInputElement).checked })} /> ${uiText('With protective conductor (G)', 'Met beschermingsgeleider (G)')}</label>
         ` : ''}

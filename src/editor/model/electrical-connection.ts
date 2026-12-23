@@ -1,7 +1,7 @@
-import { isCableType, cableLabelText, cableTypeLabel, sanitizeCableFireClass, withCableFireClass } from './cable-designation.js'
+import { CABLE_INSTALLATION_LABELS, isCableType, isCableInstallation, cableLabelText, cableTypeLabel, sanitizeCableFireClass, solarCableLabel, withCableFireClass } from './cable-designation.js'
 export { cableLabelText } from './cable-designation.js'
 import type { LineShape, Point } from './types.js'
-import type { ElectricalCableType } from './electrical.js'
+import type { ElectricalCableType, ElectricalCableInstallation } from './electrical.js'
 import { PAPER_WORLD_UNITS_PER_MM } from '../constants.js'
 import { paperTextLineHeight, paperTextWidth, wrapPaperText } from '../layout/paper-text-layout.js'
 
@@ -13,7 +13,10 @@ export type ElectricalConnection = {
   sectionMm2?: number
   fireClass?: string
   cableType?: ElectricalCableType
+  customCableType?: string
   hasProtectiveConductor?: boolean
+  installation?: ElectricalCableInstallation
+  solarDc?: boolean
   showLabel?: boolean
   offsetMm?: number
   labelOwner?: 'circuit' | 'topology' | 'meter' | 'solar' | 'solar-installation'
@@ -56,7 +59,11 @@ export const sanitizeConnection = (value: unknown): ElectricalConnection | undef
   if (typeof raw.conductors === 'number' && Number.isInteger(raw.conductors) && raw.conductors > 0 && raw.conductors <= 1000) result.conductors = raw.conductors
   if (typeof raw.sectionMm2 === 'number' && Number.isFinite(raw.sectionMm2) && raw.sectionMm2 > 0 && raw.sectionMm2 <= 10000) result.sectionMm2 = raw.sectionMm2
   if (raw.cableType === 'none' || isCableType(raw.cableType)) result.cableType = raw.cableType
+  if (typeof raw.customCableType === 'string' && raw.customCableType.trim())
+    result.customCableType = raw.customCableType.trim().replace(/\s+/g, ' ').slice(0, 80)
   if (typeof raw.hasProtectiveConductor === 'boolean') result.hasProtectiveConductor = raw.hasProtectiveConductor
+  if (isCableInstallation(raw.installation)) result.installation = raw.installation
+  if (raw.solarDc === true) result.solarDc = true
   if (typeof raw.showLabel === 'boolean') result.showLabel = raw.showLabel
   if (raw.labelOwner === 'circuit' || raw.labelOwner === 'topology' || raw.labelOwner === 'meter' ||
     raw.labelOwner === 'solar' || raw.labelOwner === 'solar-installation') {
@@ -72,10 +79,14 @@ export const sanitizeConnection = (value: unknown): ElectricalConnection | undef
 
 export const connectionLabel = (connection: ElectricalConnection): string => {
   if (connection.showLabel === false) return ''
-  if (connection.name?.trim()) return withCableFireClass(connection.name.trim(), connection.kind === 'wire' || connection.kind === 'cable' ? connection.fireClass : undefined)
-  if (connection.kind === 'cable' || (connection.kind === 'wire' && connection.cableType === 'H1Z2Z2-K')) return cableLabelText(connection)
-  if (connection.kind === 'wire') return `${(connection.conductors ?? 1) > 1 ? `${connection.conductors} × ` : ''}${connection.sectionMm2 ?? 2.5} mm²${cableTypeLabel(connection) ? ` ${cableTypeLabel(connection)}` : ''}`
-  return ''
+  if (connection.solarDc) return solarCableLabel(connection)
+  const designation = connection.name?.trim()
+    ? withCableFireClass(connection.name.trim(), connection.kind === 'wire' || connection.kind === 'cable' ? connection.fireClass : undefined)
+    : connection.kind === 'cable' || (connection.kind === 'wire' && connection.cableType === 'H1Z2Z2-K') ? cableLabelText(connection)
+    : connection.kind === 'wire'
+      ? `${(connection.conductors ?? 1) > 1 ? `${connection.conductors} × ` : ''}${connection.sectionMm2 ?? 2.5} mm²${cableTypeLabel(connection) ? ` ${cableTypeLabel(connection)}` : ''}`
+      : ''
+  return [designation, connection.installation && CABLE_INSTALLATION_LABELS[connection.installation]].filter(Boolean).join('\n')
 }
 
 /** Real conductor segments, shared by drawing, snapping and connectivity. */

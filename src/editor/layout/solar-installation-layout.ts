@@ -5,9 +5,10 @@ import { ONE_WIRE_PROTECTION_RAIL_GAP, oneWireSymbolScaleFor, oneWireSymbolStrok
 import { paperTextScale } from './page-layout.js'
 import { ONE_WIRE_CONDUCTOR_STROKE_WIDTH } from '../constants.js'
 import { isOneWireRailShape } from './onewire-regeneration.js'
-import { circuitDefaults, defaultHasProtectiveConductor } from '../circuit-defaults.js'
+import { defaultHasProtectiveConductor } from '../circuit-defaults.js'
 import { presentConnectionLabels } from './connection-label-presentation.js'
 import { PROTECTION_TEXT_SIZE, PROTECTION_TEXT_WEIGHT } from './protection-label-layout.js'
+import { solarCableLabel } from '../model/cable-designation.js'
 
 // Older drawings store direct DC leads without a device link or cable type.
 export const applyLegacySolarDcDefaults = (shapes: Shape[]): Shape[] => {
@@ -37,10 +38,10 @@ export const applyLegacySolarDcDefaults = (shapes: Shape[]): Shape[] => {
   if ((!panelPorts.length || !inverterPorts.length) && (!batteryPorts.length || !storageInputs.length)) return shapes
   const touches = (ports: Point[], point: Point) => ports.some(p => Math.hypot(p.x - point.x, p.y - point.y) < 0.01)
   return shapes.map(shape => {
-    if (shape.kind !== 'line' || shape.hidden || shape.locked) return shape
+    if (shape.kind !== 'line' || shape.hidden || shape.locked || shape.groupId?.startsWith('solar-installation-')) return shape
     const storage = shape.sourceLink?.role === 'solar-battery-connection' ||
       (!shape.sourceLink && shape.energyFlow === 'bidirectional' && shape.energySource === 'mixed')
-    if (!storage && (shape.sourceLink || shape.groupId?.startsWith('solar-installation-') ||
+    if (!storage && (shape.sourceLink ||
       shape.energySource !== 'generator')) return shape
     const source = storage ? batteryPorts : panelPorts
     const input = storage ? storageInputs : inverterPorts
@@ -62,12 +63,13 @@ export const buildSolarInstallation = (
 ): Shape[] => {
   const groupId = `solar-installation-${nextId()}`
   const shapes: Shape[] = []
-  const pvCable = installation.kind === 'inverter' ? undefined : installation.pvCable?.trim() || SOLAR_DC_LABEL
+  const pvDetails = installation.kind === 'inverter' ? undefined : installation.pvCableDetails
+  const pvCable = installation.kind === 'inverter' ? undefined : installation.pvCable?.trim()
   const stringWire = { kind: 'wire' as const, showLabel: false,
-    ...(pvCable === SOLAR_DC_LABEL ? SOLAR_DC_CABLE : { name: pvCable }) }
-  const batteryCable = (installation.kind !== 'panels' && installation.battery?.dcCable?.trim()) || SOLAR_DC_LABEL
-  const batteryWire = { kind: 'wire' as const, showLabel: batteryCable === SOLAR_DC_LABEL,
-    ...(batteryCable === SOLAR_DC_LABEL ? SOLAR_DC_CABLE : { name: batteryCable }) }
+    ...pvDetails }
+  const battery = installation.kind === 'panels' ? undefined : installation.battery
+  const batteryWire = { kind: 'wire' as const, showLabel: false,
+    ...battery?.dcCableDetails }
   const production = { energyFlow: 'reverse', energySource: 'generator' } as const
   const acFlow = installation.kind !== 'panels' && installation.battery
     ? { energyFlow: 'bidirectional', energySource: 'mixed' } as const : production
@@ -99,10 +101,8 @@ export const buildSolarInstallation = (
       connection: vertical ? { ...stringWire } : { ...batteryWire, showLabel: false },
       sourceLink: { kind: 'device', id: device.id, role: 'solar-dc-disconnect-lead' } })
   }
-  const dcDetails = (cable?: string, disconnect?: string) => [
-    cable ? `DC: ${cable}` : '',
+  const dcDisconnectLabel = (disconnect?: string) =>
     disconnect ? `DC-scheider ${disconnect === 'integrated' ? 'geïntegreerd' : 'extern'}` : ''
-  ]
   const add = (path: string, name: string, description: string, quantity?: string,
     separateStrings = false, skipOutgoing = false) => {
     const scale = name === 'Zonnepanelen' ? 2.4 : oneWireSymbolScaleFor(path) ?? 1.35
@@ -111,17 +111,21 @@ export const buildSolarInstallation = (
       strokeWidth: oneWireSymbolStrokeWidthFor(path, scale),
       position: { x: 0, y: 0 },
       // The AREI bidirectional symbol has AC at the top, the PV inverter has DC there.
-      ...(name === 'Omvormer' && direction === (installation.kind !== 'panels' && installation.battery ? 'top' : 'bottom')
+      ...(name === 'Omvormer' && direction === (battery ? 'top' : 'bottom')
         ? { rotation: 180 } : {}),
       electrical: { role: 'load', oneWireEligible: true, solar: installation }
     }
     if (/Automaat\.svg$/.test(path) && installation.kind !== 'panels') {
       const defaultCable = defaultPvCableForBreaker(installation.breakerCurrentA)
+      const cable = installation.acCableDetails
       shape.electrical = { ...shape.electrical!, role: 'protection', breakerCurrentA: installation.breakerCurrentA,
         breakerCurve: 'C', poles: installation.phases === 3 ? 4 : 2,
         phaseConfiguration: installation.phases === 3 ? 'L1+L2+L3+N' : 'L1+N',
-        ...(defaultCable ? { cableConductors: defaultCable.conductors, cableSectionMm2: defaultCable.sectionMm2,
-          hasProtectiveConductor: true, cableType: 'none' as const } : {}) }
+        ...(cable ? { cableConductors: cable.conductors, cableSectionMm2: cable.sectionMm2,
+          cableType: cable.cableType, cableInstallation: cable.installation,
+          hasProtectiveConductor: cable.hasProtectiveConductor }
+          : defaultCable ? { cableConductors: defaultCable.conductors, cableSectionMm2: defaultCable.sectionMm2,
+            hasProtectiveConductor: true, cableType: 'none' as const } : {}) }
       shape.symbolTextOverrides = { 'rated-current': `C${installation.breakerCurrentA}A`,
         poles: `${shape.electrical.poles}P`, phase: '', 'residual-current': '' }
     }
@@ -147,7 +151,8 @@ export const buildSolarInstallation = (
         id: nextId(), kind: 'line', start: { ...connection }, end: placed.connection, groupId, oneWireRailId: railId,
         strokeWidth: ONE_WIRE_CONDUCTOR_STROKE_WIDTH,
         connection: solarCable
-          ? { kind: 'cable', labelOwner: 'solar-installation', showLabel: true }
+          ? { kind: 'cable', labelOwner: 'solar-installation', showLabel: true,
+            ...installation.acCableDetails }
           : name === 'Zonnepanelen' ? { ...stringWire } : { kind: 'wire', showLabel: false },
         ...(solarCable ? { sourceLink: { kind: 'device' as const, id: solarBreakerId, role: 'solar-ac-cable' } } : {}),
         ...(name === 'Zonnepanelen' ? production : acFlow)
@@ -155,7 +160,7 @@ export const buildSolarInstallation = (
       shapes.push(cable)
       if (solarCable) {
         const cableLabel = text(
-          'nog op te geven',
+          'AREI: kabelgegevens ontbreken',
           connection.x + 36,
           Math.max(connection.y, placed.connection.y) - 24
         )
@@ -204,7 +209,9 @@ export const buildSolarInstallation = (
       : counts.map((count, index) => `String ${index + 1}: ${count} panelen`).join('\n')
     const firstPanel = add('symbols/Photovoltaic devices (≠AREI)/Solar panel.svg', 'Zonnepanelen',
       [panel.manufacturer, panel.model, strings,
-        ...solarElectricalLines(panel), `DC per string: ${pvCable}`, ...dcDetails(undefined, installation.pvDisconnect)].filter(Boolean).join('\n'),
+        ...solarElectricalLines(panel), `DC per string: ${solarCableLabel({
+          ...stringWire, name: !pvDetails?.cableType && pvCable !== SOLAR_DC_LABEL ? pvCable : undefined
+        })}`, dcDisconnectLabel(installation.pvDisconnect)].filter(Boolean).join('\n'),
       `${installation.panelCount} x ${panel.powerWp} Wp = ${Number(total.toFixed(3))} kWp`, separateStrings)
     if (separateStrings && firstPanel) {
       const inverter = shapes.find((shape): shape is SymbolShape => shape.kind === 'symbol' && shape.name === 'Omvormer')
@@ -241,14 +248,14 @@ export const buildSolarInstallation = (
     const inverterPort = oneWireSymbolConnectionAnchors(inverter).find((anchor) => anchor.side === 'left')!.point
     const path = 'symbols/Photovoltaic devices (≠AREI)/Battery bank.svg'
     const scale = oneWireSymbolScaleFor(path)!
-    const battery: SymbolShape = {
+    const batterySymbol: SymbolShape = {
       id: nextId(), kind: 'symbol', path, name: 'Batterij', scale, groupId,
       ...(railId ? { oneWireRailId: railId } : {}),
       strokeWidth: oneWireSymbolStrokeWidthFor(path, scale),
       position: { x: 0, y: 0 },
       electrical: { role: 'load', oneWireEligible: true, solar: installation }
     }
-    const placed = positionOneWireSymbolForConnection(battery, inverterPort, 'left', undefined, 110)
+    const placed = positionOneWireSymbolForConnection(batterySymbol, inverterPort, 'left', undefined, 110)
     // Keep storage on the inverter's lateral port, outside the PV string routes.
     dcBranch({
       id: nextId(), kind: 'line', start: inverterPort, end: placed.connection, groupId, oneWireRailId: railId,
@@ -264,21 +271,43 @@ export const buildSolarInstallation = (
       installation.battery.chargeKW ? `Laden max. ${installation.battery.chargeKW} kW` : '',
       installation.battery.dischargeKW ? `Ontladen max. ${installation.battery.dischargeKW} kW` : '',
       installation.battery.nominalVoltageV ? `${installation.battery.nominalVoltageV} V DC nom.` : '',
-      ...dcDetails(batteryWire.showLabel ? undefined : batteryCable, installation.battery.disconnect)].filter(Boolean).join('\n')
+      `DC batterij: ${solarCableLabel({
+        ...batteryWire,
+        name: !batteryWire.cableType && installation.battery.dcCable !== SOLAR_DC_LABEL ? installation.battery.dcCable : undefined
+      })}`, dcDisconnectLabel(installation.battery.disconnect)].filter(Boolean).join('\n')
     shapes.push({ ...text(description, bounds.x - 24, bounds.y + 20), textAnchor: 'end',
       sourceLink: { kind: 'device', id: placed.symbol.id, role: 'solar-battery-description' } })
   }
   const solarBreaker = shapes.find((shape): shape is SymbolShape =>
     shape.kind === 'symbol' && shape.name === 'PV automaat')
-  return solarBreaker ? updateSolarInstallationCable(shapes, solarBreaker) : shapes
+  const result = solarBreaker ? updateSolarInstallationCable(shapes, solarBreaker) : presentConnectionLabels(shapes)
+  return result.map(shape => {
+    if (shape.kind !== 'text' || shape.sourceLink?.role !== 'solar-ac-cable-label') return shape
+    const bounds = oneWireLayoutBounds(shape)
+    const cable = result.find((candidate): candidate is LineShape =>
+      candidate.kind === 'line' && candidate.sourceLink?.role === 'solar-ac-cable')
+    if (!cable) return shape
+    const top = Math.min(cable.start.y, cable.end.y)
+    const bottom = Math.max(cable.start.y, cable.end.y)
+    const dy = (top + bottom) / 2 - (bounds.y + bounds.height / 2)
+    const rightmostDevice = Math.max(cable.start.x, ...result.flatMap(candidate => {
+      if (candidate.kind !== 'symbol') return []
+      const body = oneWireLayoutBounds(candidate)
+      return body.y < bounds.y + dy + bounds.height && body.y + body.height > bounds.y + dy
+        ? [body.x + body.width] : []
+    }))
+    const dx = Math.max(0, rightmostDevice + 16 - bounds.x)
+    return { ...shape, position: { x: shape.position.x + dx, y: shape.position.y + dy } }
+  })
 }
 
 export const updateSolarInstallationCable = (shapes: readonly Shape[], breaker: SymbolShape): Shape[] => {
   const electrical = breaker.electrical
-  const defaults = circuitDefaults(electrical?.circuitType)
-  const defaultCable = defaultPvCableForBreaker(electrical?.breakerCurrentA)
+  const solar = electrical?.solar
+  const explicitCable = solar && solar.kind !== 'panels' && solar.acCableDetails
+  const defaultCable = explicitCable ? undefined : defaultPvCableForBreaker(electrical?.breakerCurrentA)
   const sectionMm2 = electrical?.cableSectionMm2 ?? defaultCable?.sectionMm2
-  const conductors = sectionMm2 ? electrical?.cableConductors ?? defaultCable?.conductors ?? defaults.cableConductors : undefined
+  const conductors = electrical?.cableConductors ?? defaultCable?.conductors
   return presentConnectionLabels(shapes.map((shape) => {
     if (shape.kind === 'symbol' && shape.groupId === breaker.groupId &&
       shape.electrical?.solar && shape.electrical.solar.kind !== 'panels' &&
@@ -294,11 +323,11 @@ export const updateSolarInstallationCable = (shapes: readonly Shape[], breaker: 
         ...shape.connection,
         conductors,
         sectionMm2,
-        cableType: sectionMm2 ? electrical?.cableType ?? (defaultCable ? 'none' : defaults.cableType) : undefined,
-        fireClass: sectionMm2 ? electrical?.cableFireClass : undefined,
-        hasProtectiveConductor: sectionMm2
-          ? electrical?.hasProtectiveConductor ?? defaultHasProtectiveConductor(conductors)
-          : undefined
+        cableType: electrical?.cableType,
+        customCableType: electrical?.cableType === 'other' ? shape.connection.customCableType : undefined,
+        installation: electrical?.cableInstallation,
+        fireClass: electrical?.cableFireClass,
+        hasProtectiveConductor: electrical?.hasProtectiveConductor ?? defaultHasProtectiveConductor(conductors)
       }
     }
   }))
@@ -307,12 +336,14 @@ export const updateSolarInstallationCable = (shapes: readonly Shape[], breaker: 
 export const preserveSolarBreakerSettings = (shapes: Shape[], previous?: SymbolShape): Shape[] => {
   const breaker = shapes.find((shape): shape is SymbolShape => shape.kind === 'symbol' && shape.name === 'PV automaat')
   if (!breaker || !previous?.electrical || !breaker.electrical) return shapes
+  const solar = breaker.electrical.solar
+  const explicitCable = solar && solar.kind !== 'panels' && solar.acCableDetails
   const electrical = { ...previous.electrical, ...breaker.electrical,
-    cableConductors: previous.electrical.cableConductors,
-    cableSectionMm2: previous.electrical.cableSectionMm2,
-    cableType: previous.electrical.cableType,
+    cableConductors: explicitCable ? explicitCable.conductors : previous.electrical.cableConductors,
+    cableSectionMm2: explicitCable ? explicitCable.sectionMm2 : previous.electrical.cableSectionMm2,
+    cableType: explicitCable ? explicitCable.cableType : previous.electrical.cableType,
     cableFireClass: previous.electrical.cableFireClass,
-    hasProtectiveConductor: previous.electrical.hasProtectiveConductor,
+    hasProtectiveConductor: explicitCable ? explicitCable.hasProtectiveConductor : previous.electrical.hasProtectiveConductor,
     breakerCurve: previous.electrical.breakerCurve ?? breaker.electrical.breakerCurve }
   const restored: SymbolShape = {
     ...breaker, electrical,

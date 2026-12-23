@@ -78,9 +78,10 @@ test('draws the solar branch beside the residual-breaker path after the main dif
   assert.ok(roles.has('solar-breaker'))
   assert.ok(roles.has('solar-panels'))
   const dc = shapes.find(s => s.sourceLink?.role === 'solar-inverter-to-panels')
-  assert.ok(dc?.kind === 'line' && dc.connection?.cableType === 'H1Z2Z2-K')
-  assert.equal(dc.connection.conductors, 2)
-  assert.equal(dc.connection.sectionMm2, 6)
+  assert.ok(dc?.kind === 'line' && dc.connection?.solarDc)
+  assert.equal(dc.connection.cableType, undefined)
+  assert.equal(dc.connection.conductors, undefined)
+  assert.equal(dc.connection.sectionMm2, undefined)
   assert.ok(roles.has('solar-cable-label'))
   assert.ok(roles.has('residual-to-rail'))
   assert.ok(roles.has('residual-outgoing'))
@@ -283,7 +284,7 @@ test('shows a PV cable placeholder or its supplied designation beside the invert
   )
   const missingLabel = missing.find((shape) => shape.sourceLink?.role === 'solar-cable-label')
   const missingConnection = missing.find((shape) => shape.sourceLink?.role === 'solar-breaker-to-inverter')
-  assert.equal(missingLabel?.kind === 'text' ? missingLabel.text : undefined, 'PV-kabel:\nnog op te geven')
+  assert.equal(missingLabel?.kind === 'text' ? missingLabel.text : undefined, 'PV-kabel AC:\nAREI: ontbreekt\ntype, sectie\naders, plaatsingswijze')
   assert.equal(missingConnection?.kind === 'line' ? missingConnection.connection?.labelOwner : undefined, 'solar')
 
   const specified = buildOneWireTopology(
@@ -291,7 +292,7 @@ test('shows a PV cable placeholder or its supplied designation beside the invert
       solarCable: { conductors: 3, sectionMm2: 4, cableType: 'XVB' } }, rail, ids()
   )
   const specifiedLabel = specified.find((shape) => shape.sourceLink?.role === 'solar-cable-label')
-  assert.equal(specifiedLabel?.kind === 'text' ? specifiedLabel.text : undefined, 'PV-kabel:\n3G4 mm² XVB')
+  assert.equal(specifiedLabel?.kind === 'text' ? specifiedLabel.text : undefined, 'PV-kabel AC:\n3G4 mm² XVB\nAREI: ontbreekt\nplaatsingswijze')
 })
 
 test('uses the 3G4 cable default for a 32 A PV breaker', () => {
@@ -303,7 +304,7 @@ test('uses the 3G4 cable default for a 32 A PV breaker', () => {
   const breaker = shapes.find((shape) => shape.sourceLink?.role === 'solar-breaker')
   const label = shapes.find((shape) => shape.sourceLink?.role === 'solar-cable-label')
   assert.equal(breaker?.kind === 'symbol' ? breaker.electrical?.cableSectionMm2 : undefined, 4)
-  assert.equal(label?.kind === 'text' ? label.text : undefined, 'PV-kabel:\n3G4 mm²')
+  assert.equal(label?.kind === 'text' ? label.text : undefined, 'PV-kabel AC:\n3G4 mm²\nAREI: ontbreekt\ntype, plaatsingswijze')
 })
 
 test('shows the project grid voltage beside the incoming connection', () => {

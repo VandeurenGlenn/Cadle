@@ -206,19 +206,25 @@ test('a failed room allocation can receive a previously tried count after its in
   const room = heatingRoomKey(grid.rooms.find((value) => value.cells.includes(grid.index({ x: 600, y: 550 })))!)
   const donor = heatingRoomKey(grid.rooms.find((value) => value.cells.includes(grid.index({ x: 1000, y: 500 })))!)
   const session: HeatingPlanningSession = {}, stop = new Error('new inlet reservation'), initial = new Map([[room, 2], [donor, 1]])
-  let first = true, retry = false
+  let first = true, retryRoom: string | undefined
   const run = () => generateAutomaticHeatingPlan(shapes, position, settings, 100, () => 'unused', area, 0, 0, {
     session, routes: 600, roomTargets: initial, deadline: Date.now() + 20000,
     onFeedReservations: (_grid, _floor, targets) => {
       if (first) { first = false; session.work!.areaTargetsFixed = true }
-      if (retry && targets.get(room) === 2) throw stop
+      if (retryRoom && targets.get(retryRoom) === 2 && session.work!.entryVariants?.get(retryRoom) === 1) throw stop
     }
   })
-  assert.throws(run, /Living: geen geldig doorlopend legvlak/)
-  session.work!.roomTargets = new Map([[room, 1], [donor, 2]])
+  // The farther room can fail first and borrow a circuit. Reuse the actual
+  // rejected distribution, independent of room names and visitation order.
+  assert.throws(run, error => error === session.work?.lastRejectedAllocation?.error)
+  const rejected = session.work!.lastRejectedAllocation!
+  retryRoom = rejected.error.roomKey
+  assert.ok(retryRoom && (retryRoom === room || retryRoom === donor))
+  assert.equal(rejected.targets.get(retryRoom), 2)
+  assert.ok(session.work!.triedRoomAllocations!.has(rejected.key))
+  session.work!.roomTargets = new Map([[retryRoom, 1], [retryRoom === room ? donor : room, 2]])
   session.work!.areaTargetsFixed = true
-  session.work!.entryVariants = new Map([[room, 1]])
-  retry = true
+  session.work!.entryVariants = new Map([[retryRoom, 1]])
   assert.throws(run, (error) => error instanceof Error && (error === stop || error.cause === stop))
 })
 

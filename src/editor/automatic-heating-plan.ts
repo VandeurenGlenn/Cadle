@@ -23,6 +23,10 @@ import { orientHeatingFields } from './heating-field-orientation.js'
 import { heatingFallbackPassage, heatingPlanningPassages } from './heating-wall-policy.js'
 import { buildHeatingAreaFields, mergeHeatingMeasuredLeads, type HeatingMeasuredLead } from './heating-area-fields.js'
 import { heatingAccessDistances } from './heating-access-distances.js'
+import { heatingDoorLanes } from './heating-door-lanes.js'
+import { openCorridorPlan } from './heating-open-corridor.js'
+import { annularHeatingSpiral } from './heating-area-kernel.js'
+import { finishHeatingLanes } from './heating-lane-result.js'
 import { heatingObstacleBounds } from './heating-openings.js'
 import { heatingPointClearance, heatingEntryTangentConflict } from './heating-clearance.js'
 import { repairHeatingCoverageLoops } from './heating-coverage-repair.js'
@@ -82,6 +86,17 @@ const heatingAllocationKey = (budget: HeatingWorkBudget, targets: ReadonlyMap<st
   budget.measuredLeads, budget.wallPassage?.point, budget.accessTargets, budget.reserveAccess
 ])
 type CircuitJob = HeatingSpiralField
+function rasterHeatingPieces(grid: HeatingGrid, pieces: ReturnType<typeof heatingPipeGeometry>['pieces']) {
+  const cells: number[] = []
+  for (const { a, b } of pieces) {
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / grid.step))
+    for (let i = 0; i <= n; i++) {
+      const cell = grid.index({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n })
+      if (cells.at(-1) !== cell) cells.push(cell)
+    }
+  }
+  return cells
+}
 type HeatingSearch = { layouts: Set<string>; lastFailure?: string }
 export type HeatingPlanningSession = { work?: HeatingWorkBudget; search?: HeatingSearch; lengthPass?: number; mergeVariant?: number;
   best?: AutomaticHeatingResult; validLayouts?: number }
@@ -659,6 +674,8 @@ export const planHeatingCircuits = (grid: HeatingGrid, settings: AutomaticHeatin
   for (const cell of reservedForCoils) fieldGrid.obstacle[cell] = 1
   const nativeFloor = { ...grid, rooms: grid.rooms.map((room) => ({ ...room, cells: room.cells.filter((cell) => !unheated.has(cell)) })) }
   if (!nativeFloor.rooms.some((room) => room.cells.length)) return { jobs: [] as CircuitJob[], occupied: new Set<number>(), initialFieldCount: 0, combiningFinished: true }
+  if (budget.routes <= 0 && budget.sourceScene && !budget.preserved?.length && !budget.roomTargets)
+    throw new Error('De planner kon de deelvlakken nog niet volledig tot kringen samenvoegen. Er is nog geen definitief aantal kringen bepaald.')
   const preferMeanderRoomKeys = mergeVariant >= 4 ? [...budget.patternFallbackRooms ?? []] : []
   const attempt = lengthPass * 8 + mergeVariant + 1
   // Re-spacing one circuit may use only its own pair of ports, even on
@@ -813,6 +830,43 @@ export const planHeatingCircuits = (grid: HeatingGrid, settings: AutomaticHeatin
         roomDeadline: Date.now() + (budget.roomTimeMs ?? 2500), onProgress: () => budget.onProgress?.({ phase: 'circuits', attempt, rooms: rooms.length, completedRooms, roomName: jobs[0].roomName, remainingFields: jobs.length }) }
       budget.onProgress?.({ phase: 'circuits', attempt, rooms: rooms.length, completedRooms, roomName: jobs[0].roomName })
       const mergeOrder = initialFieldCount > MAX_HEATING_CIRCUITS ? (mergeVariant < 4 ? 0 : 1) : (mergeVariant < 4 ? 1 : 0)
+      // Rewind the whole rectangular ring instead of trying to splice
+      // four disconnected strips through the appliance in the middle.
+      const room = rooms.find(r => heatingRoomKey(r) === jobs[0].roomKey)
+      if (room && jobs.length > 1 && roomBudget.routes && Date.now() < roomBudget.roomDeadline &&
+        room.cells.length === (room.maxX-room.minX+1)*(room.maxY-room.minY+1)) {
+        const blocked = room.cells.filter(c => fieldGrid.obstacle[c])
+        const pitch = settings.spacingMm * 8 / scale
+        const box = (cells: number[], inset: number) => {
+          let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+          for (const cell of cells) {
+            const { x, y } = grid.point(cell)
+            left = Math.min(left,x); top = Math.min(top,y); right = Math.max(right,x); bottom = Math.max(bottom,y)
+          }
+          return { x:left+inset, y:top+inset, width:right-left-2*inset, height:bottom-top-2*inset }
+        }
+        if (blocked.length) {
+          const outer = box(room.cells,(settings.edgeMm ?? 100)*8/scale)
+          const hole = box(blocked,-pitch/3)
+          const points = annularHeatingSpiral(outer,hole,pitch,radius,settings.diameterMm*8/scale)
+          if (points) {
+            const pipe = createHeatingPipe('ring',openHeatingTurns(points,radius,settings.diameterMm*8/scale),
+              { ...heatingDefaults('pipe',scale), ...settings, automatic:true, circuitId:'ring',pipeRole:'loop' })
+            const geo = heatingPipeGeometry(pipe), cells = rasterHeatingPieces(grid, geo.pieces)
+            const lead = Math.hypot(position.x-points[0].x,position.y-points[0].y)*2
+            const measured = measureHeatingCoverage({...grid,rooms:[room]},[pipe],scale,settings.spacingMm,settings.edgeMm)
+            const coverage = measured.coverage.rooms[0]
+            if (coverage.gapM2 <= coverage.eligibleM2*.02 && cells.every(c=>grid.room[c]===room.id && !fieldGrid.obstacle[c]) &&
+              drawingLengthMetres(geo.length+lead,scale)+limits.allowanceM <= limits.maxCircuitLengthM &&
+              !checkHeatingPlan([pipe],[],settings.design,[],{strictTubeClearance:true}).errors) {
+              const spacing = measured.spacingByCircuit.get('ring')
+              jobs.splice(0,jobs.length,{roomKey:heatingRoomKey(room),roomName:room.name,points,cells,pattern:'spiral',
+                spacingMinMm:spacing?.min ?? settings.spacingMm, spacingMaxMm:spacing?.max ?? settings.spacingMm,
+                areaM2:jobs.reduce((sum,j)=>sum+j.areaM2,0)})
+            }
+          }
+        }
+      }
       const finished = roomBudget.routes > 0 ? mergeHeatingJobs(fieldGrid, jobs, fields.occupied, settings, scale, position,
         Math.pow(.85, lengthPass) * (budget.loopFactors?.[jobs[0].roomKey ?? jobs[0].roomName] ?? 1), mergeOrder, roomBudget) : false
       combiningFinished &&= finished
@@ -931,7 +985,7 @@ export const heatingPlanningSettings = (settings: AutomaticHeatingSettings, canE
 
 const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settings: AutomaticHeatingSettings,
   scale: DrawingScale, nextId: () => string, pageArea: { x: number; y: number; width: number; height: number },
-  lengthPass = 0, mergeVariant = 0, budget: HeatingWorkBudget = { routes: 600 }, search?: HeatingSearch): AutomaticHeatingResult | { retry: HeatingRetry } => {
+  lengthPass = 0, mergeVariant = 0, budget: HeatingWorkBudget = { routes: 600 }, search?: HeatingSearch): AutomaticHeatingResult | { retry: HeatingRetry } | { lanes: AutomaticHeatingResult } => {
   if (!Number.isFinite(settings.diameterMm) || settings.diameterMm < 6 || settings.diameterMm > 50 ||
     !Number.isFinite(settings.spacingMm) || settings.spacingMm < 50 || settings.spacingMm > 500) throw new Error('Controleer de buisdiameter en legafstand.')
   settings = { ...settings, edgeMm: settings.edgeMm ?? 100, capacity: settings.capacity ?? DEFAULT_HEATING_CAPACITY, circuitSpacingMm: sanitizeHeatingCircuitSpacing(settings.circuitSpacingMm), design: sanitizeHeatingDesign(settings.design) }
@@ -973,8 +1027,8 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
   if (!budget.internalWallCells) {
     // Reconstruct the same local openings for retained pipes too. Otherwise
     // their two tube centre-lines become two markers for one shared passage.
-    budget.plannedPassages = settings.allowWallPassages !== false && sourceRoomId > 0
-      ? heatingPlanningPassages({ ...template, rooms: included }, position, scale, () => checkHeatingDeadline(budget)) : []
+    budget.plannedPassages = settings.allowWallPassages !== false
+      ? heatingPlanningPassages({ ...template, rooms: included }, position, scale, () => checkHeatingDeadline(budget), scene) : []
     budget.internalWallCells = new Set(budget.plannedPassages.flatMap((passage) => [...passage.cells]))
   }
   const isConnectionZone = settings.connectionMode === 'zone'
@@ -985,6 +1039,47 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
     const doors = sourceRegion?.cells.filter((cell) => template.door[cell]) ?? []
     const nearest = doors.sort((a, b) => { const p = template.point(a), q = template.point(b); return Math.hypot(p.x - centre.x, p.y - centre.y) - Math.hypot(q.x - centre.x, q.y - centre.y) })[0]
     settings.manifoldSide = preserved.length ? budget.existingManifold?.heating?.manifoldSide ?? 'bottom' : nearest !== undefined && template.point(nearest).y < centre.y - template.step ? 'top' : 'bottom'
+  }
+  if (!lengthPass && !mergeVariant && !sourceRegion && sourceRoomId < 0 && !isConnectionZone &&
+    !reflowId && !preserved.length && !budget.onlyRoom && !settings.excludedRoomKeys?.length &&
+    settings.manifoldSide !== 'top' && !Object.keys(settings.circuitSpacingMm ?? {}).length &&
+    !budget.roomTargets?.size && budget.routes > 0) {
+    const result = openCorridorPlan(scene, template, position, settings, scale, nextId, pageArea,
+      budget.plannedPassages ?? [], () => checkHeatingDeadline(budget))
+    if (result) {
+      if (budget.onFeedReservations) {
+        const targets = new Map<string, number>()
+        const feedPaths: number[][] = []
+        for (const pipe of result.shapes) {
+          if (pipe.heating?.kind !== 'pipe') continue
+          const key = pipe.heating.roomKey!
+          if (pipe.heating.pipeRole === 'loop') { targets.set(key, (targets.get(key) ?? 0) + 1); continue }
+          const path = rasterHeatingPieces(template, heatingPipeGeometry(pipe).pieces)
+          feedPaths.push(pipe.heating.pipeRole === 'return' ? path.reverse() : path)
+        }
+        budget.onFeedReservations({ ...template, feedPaths }, template, targets)
+      }
+      for (const phase of ['feeds', 'circuits', 'connections', 'checks'] as const)
+        budget.onProgress?.({ phase, circuits: result.rows.length, completedCircuits: result.rows.length })
+      return { lanes: result }
+    }
+  }
+  // A through corridor can reserve its complete fan before the first
+  // spiral. Do not disturb retained circuits or use this for draft zones.
+  if (!lengthPass && !mergeVariant && !isConnectionZone && !reflowId && !preserved.length &&
+    !budget.onlyRoom && !settings.excludedRoomKeys?.length && settings.manifoldSide === 'top' &&
+    !Object.keys(settings.circuitSpacingMm ?? {}).length && !budget.roomTargets?.size &&
+    settings.allowWallPassages !== false && budget.plannedPassages?.length) {
+    const checkpoint = () => checkHeatingDeadline(budget)
+    // If the first windings fail coverage, keep the same lane order but
+    // try tighter centre turns, still using the original length limit.
+    for (const preferTurns of [false, true]) {
+      const lanes = heatingDoorLanes(scene, template, position, settings, scale, budget.plannedPassages, checkpoint, preferTurns)
+      if (!lanes) break
+      budget.onProgress?.({ phase: 'checks', circuits: lanes.length })
+      const result = finishHeatingLanes(scene, template, position, settings, scale, nextId, pageArea, lanes, budget.plannedPassages, checkpoint)
+      if (result) return { lanes: result }
+    }
   }
   const outward = settings.manifoldSide === 'top' ? -1 : 1
   const fixedRoomById = new Map<string, string>()
@@ -2207,7 +2302,9 @@ export const generateAutomaticHeatingPlan = (scene: readonly Shape[], position: 
     work.activeLayoutKey = undefined
     let result: AutomaticHeatingResult | { retry: HeatingRetry }
     try {
-      result = generateHeatingAttempt(scene, position, settings, scale, nextId, pageArea, lengthPass, mergeVariant, work, search)
+      const attempt = generateHeatingAttempt(scene, position, settings, scale, nextId, pageArea, lengthPass, mergeVariant, work, search)
+      if ('lanes' in attempt) return attempt.lanes
+      result = attempt
     } catch (error) {
       if (error instanceof HeatingPlanningPaused) {
         if (best && heatingPlanScore(best)[1] <= 1e-6) return best

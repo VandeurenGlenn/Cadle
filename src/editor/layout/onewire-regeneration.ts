@@ -15,8 +15,14 @@ const preserveGeneratedIdentity = (fresh: Shape, previous: Shape): Shape => {
       return { ...fresh, id: previous.id }
     }
     const { via: _oldVia, ...previousConnection } = previous.connection
+    // The topology description has no DC cable fields. Keep edits from Object Settings.
+    const dcCable = fresh.connection.solarDc
+      ? Object.fromEntries(['cableType', 'customCableType', 'sectionMm2', 'conductors', 'installation',
+        'hasProtectiveConductor', 'fireClass'].flatMap(key => key in previousConnection
+        ? [[key, previousConnection[key as keyof typeof previousConnection]]] : []))
+      : {}
     return { ...fresh, id: previous.id, connection: {
-      ...previousConnection, ...fresh.connection, kind: previous.connection.kind,
+      ...previousConnection, ...fresh.connection, ...dcCable, kind: previous.connection.kind,
       ...Object.fromEntries(['name', 'showLabel', 'offsetMm', 'labelOwner'].flatMap((key) =>
         key in previous.connection! ? [[key, previous.connection![key as keyof typeof previous.connection]]] : []))
     } }

@@ -23,6 +23,12 @@ test('cleans stored duplicates and keeps recent picks unique across categories a
     getComputedStyle(grid).gridTemplateColumns.split(' ').length
   )
   const appShell = page.locator('app-shell')
+  await appShell.evaluate((element) => element.style.setProperty('--drawer-user-width', '224px'))
+  expect(await columnCount()).toBeGreaterThanOrEqual(3)
+  const firstRow = await recent.locator('catalog-item').evaluateAll((items) =>
+    items.map((item) => item.getBoundingClientRect().top)
+  )
+  expect(firstRow[0]).toBe(firstRow[1])
   await appShell.evaluate((element) => element.style.setProperty('--drawer-user-width', '320px'))
   const narrowColumnCount = await columnCount()
   await appShell.evaluate((element) => element.style.setProperty('--drawer-user-width', '720px'))

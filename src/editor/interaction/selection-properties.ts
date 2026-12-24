@@ -352,7 +352,7 @@ const applyProperties = (
     }
   }
 
-  if (updated.kind === 'rect' && updated.heating?.kind === 'zone' &&
+  if (updated.kind === 'rect' && (updated.heating?.kind === 'zone' || updated.sanitary === 'shower') &&
     (payload.width !== undefined || payload.height !== undefined)) {
     const centerX = (updated.start.x + updated.end.x) / 2, centerY = (updated.start.y + updated.end.y) / 2
     const width = payload.width ?? Math.abs(updated.end.x - updated.start.x)

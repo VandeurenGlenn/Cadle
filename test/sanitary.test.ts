@@ -1,8 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import { sanitaryClearance, sanitaryPlan, waterNode } from '../src/editor/sanitary.ts'
+import { sanitaryClearance, sanitaryPlan, waterMarkup, waterNode } from '../src/editor/sanitary.ts'
 import { sanitizeShapes } from '../src/editor/model/model.ts'
+import { drawingUnitsForMetres, rescaleGroundPlan } from '../src/editor/layout/drawing-scale.ts'
+import { createNativeSelectionChangedPayload } from '../src/editor/interaction/selection-payload.ts'
+import { updateSelectionProperties } from '../src/editor/interaction/selection-properties.ts'
 import { analyzeCircuits } from '../src/editor/circuit-analysis.ts'
 import { electricalMaterials } from '../src/editor/electrical-keepit.ts'
 import { keepitSession } from '../src/data/keepit.ts'
@@ -14,6 +17,29 @@ scene.push({kind:'wall',id:'divider',start:{x:320,y:0},end:{x:320,y:400}},
   waterNode('cold',{x:80,y:80},'c'),waterNode('hot',{x:180,y:80},'h'),waterNode('shower',{x:560,y:80},'s'))
 const door:Shape={kind:'door',id:'d',start:{x:320,y:220},end:{x:320,y:300},wallId:'divider'}
 const id=()=>crypto.randomUUID()
+
+test('shower is 90 × 120 cm at either plan scale and resizes independently around its outlet', () => {
+  for (const scale of [50, 100] as const) {
+    const units = (m:number) => drawingUnitsForMetres(m, scale)
+    const shower = waterNode('shower', {x:400,y:400}, 'shower', scale)
+    const selection = {selectedIds:new Set([shower.id]),selectedId:shower.id,groupedSelection:false}
+    const describe = (shape:Shape, drawingScale:number=scale) => createNativeSelectionChangedPayload(shape, 1, {drawingScale}).shape!
+    assert.equal(describe(shower).kind, 'shower')
+    assert.ok(Math.abs(describe(shower).dimensions!.width!-units(.9))<1e-9)
+    assert.ok(Math.abs(describe(shower).dimensions!.height!-units(1.2))<1e-9)
+    const [wider] = updateSelectionProperties([shower], {width:units(1)}, selection)!
+    const [resized] = updateSelectionProperties([wider], {height:units(1.4)}, selection)!
+    const [reopened] = sanitizeShapes(JSON.parse(JSON.stringify([resized])))
+    assert.ok(reopened.kind==='rect' && reopened.sanitary==='shower')
+    assert.deepEqual({x:(reopened.start.x+reopened.end.x)/2,y:(reopened.start.y+reopened.end.y)/2},{x:400,y:400})
+    assert.ok(Math.abs(describe(reopened).dimensions!.width!-units(1))<1e-9)
+    assert.ok(Math.abs(describe(reopened).dimensions!.height!-units(1.4))<1e-9)
+    assert.ok(waterMarkup(reopened, false, false).includes(`width="${reopened.end.x-reopened.start.x}" height="${reopened.end.y-reopened.start.y}"`))
+    const otherScale = scale===50 ? 100 : 50
+    const [rescaled] = rescaleGroundPlan([reopened], scale, otherScale)
+    assert.ok(Math.abs(describe(rescaled, otherScale).dimensions!.height!-drawingUnitsForMetres(1.4,otherScale))<1e-9)
+  }
+})
 
 test('sanitary clearance catches touching and crossing centre-lines',()=>{
   const line=(groupId:string,x:number,y:number,ex:number,ey:number)=>({

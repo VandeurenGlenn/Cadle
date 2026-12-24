@@ -158,7 +158,7 @@ export const createNativeSelectionChangedPayload = (
 
   const kind =
     options?.kindOverride ??
-    (selectedShape.kind === 'rect' && selectedShape.variant ? selectedShape.variant : selectedShape.kind)
+    (selectedShape.kind === 'rect' ? selectedShape.sanitary === 'shower' ? 'shower' : selectedShape.variant ?? 'rect' : selectedShape.kind)
 
   const shapePayload: NativeSelectionShapePayload = {
     id: selectedShape.id,

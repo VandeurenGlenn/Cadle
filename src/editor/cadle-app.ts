@@ -7182,7 +7182,7 @@ export class CadleApp extends LiteElement {
       return
     }
     if (this.#waterTool && this.#waterTool !== 'edit' && event.button===0 && !this.readOnly) {
-      this.#document.shapes.push(waterNode(this.#waterTool,this.#snapPoint(rawPoint),nextShapeId()))
+      this.#document.shapes.push(waterNode(this.#waterTool,this.#snapPoint(rawPoint),nextShapeId(),this.#drawingScale ?? DEFAULT_DRAWING_SCALE))
       this.#pushHistory()
       this.#render()
       return

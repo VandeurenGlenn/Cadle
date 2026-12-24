@@ -19,7 +19,7 @@ import { effectiveSelectionElectrical } from './object-pane/electrical-model.js'
 import { GOOGLE_FONTS_URL, SYSTEM_FONTS } from './object-pane/text-options.js'
 import { circuitDefaults, defaultHasProtectiveConductor } from '../../editor/circuit-defaults.js'
 import { GRID_SIZE, PAPER_WORLD_UNITS_PER_MM } from '../../editor/constants.js'
-import { DRAWING_SCALES, isDrawingScale } from '../../editor/layout/drawing-scale.js'
+import { DEFAULT_DRAWING_SCALE, DRAWING_SCALES, drawingLengthMetres, drawingUnitsForMetres, isDrawingScale } from '../../editor/layout/drawing-scale.js'
 import { heatingDesignLimits, heatingOutputBasis, MAX_HEATING_CIRCUITS, type HeatingDesignInputs } from '../../editor/heating-design.js'
 import { heatingMaterials } from '../../editor/heating-materials.js'
 import { keepitDFloor } from '../../editor/heating-keepit.js'
@@ -842,6 +842,25 @@ export class ObjectPane extends LiteElement {
     </div>`
   }
 
+  #showerDimensions() {
+    const dimensions = this._nativeDimensions
+    const scale = dimensions?.drawingScale ?? DEFAULT_DRAWING_SCALE
+    const field = (key: 'width' | 'height', label: string) => {
+      const units = dimensions?.[key]
+      if (units == null) return ''
+      return html`<label><span class="native-label">${label} (cm)</span>
+        <input class="native-input" type="number" min="1" step="any" required data-shower-dimension=${key === 'width' ? 'width' : 'length'}
+          .value=${String(Number((drawingLengthMetres(units, scale) * 100).toFixed(2)))}
+          @change=${(event: Event) => {
+            const input = event.target as HTMLInputElement
+            if (!input.reportValidity() || !Number.isFinite(input.valueAsNumber)) return
+            pubsub.publish('editor.object.update', { [key]: drawingUnitsForMetres(input.valueAsNumber / 100, scale) })
+          }} /></label>`
+    }
+    return this.#propertySection('shower-dimensions', uiText('Shower dimensions', 'Doucheafmetingen'),
+      html`<div class="native-row">${field('width', uiText('Width', 'Breedte'))}${field('height', uiText('Length', 'Lengte'))}</div>`, true)
+  }
+
   #heatingCircuitOverview(data: HeatingData) {
     if (data.kind !== 'manifold' || !data.rows?.length) return ''
     const totals = heatingScheduleTotals(data.rows)
@@ -1146,7 +1165,7 @@ export class ObjectPane extends LiteElement {
         </div>
       </cadle-header>
       <section>
-        ${!multiple ? this.#dimensionSummary() : ''}
+        ${!multiple ? this._nativeSelectedKind === 'shower' ? this.#showerDimensions() : this.#dimensionSummary() : ''}
         ${!multiple ? this.#heatingProperties() : ''}
         ${!multiple && this._nativeDrivewayMaterial ? this.#propertySection('driveway', uiText('Driveway', 'Oprit'), html`
           ${this._nativeDrivewayClosed ? html`<p>${uiText('Filled area', 'Gevuld vlak')}</p>` : ''}
@@ -1205,7 +1224,7 @@ export class ObjectPane extends LiteElement {
             </select>
           </label>
         `, true) : ''}
-        ${!multiple && !this._nativeHeating && ['rect', 'symbol'].includes(this._nativeSelectedKind) ? this.#propertySection('heating-obstacle', uiText('Underfloor heating', 'Vloerverwarming'), html`<label><span class="native-label">${uiText('Keep clear', 'Vrij te houden voorwerp')}</span><select class="native-select" .value=${this._nativeHeatingObstacle === null ? 'auto' : String(this._nativeHeatingObstacle)} @change=${(event: Event) => { const value = (event.target as HTMLSelectElement).value; pubsub.publish('editor.object.update', { heatingObstacle: value === 'auto' ? null : value === 'true' }) }}><option value="auto">${uiText('Detect automatically', 'Automatisch herkennen')}</option><option value="true">${uiText('No pipes under this object', 'Geen buizen onder dit voorwerp')}</option><option value="false">${uiText('Pipes allowed', 'Buizen toegestaan')}</option></select></label>`) : ''}
+        ${!multiple && !this._nativeHeating && ['rect', 'symbol', 'shower'].includes(this._nativeSelectedKind) ? this.#propertySection('heating-obstacle', uiText('Underfloor heating', 'Vloerverwarming'), html`<label><span class="native-label">${uiText('Keep clear', 'Vrij te houden voorwerp')}</span><select class="native-select" .value=${this._nativeHeatingObstacle === null ? 'auto' : String(this._nativeHeatingObstacle)} @change=${(event: Event) => { const value = (event.target as HTMLSelectElement).value; pubsub.publish('editor.object.update', { heatingObstacle: value === 'auto' ? null : value === 'true' }) }}><option value="auto">${uiText('Detect automatically', 'Automatisch herkennen')}</option><option value="true">${uiText('No pipes under this object', 'Geen buizen onder dit voorwerp')}</option><option value="false">${uiText('Pipes allowed', 'Buizen toegestaan')}</option></select></label>`) : ''}
         ${!multiple && this._nativeSelectedKind === 'symbol'
           ? this._nativeSymbolTextFields.filter((field) => field.key === 'description').map((field) => html`
               <label>

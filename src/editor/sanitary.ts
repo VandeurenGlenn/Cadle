@@ -1,6 +1,6 @@
 import type { Shape, Point, RectShape, LineShape } from './model/types.js'
 import { buildHeatingGrid, routeHeating, simplifyHeatingPath, heatingPathPoints, segmentDistance } from './heating-routing.js'
-import { drawingLengthMetres, drawingUnitsForMetres } from './layout/drawing-scale.js'
+import { DEFAULT_DRAWING_SCALE, drawingLengthMetres, drawingUnitsForMetres } from './layout/drawing-scale.js'
 import { createHeatingPipe, heatingPipeData } from './heating-pipe.js'
 import { heatingPipeGeometry } from './heating-geometry.js'
 import { escapeHtml } from './model/model.js'
@@ -40,9 +40,9 @@ const sanitaryIcon = (f:Fixture) => ({
   basin:'sink', sink:'sink', shower:'shower', bath:'bathtub', toilet:'toilet',
   rainToilet:'toilet', washer:'washing machine', rainWasher:'washing machine'
 } as Partial<Record<Fixture,string>>)[f]
-export function waterNode(f:Fixture,p:Point,id:string):RectShape {
-  const w = manifold(f) ? 32 : 20
-  const h = sanitaryIcon(f) ? 19 : 11
+export function waterNode(f:Fixture,p:Point,id:string,scale:number=DEFAULT_DRAWING_SCALE):RectShape {
+  const w = f==='shower' ? drawingUnitsForMetres(.9,scale)/2 : manifold(f) ? 32 : 20
+  const h = f==='shower' ? drawingUnitsForMetres(1.2,scale)/2 : sanitaryIcon(f) ? 19 : 11
   return { kind:'rect', id, sanitary:f, heatingObstacle:false, start:{x:p.x-w,y:p.y-h}, end:{x:p.x+w,y:p.y+h} }
 }
 export function waterMarkup(s:RectShape, selected:boolean, mono:boolean) {
@@ -50,6 +50,12 @@ export function waterMarkup(s:RectShape, selected:boolean, mono:boolean) {
   if (f==='passage') return `<g class="shape water-passage" data-shape-id="${escapeHtml(s.id)}" data-selected="${selected}"><title>${fixtureName(f)}</title><rect x="${p.x-10}" y="${p.y-6}" width="20" height="12" rx="3" fill="transparent" stroke="${mono?'black':'#bc7900'}" stroke-dasharray="3 2"/></g>`
   const colour = mono ? '#111' : manifold(f) ? colours[f] : colours[supplies(f)[0]]
   const icon = sanitaryIcons[sanitaryIcon(f) ?? '']
+  if (f==='shower') {
+    const height = Math.abs(s.end.y-s.start.y)
+    return `<g class="shape water-node water-fixture water-shower" data-shape-id="${escapeHtml(s.id)}" data-selected="${selected}" transform="translate(${p.x} ${p.y}) rotate(${s.rotation ?? 0})">
+      <title>${escapeHtml(fixtureName(f))}</title><rect x="${-width/2}" y="${-height/2}" width="${width}" height="${height}" rx="2" fill="white" stroke="${colour}" stroke-width="${selected?3:1.2}"/>
+      <svg x="${-width/2}" y="${-height/2}" width="${width}" height="${height}" viewBox="0 0 100 100" preserveAspectRatio="none" color="#151515" aria-hidden="true">${icon}</svg></g>`
+  }
   if (icon) return `<g class="shape water-node water-fixture" data-shape-id="${escapeHtml(s.id)}" data-selected="${selected}" transform="translate(${p.x} ${p.y})">
     <title>${escapeHtml(fixtureName(f))}</title><rect x="-20" y="-19" width="40" height="38" rx="4" fill="white" stroke="${colour}" stroke-width="${selected?3:1.2}"/>
     <svg x="-19" y="-18" width="38" height="36" viewBox="0 0 100 100" color="#151515" aria-hidden="true">${icon}</svg></g>`
@@ -106,10 +112,15 @@ export function sanitaryPlan(scene:readonly Shape[], scale:number, extraM:number
   const occupiedByPlane = [new Set<number>(),new Set<number>()]
   const ports=new Set<number>()
   const nodeCells=nodes.filter(n=>n.sanitary!=='passage').map(node=>{
-    const mid=center(node), half=Math.abs(node.end.x-node.start.x)/2
+    const mid=center(node)
+    const halfWidth=Math.abs(node.end.x-node.start.x)/2
+    const halfHeight=Math.abs(node.end.y-node.start.y)/2
+    // Reserve the shower's outlet area, not the entire tray: pipes can run underneath.
+    const half=node.sanitary==='shower' ? Math.min(20,halfWidth) : halfWidth
+    const depth=node.sanitary==='shower' ? Math.min(19,halfHeight) : halfHeight
     const cells:number[]=[]
     for(let x=-half-grid.step;x<=half+grid.step;x+=grid.step)
-      for(let y=-Math.abs(node.end.y-node.start.y)/2-grid.step;y<=Math.abs(node.end.y-node.start.y)/2+grid.step;y+=grid.step) {
+      for(let y=-depth-grid.step;y<=depth+grid.step;y+=grid.step) {
         const index=grid.index({x:mid.x+x,y:mid.y+y})
         if(index>=0) cells.push(index)
       }

@@ -141,7 +141,7 @@ export const normalizeSelection = (payload: SelectionPayload) => {
       drivewayClosed: shape.drivewayClosed === true,
       connection: shape.connection ? { ...shape.connection } : null,
       path: typeof shape.path === 'string' ? shape.path : '',
-      label: kind === 'driveway-route' ? uiText('Driveway', 'Oprit') : kind === 'roof-left' || kind === 'roof-straight' || kind === 'roof-right' ? uiText('Roof', 'Dakvlak') : kind.charAt(0).toUpperCase() + kind.slice(1),
+      label: kind === 'shower' ? uiText('Shower', 'Douche') : kind === 'driveway-route' ? uiText('Driveway', 'Oprit') : kind === 'roof-left' || kind === 'roof-straight' || kind === 'roof-right' ? uiText('Roof', 'Dakvlak') : kind.charAt(0).toUpperCase() + kind.slice(1),
       bindingId: typeof shape.bindingId === 'string' ? shape.bindingId : '',
       name: typeof shape.name === 'string' ? shape.name : '',
       isRoom: shape.isRoom === true,

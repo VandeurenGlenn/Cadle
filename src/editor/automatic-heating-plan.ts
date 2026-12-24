@@ -25,6 +25,7 @@ import { buildHeatingAreaFields, mergeHeatingMeasuredLeads, type HeatingMeasured
 import { heatingAccessDistances } from './heating-access-distances.js'
 import { heatingDoorLanes } from './heating-door-lanes.js'
 import { openCorridorPlan } from './heating-open-corridor.js'
+import { centralHallPlan, isCentralHeatingHall } from './heating-central-hall.js'
 import { annularHeatingSpiral } from './heating-area-kernel.js'
 import { finishHeatingLanes } from './heating-lane-result.js'
 import { heatingObstacleBounds } from './heating-openings.js'
@@ -59,7 +60,7 @@ export const softenHeatingJogs = (points: Point[], radius: number, free: (p: Poi
   return result
 }
 
-export type AutomaticHeatingSettings = { requireSpiral?: boolean; roomCircuitCounts?: Record<string, number>; preferredCapacity?: number; preferredCircuitLengthM?: number; allowExtraCircuit?: boolean; allowLongerCircuits?: boolean; allowWallPassages?: boolean; connectionMode?: 'ports' | 'zone'; diameterMm: number; spacingMm: number; edgeMm?: number; capacity?: number; circuitSpacingMm?: Record<string, number>; shareSmallRooms?: boolean; heatSourceRoom?: boolean; manifoldSide?: 'auto' | 'top' | 'bottom'; excludedRoomKeys?: string[]; design?: HeatingDesignInputs }
+export type AutomaticHeatingSettings = { requireSpiral?: boolean; roomCircuitCounts?: Record<string, number>; preferredCapacity?: number; preferredCircuitLengthM?: number; allowExtraCircuit?: boolean; allowLongerCircuits?: boolean; allowWallPassages?: boolean; connectionMode?: 'ports' | 'zone'; diameterMm: number; spacingMm: number; edgeMm?: number; capacity?: number; circuitSpacingMm?: Record<string, number>; shareSmallRooms?: boolean; heatSourceRoom?: boolean; autoHeatHall?: boolean; manifoldSide?: 'auto' | 'top' | 'bottom'; excludedRoomKeys?: string[]; design?: HeatingDesignInputs }
 type RoomProposal = { jobs: CircuitJob[]; initialFields: number; finished: boolean; score: number[] }
 type HeatingBundleCapture = { grid: HeatingGrid; blocked: Uint8Array; sourceStubs: number[][]; targetStubs: number[][];
   permittedWallCells?: ReadonlySet<number>; coils: RectShape[]; jobs: CircuitJob[]; feedPaths?: number[][] }
@@ -1013,6 +1014,10 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
     pipeDiameterMm: settings.diameterMm, minBendRadiusMm: limits.minBendRadiusMm
   })
   const sourceRegion = heatingSourceRoom(template, position)
+  if (settings.autoHeatHall) {
+    settings.heatSourceRoom = !!sourceRegion && isCentralHeatingHall(scene, template, sourceRegion)
+    settings.autoHeatHall = false
+  }
   const sourceRoomId = sourceRegion?.id ?? template.room[template.index(position)]
   const included = template.rooms.filter((room) => !settings.excludedRoomKeys?.includes(heatingRoomKey(room)))
   for (const [key, count] of Object.entries(settings.roomCircuitCounts ?? {})) {
@@ -1040,29 +1045,53 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
     const nearest = doors.sort((a, b) => { const p = template.point(a), q = template.point(b); return Math.hypot(p.x - centre.x, p.y - centre.y) - Math.hypot(q.x - centre.x, q.y - centre.y) })[0]
     settings.manifoldSide = preserved.length ? budget.existingManifold?.heating?.manifoldSide ?? 'bottom' : nearest !== undefined && template.point(nearest).y < centre.y - template.step ? 'top' : 'bottom'
   }
+  const publishLanes = (result: AutomaticHeatingResult) => {
+    if (budget.onFeedReservations) {
+      const targets = new Map<string, number>()
+      const feedPaths: number[][] = []
+      for (const pipe of result.shapes) {
+        if (pipe.heating?.kind !== 'pipe') continue
+        const key = pipe.heating.roomKey!
+        if (pipe.heating.pipeRole === 'loop') { targets.set(key, (targets.get(key) ?? 0) + 1); continue }
+        const path = rasterHeatingPieces(template, heatingPipeGeometry(pipe).pieces)
+        feedPaths.push(pipe.heating.pipeRole === 'return' ? path.reverse() : path)
+      }
+      budget.onFeedReservations({ ...template, feedPaths }, template, targets)
+    }
+    for (const phase of ['feeds', 'circuits', 'connections', 'checks'] as const)
+      budget.onProgress?.({ phase, circuits: result.rows.length, completedCircuits: result.rows.length })
+    return { lanes: result }
+  }
+  const scopedLanes = budget.onlyRoom && preserved.length && budget.existingManifold
   if (!lengthPass && !mergeVariant && !sourceRegion && sourceRoomId < 0 && !isConnectionZone &&
-    !reflowId && !preserved.length && !budget.onlyRoom && !settings.excludedRoomKeys?.length &&
+    !reflowId && (scopedLanes || !preserved.length && !budget.onlyRoom) && !settings.excludedRoomKeys?.length &&
     settings.manifoldSide !== 'top' && !Object.keys(settings.circuitSpacingMm ?? {}).length &&
     !budget.roomTargets?.size && budget.routes > 0) {
     const result = openCorridorPlan(scene, template, position, settings, scale, nextId, pageArea,
       budget.plannedPassages ?? [], () => checkHeatingDeadline(budget))
-    if (result) {
-      if (budget.onFeedReservations) {
-        const targets = new Map<string, number>()
-        const feedPaths: number[][] = []
-        for (const pipe of result.shapes) {
-          if (pipe.heating?.kind !== 'pipe') continue
-          const key = pipe.heating.roomKey!
-          if (pipe.heating.pipeRole === 'loop') { targets.set(key, (targets.get(key) ?? 0) + 1); continue }
-          const path = rasterHeatingPieces(template, heatingPipeGeometry(pipe).pieces)
-          feedPaths.push(pipe.heating.pipeRole === 'return' ? path.reverse() : path)
-        }
-        budget.onFeedReservations({ ...template, feedPaths }, template, targets)
+    if (result && !scopedLanes) return publishLanes(result)
+    if (result && scopedLanes) {
+      // Reuse a complete lane solution only if every other room, port
+      // and pipe still matches the validated proposal exactly.
+      const owner = result.shapes.find(s => s.heating?.kind === 'manifold')!
+      const fixed = result.shapes.filter(s => s.heating?.kind === 'pipe' && s.heating.roomKey !== budget.onlyRoom)
+      const signature = (s: RectShape) => JSON.stringify([s.start, s.end, s.rotation, s.flipX, s.flipY,
+        s.heating?.points, s.heating?.roomKey, s.heating?.circuitId, s.heating?.pipeRole, s.heating?.spacingMm,
+        s.heating?.diameterMm, s.heating?.drawingScale, s.heating?.design, s.heating?.bendRadiusMm])
+      const originals = new Map(preserved.map(s => [signature(s), s]))
+      if (fixed.length === preserved.length && originals.size === fixed.length &&
+        signature(owner) === signature(scopedLanes) && fixed.every(s => originals.has(signature(s)))) {
+        result.shapes = result.shapes.map(s => fixed.includes(s) ? originals.get(signature(s))! : s)
+        owner.heating!.coverage!.signature = heatingCoverageSignature([...scene, ...result.shapes])
+        return publishLanes(result)
       }
-      for (const phase of ['feeds', 'circuits', 'connections', 'checks'] as const)
-        budget.onProgress?.({ phase, circuits: result.rows.length, completedCircuits: result.rows.length })
-      return { lanes: result }
     }
+  }
+  if (!lengthPass && !mergeVariant && sourceRegion && !isConnectionZone && !reflowId && !preserved.length &&
+    !budget.onlyRoom && !settings.excludedRoomKeys?.length && !Object.keys(settings.circuitSpacingMm ?? {}).length &&
+    !budget.roomTargets?.size && budget.routes > 0) {
+    const result = centralHallPlan(scene, template, position, settings, scale, nextId, pageArea, () => checkHeatingDeadline(budget))
+    if (result) return publishLanes(result)
   }
   // A through corridor can reserve its complete fan before the first
   // spiral. Do not disturb retained circuits or use this for draft zones.
@@ -1078,7 +1107,7 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
       if (!lanes) break
       budget.onProgress?.({ phase: 'checks', circuits: lanes.length })
       const result = finishHeatingLanes(scene, template, position, settings, scale, nextId, pageArea, lanes, budget.plannedPassages, checkpoint)
-      if (result) return { lanes: result }
+      if (result) return publishLanes(result)
     }
   }
   const outward = settings.manifoldSide === 'top' ? -1 : 1

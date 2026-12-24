@@ -33,6 +33,8 @@ export class ProjectActions extends LiteElement {
       { title: uiText('Manage catalog', 'Catalogus beheren'), action: 'manage-catalog', icon: 'settings' }
     ],
     more: [
+      { title: uiText('Plumbing Autoplan', 'Sanitair Autoplan'), action: 'water-plan', icon: 'water_drop' },
+      { title: uiText('Keepit · Electrical materials', 'Keepit · Elektrische materialen'), action: 'keepit-electrical', icon: 'table_view' },
       { title: uiText('New underfloor heating layout', 'Nieuw legplan vloerverwarming'), action: 'create-heating-plan', icon: 'grid_on' },
       { title: uiText('Set distribution structure', 'Verdeelstructuur instellen'), action: 'describe-one-wire', icon: 'account_tree' },
       { title: uiText('Auto-number circuits', 'Kringen automatisch nummeren'), action: 'auto-name-electrical', icon: 'format_list_numbered' },
@@ -116,6 +118,8 @@ export class ProjectActions extends LiteElement {
         cadleShell.generateBOM()
         break
       case 'export-json':
+      case 'keepit-electrical':
+      case 'water-plan':
       case 'export-pdf':
       case 'print-svg':
       case 'import-json':

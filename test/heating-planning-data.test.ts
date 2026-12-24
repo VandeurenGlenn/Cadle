@@ -2,6 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHeatingPipe, heatingDefaults, heatingRoomScope, heatingSchedule, sanitizeHeating, heatingMarkup } from '../src/editor/heating-plan.ts'
 import { heatingMaterials, heatingMaterialsCSV } from '../src/editor/heating-materials.ts'
+import { keepitDFloor } from '../src/editor/heating-keepit.ts'
+
+test('Desco export fits complete circuits to rolls and excludes incompatible plans', () => {
+  const rows = [79.05,100.41,95.89,100.90,100.83,100.79,52.90,100.75,69.96,70.35,22.25,90.63].map((cutM,i) =>
+    ({ id: String(i), room: 'Room', diameterMm: 16, spacingMm: 100, areaM2: 5, loopM: cutM - 4, supplyM: 1, returnM: 1, totalM: cutM - 2, allowanceM: 2, cutM, flowLmin: 1 }))
+  const data = { ...heatingDefaults('manifold'), capacity: 12, rows }
+  const result = keepitDFloor(data)!
+  assert.equal(result.metres, 1080)
+  assert.ok(result.cuts.every(c => c.usedM <= c.roll.m))
+  assert.deepEqual(result.cuts.flatMap(c => c.circuits.map(r => r.id)).sort(), rows.map(r => r.id).sort())
+  assert.match(result.csv, /179143;9070010012034C;.*;1/)
+  assert.match(result.csv, /179111;SOFTTURN;.*;24/)
+  assert.equal(keepitDFloor({ ...data, capacity: 11 }), undefined)
+  assert.equal(keepitDFloor({ ...data, design: { pipeWallMm: 1.5 } }), undefined)
+})
 import { applyHeatingPipeProfile, heatingPipeProfile, readHeatingPipeProfiles, saveHeatingPipeProfile } from '../src/editor/heating-products.ts'
 import { heatingObstacleBounds } from '../src/editor/heating-openings.ts'
 import { shapeBounds } from '../src/editor/model/model.ts'

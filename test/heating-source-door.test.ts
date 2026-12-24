@@ -234,7 +234,7 @@ test('lower-right bedroom stays continuous and its three circuits are reserved b
   assert.throws(() => allocateHeatingCircuits(grid, source, 12, 100, 120, 100, 100, 0, omitted, { [key]: 9 }), /verdeler/)
 })
 
-test('separate rooms reserve their own feeds and the thirteenth pair goes to room 1', () => {
+test('separate rooms reserve their own feeds while the lower right bedroom keeps three pairs', () => {
   const scene = sanitizeShapes(project.shapes)
   for (const capacity of [12, 13]) {
     const stop = new Error('reservations checked')
@@ -244,7 +244,7 @@ test('separate rooms reserve their own feeds and the thirteenth pair goes to roo
     }, project.drawingScale, () => 'unused', { x: 80, y: 80, width: project.worldWidth - 160, height: project.worldHeight - 160 },
     0, 0, { routes: 600, onFeedReservations(grid, native, targets) {
       const byRoom = Object.fromEntries(native.rooms.map(room => [room.name, targets.get('region-' + room.id) ?? 0]))
-      assert.deepEqual(byRoom, { 'Ruimte 1': capacity - 9, 'Ruimte 2': 4, 'Ruimte 3': 0, 'Ruimte 5': 1, 'Ruimte 6': 3, 'Ruimte 8': 1 })
+      assert.deepEqual(byRoom, { 'Ruimte 1': 4, 'Ruimte 2': capacity - 9, 'Ruimte 3': 0, 'Ruimte 5': 1, 'Ruimte 6': 3, 'Ruimte 8': 1 })
       assert.equal(grid.feedPaths!.length, capacity * 2)
       for (const room of native.rooms) {
         const ends = grid.feedPaths!.filter(path => native.room[path.at(-1)!] === room.id)

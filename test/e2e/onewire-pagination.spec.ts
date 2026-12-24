@@ -141,7 +141,7 @@ test('resizes a busbar without moving its circuits or their connections', async 
   const length = layout.locator('label:has-text("Busbar length") + .native-row input')
   await length.fill('4')
   await length.press('Tab')
-  expect(alertMessage).toContain('zonder een aansluiting los te maken')
+  expect(alertMessage).toContain('without disconnecting a terminal')
   const shortened = await saved()
   const shortRail = shortened.find((shape: LineShape) => shape.id === rail.id) as LineShape
   expect(shortRail.start.x).toBeLessThanOrEqual(400)
@@ -351,7 +351,7 @@ test('keeps an upstream differential and its feeders fixed when adding breakers 
   })
   await page.getByRole('button', { name: 'Select', exact: true }).first().click()
   await page.mouse.click(cablePoint.x, cablePoint.y)
-  await page.locator('object-pane').getByLabel('Benaming verbinding').fill('Voeding van de technische installatie met afzonderlijke kabel voor de motor in de garage')
+  await page.locator('object-pane').getByLabel('Connection name').fill('Voeding van de technische installatie met afzonderlijke kabel voor de motor in de garage')
   await expectFixed()
   await app.evaluate((element) => (element as CadleApp).undo())
   await expectFixed()

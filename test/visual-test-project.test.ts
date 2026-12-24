@@ -34,7 +34,7 @@ test('provides linked situation and one-wire pages for visual regression', () =>
 
   const analysis = analyzeCircuits(situation.shapes, project.electricalProfile, project.circuitSpecifications)
   assert.equal(analysis.valid, true)
-  assert.deepEqual(analysis.families, ['A', 'ALSB', 'B', 'C'])
+  assert.deepEqual(analysis.families, ['ALSB', 'A', 'B', 'C'])
 
   const paths = situation.shapes.filter((shape) => shape.kind === 'symbol').map((shape) => shape.path)
   assert.ok(paths.some((path) => /switches\/push button\.svg$/i.test(path)))

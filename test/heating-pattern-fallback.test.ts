@@ -80,6 +80,6 @@ test('an automatic room narrower than R80 plus its wall offsets is rejected inst
   let id = 0
   assert.throws(() => generateAutomaticHeatingPlan(shapes, { x: 180, y: 280 },
     { ...settings, connectionMode: 'zone', capacity: 12 }, 100, () => `fallback-${id++}`,
-    { x: 80, y: 80, width: 2216, height: 1384 }), /geen geldig doorlopend legvlak/)
+    { x: 80, y: 80, width: 2216, height: 1384 }), /geen geldig slakkenhuis/)
   assert.deepEqual(shapes, before)
 })

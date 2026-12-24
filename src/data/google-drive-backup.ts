@@ -78,7 +78,7 @@ export const writeGoogleDriveExitBackup = (enabled: boolean) => {
   if (enabled) scheduleBackup()
 }
 
-const loadIdentityServices = (): Promise<void> => {
+export const loadIdentityServices = (): Promise<void> => {
   if (window.google?.accounts.oauth2) return Promise.resolve()
   if (scriptPromise) return scriptPromise
   scriptPromise = new Promise((resolve, reject) => {

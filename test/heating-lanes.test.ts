@@ -35,7 +35,7 @@ test('Cadle: twelve connected counterflow spirals with R80 wall lanes, independe
     let id = 0
     const { shapes } = generateAutomaticHeatingPlan(scene, source, {
       diameterMm: 16, spacingMm: 100, edgeMm: 120, capacity: 12, design: defaults ? undefined : design, connectionMode: 'ports',
-      manifoldSide: 'auto', shareSmallRooms: false, heatSourceRoom: false, allowWallPassages: true,
+      manifoldSide: 'auto', shareSmallRooms: false, heatSourceRoom: false, autoHeatHall: true, allowWallPassages: true,
       allowExtraCircuit: false, allowLongerCircuits: false, requireSpiral: true
     }, 100, () => `lane-${id++}`, { x: 80, y: 80, width: 2216, height: 1384 }, 0, 0, { routes: 600, deadline: Date.now() + 10000 })
     const rows = heatingSchedule(shapes), pipes = shapes.filter(s => s.heating?.kind === 'pipe')

@@ -13,7 +13,7 @@ test('resizes the project drawer without going below its default width', async (
   await page.goto('/?fixture=priority-suite#!/projects')
   await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
   const drawer = page.locator('#project-drawer')
-  const handle = page.getByRole('separator', { name: 'Breedte projectpaneel aanpassen' })
+  const handle = page.getByRole('separator', { name: 'Resize project panel' })
   await expect(handle).toBeVisible()
   const initial = (await drawer.boundingBox())!
   expect(initial.width).toBe(224)
@@ -61,7 +61,7 @@ test('keeps the mobile drawer usable and resizable', async ({ page }) => {
   await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
   await page.getByRole('button', { name: 'Open project menu' }).click()
   const drawer = page.locator('#project-drawer')
-  const handle = page.getByRole('separator', { name: 'Breedte projectpaneel aanpassen' })
+  const handle = page.getByRole('separator', { name: 'Resize project panel' })
   await expect(handle).toBeVisible()
   await expect.poll(async () => (await drawer.boundingBox())!.width).toBe(321)
   await expect.poll(async () => (await drawer.boundingBox())!.x).toBe(0)
@@ -134,7 +134,7 @@ test('links only chosen sheets and keeps the selected comparison sheet and view 
   await page.locator('projects-field custom-list-item[data-name="Handmatige installatiekoppeling"]').click()
   await expect.poll(() => app.evaluate((element, key) =>
     (element as CadleApp).waitForPageReady(key), ground)).toBe(true)
-  const installation = page.getByRole('combobox', { name: 'Installatie van dit blad' })
+  const installation = page.getByRole('combobox', { name: 'Installation for this page' })
   await expect(installation).toHaveValue('')
   await expect(installation.locator('option[value="auto"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Compare with linked page' })).toBeDisabled()
@@ -153,11 +153,11 @@ test('links only chosen sheets and keeps the selected comparison sheet and view 
     (element as AppShell).project?.pages[key]?.oneWireOverflowOf, second)).toBeUndefined()
   const sheets = page.locator('.installation-sheets-picker')
   await sheets.locator('summary').click()
-  await sheets.getByLabel('Koppel One-wire diagram 2').check()
+  await sheets.getByLabel('Link One-wire diagram 2').check()
   await expect.poll(() => shell.evaluate((element, key) =>
     (element as AppShell).project?.pages[key]?.oneWireInstallationOf, second)).toBe(root)
   await page.getByRole('button', { name: 'Compare with linked page' }).click()
-  const comparison = page.getByRole('combobox', { name: 'Vergelijkingsblad' })
+  const comparison = page.getByRole('combobox', { name: 'Comparison page' })
   await expect(comparison).toHaveValue(root)
   const lamp = app.locator('g.shape-symbol[data-shape-id="floor-lamp"]')
   await lamp.locator('path').first().click()
@@ -215,9 +215,9 @@ test('adds pages quickly with automatic names, type detection and cancel support
     (element as CadleApp).waitForPageReady(key), groundKey)).toBe(true)
 
   const pagePane = page.locator('project-element')
-  const addButton = pagePane.getByRole('button', { name: 'Nieuwe pagina' })
+  const addButton = pagePane.getByRole('button', { name: 'New page' })
   await addButton.click()
-  const pageName = pagePane.getByRole('textbox', { name: 'Paginanaam' })
+  const pageName = pagePane.getByRole('textbox', { name: 'Page name' })
   await expect(pageName).toBeFocused()
   await page.screenshot({ path: testInfo.outputPath('page-add-form.png') })
   await pageName.press('Enter')
@@ -226,17 +226,17 @@ test('adds pages quickly with automatic names, type detection and cancel support
     return created?.pageType
   })).toBe('groundplan')
 
-  await pagePane.getByRole('button', { name: 'Nieuwe pagina' }).click()
+  await pagePane.getByRole('button', { name: 'New page' }).click()
   await pageName.fill('Eendraadschema')
-  await expect(pagePane.getByRole('combobox', { name: 'Paginatype' })).toHaveValue('onewire')
-  await pagePane.getByRole('button', { name: 'Pagina toevoegen' }).click()
+  await expect(pagePane.getByRole('combobox', { name: 'Page type' })).toHaveValue('onewire')
+  await pagePane.getByRole('button', { name: 'Add page' }).click()
   await expect.poll(() => shell.evaluate((element) => {
     const created = Object.values((element as AppShell).project!.pages).find((entry) => entry.name === 'Eendraadschema')
     return created?.pageType
   })).toBe('onewire')
   const oneWireKey = await shell.evaluate((element) =>
     Object.entries((element as AppShell).project!.pages).find(([, entry]) => entry.name === 'Eendraadschema')?.[0])
-  const linkSelect = page.getByRole('combobox', { name: 'Installatie van dit blad' })
+  const linkSelect = page.getByRole('combobox', { name: 'Installation for this page' })
   await expect(linkSelect).toBeVisible()
   await linkSelect.selectOption(oneWireKey!)
   await expect.poll(() => shell.evaluate((element) => {
@@ -276,7 +276,7 @@ test('adds pages quickly with automatic names, type detection and cancel support
     return message
   })
   await oneWireItem.click()
-  expect(await alert).toContain('De huidige pagina kon niet worden opgeslagen')
+  expect(await alert).toContain('Could not save this page')
   await expect.poll(() => shell.evaluate((element) => (element as AppShell).currentPageKey)).toBe(groundKey)
   await app.evaluate((element) => { Reflect.deleteProperty(element, 'flushPendingSave') })
   const oneWireHandleBounds = await oneWireItem.locator('.page-drag-handle').boundingBox()
@@ -306,12 +306,12 @@ test('adds pages quickly with automatic names, type detection and cancel support
     return Object.values(project.pages).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((entry) => entry.name)
   })).toEqual(['Situatieplan', 'Eendraadschema', 'Groundplan'])
   await expect.poll(() => shell.evaluate((element) => (element as AppShell).currentPageKey)).toBe(groundKey)
-  await expect(pagePane.getByRole('button', { name: 'Sleep Groundplan om te ordenen' })).toBeVisible()
+  await expect(pagePane.getByRole('button', { name: 'Drag Groundplan to reorder' })).toBeVisible()
 
-  await pagePane.getByRole('button', { name: 'Nieuwe pagina' }).click()
-  await pagePane.getByRole('textbox', { name: 'Paginanaam' }).fill('Niet bewaren')
-  await pagePane.getByRole('textbox', { name: 'Paginanaam' }).press('Escape')
-  await expect(pagePane.getByRole('button', { name: 'Nieuwe pagina' })).toBeVisible()
+  await pagePane.getByRole('button', { name: 'New page' }).click()
+  await pagePane.getByRole('textbox', { name: 'Page name' }).fill('Niet bewaren')
+  await pagePane.getByRole('textbox', { name: 'Page name' }).press('Escape')
+  await expect(pagePane.getByRole('button', { name: 'New page' })).toBeVisible()
   expect(await shell.evaluate((element) =>
     Object.values((element as AppShell).project!.pages).some((entry) => entry.name === 'Niet bewaren'))).toBe(false)
 
@@ -389,29 +389,29 @@ test('adds pages quickly with automatic names, type detection and cancel support
     }
   }
   await openLinkedSheets()
-  await linkedSheets.getByLabel('Koppel Handmatig eendraadsblad').check()
+  await linkedSheets.getByLabel('Link Handmatig eendraadsblad').check()
   await expect.poll(() => shell.evaluate((element, key) =>
     (element as AppShell).project?.pages[key]?.oneWireInstallationOf, manualKey)).toBe(oneWireKey)
   await openLinkedSheets()
-  await linkedSheets.getByLabel('Koppel Andere installatie').check()
+  await linkedSheets.getByLabel('Link Andere installatie').check()
   await expect.poll(() => shell.evaluate((element, key) =>
     (element as AppShell).project?.pages[key]?.oneWireInstallationOf, otherWireKey)).toBe(oneWireKey)
   await openLinkedSheets()
-  await expect(linkedSheets.getByLabel('Koppel Handmatig eendraadsblad')).toBeChecked()
-  await expect(linkedSheets.getByLabel('Koppel Andere installatie')).toBeChecked()
+  await expect(linkedSheets.getByLabel('Link Handmatig eendraadsblad')).toBeChecked()
+  await expect(linkedSheets.getByLabel('Link Andere installatie')).toBeChecked()
   await shell.evaluate(async (element, key) => { await (element as AppShell).loadPage(key) }, manualKey)
   await expect.poll(() => app.evaluate((element, key) =>
     (element as CadleApp).waitForPageReady(key), manualKey)).toBe(true)
   await linkSelect.selectOption(oneWireKey!)
   await expect.poll(() => shell.evaluate((element, key) =>
     (element as AppShell).project?.pages[key]?.oneWireInstallationOf, manualKey)).toBe(oneWireKey)
-  await expect(linkSelect.locator(`option[value="${oneWireKey}"]`)).toHaveText(/3 situatie \/ 3 eendraads/)
+  await expect(linkSelect.locator(`option[value="${oneWireKey}"]`)).toHaveText(/3 floor plans \/ 3 diagrams/)
   const manualAnalysis = await app.evaluate((element) => (element as CadleApp).analyzeBindings())
   expect(manualAnalysis.groups.map((group) => group.components.length)).toEqual(
     singleLevelAnalysis.groups.map((group) => group.components.length * 3)
   )
   await page.getByRole('button', { name: 'Compare with linked page', exact: true }).click()
-  const comparison = page.getByRole('combobox', { name: 'Vergelijkingsblad' })
+  const comparison = page.getByRole('combobox', { name: 'Comparison page' })
   await expect(comparison.locator('option')).toHaveCount(3)
   await comparison.selectOption(upperFloorKey)
   await expect.poll(() => page.locator('cadle-app[read-only]').evaluate((element, key) =>
@@ -428,8 +428,8 @@ test('adds pages quickly with automatic names, type detection and cancel support
   await expect(page.locator('cadle-app[read-only] .shape-text')).toContainText('Handmatig blad bewaren')
   await page.getByRole('button', { name: 'Close linked view', exact: true }).click()
 
-  const diff = page.locator('cadle-actions').getByRole('button', { name: 'Differentieel plaatsen', exact: true })
-  await expect(diff.locator('span')).toHaveText('Diff')
+  const diff = page.locator('cadle-actions').getByRole('button', { name: 'Place RCD', exact: true })
+  await expect(diff.locator('span')).toHaveText('RCD')
   await diff.click()
   const stage = app.locator('svg.stage')
   const bounds = await stage.boundingBox()

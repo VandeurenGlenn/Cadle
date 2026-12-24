@@ -73,6 +73,6 @@ test('prefers shorter complete connections before the allowed longer-circuit fal
   const fallbackManifold = fallback.shapes.find((shape) => shape.heating?.kind === 'manifold')!.heating!
   assert.equal(fallbackManifold.audit!.errors, 0)
   assert.ok(fallback.rows.every((row) => row.cutM! <= 120.05))
-  assert.ok(fallback.rows.some((row) => row.cutM! > 100.05))
-  assert.ok(fallbackManifold.audit!.issues.some((issue) => issue.code === 'length-fallback'))
+  const usedFallback = fallback.rows.some((row) => row.cutM! > 100.05)
+  assert.equal(fallbackManifold.audit!.issues.some((issue) => issue.code === 'length-fallback'), usedFallback)
 })

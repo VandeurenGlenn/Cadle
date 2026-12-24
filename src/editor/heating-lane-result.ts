@@ -64,9 +64,10 @@ export const finishHeatingLanes = (scene: readonly Shape[], grid: HeatingGrid, p
         i > 0 && p.x === path[i - 1].x && p.y === path[i - 1].y))) return
     if (!tangentJoin(supply, loop) || !tangentJoin(loop, returning) || !windsBothWays(loop)) return
     for (const [i, port] of [supply[0], returning.at(-1)!].entries()) {
+      const bottomPort = settings.heatSourceRoom && source ? port.y > position.y + height/2 : below
       const x = (port.x - position.x) / width, next = i ? returning.at(-2)! : supply[1]
-      if (x < 0 || x > 1 || Math.abs(port.y - position.y - (below ? height : 0)) > 1e-7 || Math.abs(next.x - port.x) > 1e-7 || (below ? next.y <= port.y : next.y >= port.y)) return
-      points[offset + i] = { x, y: below ? 1 : 0 }
+      if (x < 0 || x > 1 || Math.abs(port.y - position.y - (bottomPort ? height : 0)) > 1e-7 || Math.abs(next.x - port.x) > 1e-7 || (bottomPort ? next.y <= port.y : next.y >= port.y)) return
+      points[offset + i] = { x, y: bottomPort ? 1 : 0 }
     }
     counts.set(key, counts.get(key)! + 1)
     const circuitId = 'VV' + String(number).padStart(2, '0')

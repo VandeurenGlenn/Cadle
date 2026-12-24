@@ -84,7 +84,7 @@ test('draws sized stairs, sliding windows and cabinets and places equipment symb
   await expect(app.locator('g.shape-built-in-cabinet')).toHaveCount(1)
 
   await more.click()
-  await page.getByRole('button', { name: 'Rechte trap tekenen', exact: true }).click()
+  await page.getByRole('button', { name: 'Draw straight stairs', exact: true }).click()
   const first = await point(1000, 360)
   await page.mouse.move(first.x, first.y)
   await page.mouse.down()
@@ -104,17 +104,17 @@ test('draws sized stairs, sliding windows and cabinets and places equipment symb
   await expect(app.locator('g.shape-stairs[data-stair-variant="stairs-straight"]')).toHaveCount(1)
 
   await more.click()
-  await page.getByRole('button', { name: 'Kwartdraaitrap tekenen', exact: true }).click()
+  await page.getByRole('button', { name: 'Draw quarter-turn stairs', exact: true }).click()
   await draw(300, 700, 540, 1000)
   await expect(app.locator('g.shape-stairs[data-stair-variant="stairs-quarter-turn"]')).toHaveCount(1)
 
   await more.click()
-  await page.getByRole('button', { name: 'Trap met 2 kwartslagen tekenen', exact: true }).click()
+  await page.getByRole('button', { name: 'Draw double quarter-turn stairs', exact: true }).click()
   await draw(1000, 740, 1280, 1060)
   await expect(app.locator('g.shape-stairs[data-stair-variant="stairs-double-quarter-turn"]')).toHaveCount(1)
 
   await more.click()
-  await page.getByRole('button', { name: 'Wenteltrap tekenen', exact: true }).click()
+  await page.getByRole('button', { name: 'Draw spiral stairs', exact: true }).click()
   await draw(640, 700, 880, 940)
   await expect(app.locator('g.shape-stairs[data-stair-variant="stairs-spiral"]')).toHaveCount(1)
 
@@ -154,7 +154,7 @@ test('draws sized stairs, sliding windows and cabinets and places equipment symb
   expect(accessPointGeometry.textAnchor).toEqual(accessPointGeometry.center)
 
   await more.click()
-  await page.getByRole('button', { name: 'Warmtepomp plaatsen', exact: true }).click()
+  await page.getByRole('button', { name: 'Place heat pump', exact: true }).click()
   const heatPumpPoint = await point(1680, 620)
   await page.mouse.move(heatPumpPoint.x, heatPumpPoint.y)
   await expect(preview.locator('title')).toHaveText('Heat pump')

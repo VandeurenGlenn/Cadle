@@ -471,11 +471,11 @@ test('requires a reviewed supply description and preserves editable text, JSON c
   await expect.poll(() => app.evaluate((element, key) => (element as CadleApp).waitForPageReady(key), groundKey)).toBe(true)
   const generate = () => shell.evaluate((element) => (element as AppShell).generateAutoOneWireSchema())
   const dialog = page.locator('onewire-prompt-dialog')
-  const description = dialog.getByRole('textbox', { name: 'Beschrijving', exact: true })
+  const description = dialog.getByRole('textbox', { name: 'Description', exact: true })
   const json = dialog.locator('.json-editor')
   await generate()
   await expect(description).toHaveValue(/Hoofddifferentieel 40 A 300 mA/)
-  await expect(dialog).toContainText('bewerkbaar voorbeeld')
+  await expect(dialog).toContainText('editable example')
   const example = await description.inputValue()
   await description.fill('Niet opslaan')
   await description.press('Escape')
@@ -484,11 +484,11 @@ test('requires a reviewed supply description and preserves editable text, JSON c
   await generate()
   await expect(description).toHaveValue(example)
   await description.fill('Hoofddifferentieel 63 A. Daarna de verbruikers.')
-  await dialog.locator('custom-button[label="Structuur toepassen"]').click()
-  await expect(dialog.getByRole('alert')).toContainText('gevoeligheid in mA')
+  await dialog.locator('custom-button[label="Apply layout"]').click()
+  await expect(dialog.getByRole('alert')).toContainText('sensitivity in mA')
   const prompt = 'Inkomende kabel 5x10 mm² XVB. Hoofdschakelaar 63 A. Hoofddifferentieel 63 A 300 mA. Remautomaat 40 A naar de verbruikers. Geen zonnepanelen.'
   await description.fill(prompt)
-  await expect(dialog.locator('.preview')).toContainText(/Lokaal model actief|Regelparser \(model niet beschikbaar\)/)
+  await expect(dialog.locator('.preview')).toContainText(/Local model active|Rule parser \(model unavailable\)/)
   const plan = JSON.parse(await json.inputValue())
   expect(plan.mainDifferential).toMatchObject({ ratedCurrentA: 63, sensitivityMa: 300 })
   expect(plan.solar).toBe(false)
@@ -496,8 +496,8 @@ test('requires a reviewed supply description and preserves editable text, JSON c
   plan.mainDifferentialPoles = 4
   await dialog.locator('.json-review summary').click()
   await json.fill(JSON.stringify(plan))
-  await expect(dialog.locator('custom-button[label="Beschrijving opnieuw analyseren"]')).toHaveCount(1)
-  await dialog.locator('custom-button[label="Structuur toepassen"]').click()
+  await expect(dialog.locator('custom-button[label="Analyse description again"]')).toHaveCount(1)
+  await dialog.locator('custom-button[label="Apply layout"]').click()
   await expect(dialog).not.toHaveAttribute('data-open')
   const saved = () => shell.evaluate((element) => (element as AppShell).project!)
   const protections = async () => {
@@ -511,11 +511,11 @@ test('requires a reviewed supply description and preserves editable text, JSON c
     electrical: { breakerCurrentA: 63, rcdSensitivityMa: 300, rcdType: 'B', poles: 4 }
   })
   expect((await protections()).some((shape) => shape.sourceLink?.role === 'solar-panels')).toBe(false)
-  expect((await saved()).oneWirePrompt).toBe(prompt)
+  expect(Object.values((await saved()).pages).find(p => p.oneWirePrompt)?.oneWirePrompt).toBe(prompt)
   await shell.evaluate((element) => (element as AppShell).openOneWirePromptDialog())
   await expect(description).toHaveValue(prompt)
   expect(JSON.parse(await json.inputValue())).toEqual(plan)
-  await expect(dialog.locator('custom-button[label="Beschrijving opnieuw analyseren"]')).toHaveCount(0)
+  await expect(dialog.locator('custom-button[label="Analyse description again"]')).toHaveCount(0)
   await description.fill('Niet bewaren')
   await description.press('Escape')
   await shell.evaluate((element) => (element as AppShell).openOneWirePromptDialog())
@@ -524,7 +524,7 @@ test('requires a reviewed supply description and preserves editable text, JSON c
   await description.press('Escape')
   await page.reload()
   await open()
-  expect((await saved()).oneWireTopology).toEqual(plan)
+  expect(Object.values((await saved()).pages).find(p => p.oneWireTopology)?.oneWireTopology).toEqual(plan)
   expect((await protections()).some((shape) => shape.sourceLink?.role === 'main-differential')).toBe(true)
   await shell.evaluate((element) => (element as AppShell).openOneWirePromptDialog())
   await description.fill('Inkomende kabel is 4x10 mm² EXVB. Kabel van kWh-meter naar kast: 4x16 mm² XVB. Hoofdschakelaar 32 A. Hoofddifferentieel 40A 300 mA. ' +
@@ -535,14 +535,14 @@ test('requires a reviewed supply description and preserves editable text, JSON c
   await dialog.locator('.json-review summary').click()
   await json.fill(JSON.stringify(legacyPlan))
   await expect(dialog.locator('.preview')).not.toContainText('1× differentieel')
-  await dialog.locator('custom-button[label="Structuur toepassen"]').click()
+  await dialog.locator('custom-button[label="Apply layout"]').click()
   await expect(dialog).not.toHaveAttribute('data-open')
   await shell.evaluate((element) => (element as AppShell).openOneWirePromptDialog())
   await expect(dialog.locator('.preview [role="status"]')).toHaveCount(0)
   expect(JSON.parse(await json.inputValue()).additionalDifferentials).toEqual([
     { count: 1, ratedCurrentA: 40, sensitivityMa: 30, rcdType: 'A', purpose: 'consumers' }
   ])
-  await expect(dialog.locator('.preview-header')).toContainText('Beschrijving bijgewerkt')
+  await expect(dialog.locator('.preview-header')).toContainText('Description updated')
   const preview = dialog.locator('.preview')
   await expect(preview.locator('.supply-flow .flow-step strong')).toHaveText([
     'Inkomende kabel', 'Hoofdschakelaar', 'kWh-meter', 'Kabel meter → kast', 'Hoofddifferentieel'
@@ -570,7 +570,7 @@ test('requires a reviewed supply description and preserves editable text, JSON c
   expect(await dialog.locator('.panel').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('topology-preview-mobile.png') })
   await page.setViewportSize({ width: 1280, height: 720 })
-  await dialog.locator('custom-button[label="Structuur toepassen"]').click()
+  await dialog.locator('custom-button[label="Apply layout"]').click()
   await expect.poll(async () => (await protections()).find((shape) =>
     shape.sourceLink?.role === 'additional-differential-consumers-1')?.kind).toBe('symbol')
   const updated = await saved()
@@ -1152,10 +1152,10 @@ test('create, draw, bind, validate, generate, reload, and export one-wire projec
   await page.locator('app-shell').evaluate((element: any) => element.generateAutoOneWireSchema())
   const topologyReview = page.locator('onewire-prompt-dialog')
   await expect(topologyReview).toHaveAttribute('data-open')
-  await topologyReview.getByRole('textbox', { name: 'Beschrijving', exact: true }).fill(
+  await topologyReview.getByRole('textbox', { name: 'Description', exact: true }).fill(
     'Inkomende kabel 4x10 mm² EXVB. Hoofdschakelaar 40 A. Hoofddifferentieel 40 A 300 mA. Geen remautomaat. Geen zonnepanelen. Daarna de verbruikers.'
   )
-  await topologyReview.locator('custom-button[label="Structuur toepassen"]').click()
+  await topologyReview.locator('custom-button[label="Apply layout"]').click()
   await expect(topologyReview).not.toHaveAttribute('data-open')
   await expect.poll(() => page.locator('app-shell').evaluate((element) =>
     Object.values((element as AppShell).project!.pages).map((page) => page.name))).toContain('One-wire diagram 2')
@@ -1442,8 +1442,8 @@ test('inserts a breaker near the rail start without moving or extending the rail
   await expect(topologyDialog.locator('textarea:not(.json-editor)')).not.toHaveValue('')
   await expect(topologyDialog.locator('textarea:not(.json-editor)')).not.toHaveAttribute('placeholder', '')
   await expect(topologyDialog.locator('.json-editor')).not.toHaveValue('')
-  await expect(topologyDialog.locator('custom-button[label="Structuur toepassen"]')).not.toHaveAttribute('disabled')
-  await topologyDialog.locator('custom-button[label="Sluiten"]').click()
+  await expect(topologyDialog.locator('custom-button[label="Apply layout"]')).not.toHaveAttribute('disabled')
+  await topologyDialog.locator('custom-button[label="Close"]').click()
 
   const stage = page.locator('cadle-app svg.stage')
   const existingRailIds = await stage

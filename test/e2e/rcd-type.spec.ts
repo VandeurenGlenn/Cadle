@@ -29,7 +29,7 @@ test('shows breaker curves for saved ratings and curve-only edits in the editor 
   await selectBreaker()
   const current = page.locator('object-pane [data-electrical-field="breakerCurrentA"]')
   await expect(current).toHaveValue('24')
-  await expect(current.locator('option:checked')).toHaveText('24 A (bestaande waarde)')
+  await expect(current.locator('option:checked')).toHaveText('24 A (current value)')
   const curve = page.locator('object-pane').getByRole('combobox', { name: 'Breaker curve', exact: true })
   for (const value of ['B', 'D']) {
     await curve.selectOption(value)

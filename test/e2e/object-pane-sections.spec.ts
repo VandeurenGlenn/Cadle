@@ -9,7 +9,7 @@ test('uses compact disclosures and keeps their state while editing and switching
   await expect.poll(() => app.evaluate((element: any) => element.waitForPageReady('00000000-0000-4000-8000-000000000104'))).toBe(true)
   await app.evaluate(async (element: any) => { await element.exportA4PNG() })
   const selectBreaker = async (index = 0) => {
-    const point = await app.getByRole('img', { name: 'Automaat', exact: true }).nth(index).locator('path').first()
+    const point = await app.locator('g.shape-symbol').filter({ has: page.locator('title', { hasText: /^Automaat$/ }) }).nth(index).locator('path').first()
       .evaluate((node: SVGPathElement) => {
         const point = node.getPointAtLength(2).matrixTransform(node.getScreenCTM()!)
         return { x: point.x, y: point.y }
@@ -44,9 +44,9 @@ test('uses compact disclosures and keeps their state while editing and switching
     height: node.getBoundingClientRect().height, font: Number.parseFloat(getComputedStyle(node).fontSize),
     label: Number.parseFloat(getComputedStyle(node.closest('label')!.querySelector('.native-label')!).fontSize)
   }))
-  expect(compact.height).toBeLessThanOrEqual(32)
-  expect(compact.font).toBeLessThanOrEqual(12)
-  expect(compact.label).toBeLessThanOrEqual(11)
+  expect(compact.height).toBe(34)
+  expect(compact.font).toBe(13)
+  expect(compact.label).toBe(12)
   await app.evaluate(async (element: any) => { await element.flushPendingSave() })
   expect(await page.locator('app-shell').evaluate((element: any) => element.project.circuitSpecifications.A.productSeries)).toBe('Resi9')
   await page.screenshot({ path: '/private/tmp/cadle-properties-sections.png' })

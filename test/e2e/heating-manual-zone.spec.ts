@@ -30,8 +30,8 @@ test('one manually drawn heating zone joins its three fields around an obstacle 
     return { length, closest, moves: (element.getAttribute('d')!.match(/M /g) ?? []).length }
   })
   expect(geometry.moves).toBe(1)
-  expect(geometry.length / 80).toBeGreaterThan(150)
-  expect(geometry.length / 80).toBeLessThan(160)
+  expect(geometry.length / 80).toBeGreaterThan(170)
+  expect(geometry.length / 80).toBeLessThan(190)
   expect(geometry.closest).toBeGreaterThanOrEqual(8)
   const narrow = app.locator('.heating-zone[data-shape-id="narrow-zone"]')
   await expect(narrow.locator('.heating-circuit')).toHaveCount(1)

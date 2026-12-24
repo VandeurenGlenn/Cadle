@@ -32,7 +32,7 @@ test('presents roof variants as a readable roof object with an editable directio
     shape: { id: 'roof', kind: 'roof-left', rectVariant: 'roof-left', roofPattern: 'slates' }
   })
 
-  assert.equal(selection.shape?.label, 'Dakvlak')
+  assert.equal(selection.shape?.label, 'Roof')
   assert.equal(selection.shape?.rectVariant, 'roof-left')
   assert.equal(selection.shape?.roofPattern, 'slates')
 
@@ -40,6 +40,6 @@ test('presents roof variants as a readable roof object with an editable directio
     selectionCount: 1,
     shape: { id: 'straight', kind: 'roof-straight', rectVariant: 'roof-straight' }
   })
-  assert.equal(straight.shape?.label, 'Dakvlak')
+  assert.equal(straight.shape?.label, 'Roof')
   assert.equal(straight.shape?.rectVariant, 'roof-straight')
 })

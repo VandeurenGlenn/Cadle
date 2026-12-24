@@ -56,7 +56,7 @@ test('draws a stair route, hides all flights after the first wall and retains th
   }
   const chooseTool = async () => {
     await page.getByRole('button', { name: 'More drawing tools', exact: true }).click()
-    await page.getByRole('button', { name: 'Traptraject tekenen', exact: true }).click()
+    await page.getByRole('button', { name: 'Draw stair route', exact: true }).click()
   }
   const stairs = app.locator('g.shape-stairs[data-stair-variant="stairs-route"]:not(.draft)')
   const footprint = () => stairs.locator('.stairs-outline').evaluate((path: SVGPathElement) => {
@@ -65,10 +65,10 @@ test('draws a stair route, hides all flights after the first wall and retains th
   })
 
   await chooseTool()
-  await page.getByRole('button', { name: 'Trap bewaren', exact: true }).click()
+  await page.getByRole('button', { name: 'Save stairs', exact: true }).click()
   await expect(app.getByRole('status').filter({ hasText: 'Teken minstens' })).toBeVisible()
-  await page.getByRole('spinbutton', { name: 'Trapbreedte (cm)', exact: true }).fill('100')
-  await page.getByRole('spinbutton', { name: 'Trapbreedte (cm)', exact: true }).press('Tab')
+  await page.getByRole('spinbutton', { name: 'Stair width (cm)', exact: true }).fill('100')
+  await page.getByRole('spinbutton', { name: 'Stair width (cm)', exact: true }).press('Tab')
   await click(480, 960)
   const hover = await point(480, 400)
   await page.mouse.move(hover.x, hover.y)

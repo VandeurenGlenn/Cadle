@@ -123,7 +123,7 @@ test('repairs equipment feeds at their SVG outlines, rings or filled dots and pr
     return [{
       device: shape.id, feed: feed.id, bottom,
       mark: shape.name === 'Dishwasher' ? 'ring' : /^(?:Washing machine|Dryer|Electric oven)$/.test(shape.name) ? 'dot' : 'rect',
-      width: /^(?:Heat pump|Jacuzzi|Videofoon touchscreen|Alarm klavier)/.test(shape.name) ? 72 : 48
+      width: 24 * oneWireSymbolScaleFor(shape.path)!
     }]
   })
   const legacy = shapes.map((shape) => shape.kind === 'symbol' && shape.sourceLink?.kind === 'device'
@@ -165,8 +165,8 @@ test('repairs equipment feeds at their SVG outlines, rings or filled dots and pr
       const dot = type === 'dot'
       const mark = svg.querySelector<SVGGraphicsElement>(dot ? 'ellipse[style*="--symbol-fill"]' : 'rect')!
       const bodyContact = new DOMPoint(
-        Number(mark.getAttribute(dot ? 'cx' : 'x')) + (!dot && bottom ? Number(mark.getAttribute('width')) / 2 : 0),
-        Number(mark.getAttribute(dot ? 'cy' : 'y')) + (dot ? 0 : Number(mark.getAttribute('height')) * (bottom ? 1 : 0.5))
+        Number(mark.getAttribute(dot ? 'cx' : 'x')) + (dot ? (bottom ? 0 : -Number(mark.getAttribute('rx'))) : bottom ? Number(mark.getAttribute('width')) / 2 : 0),
+        Number(mark.getAttribute(dot ? 'cy' : 'y')) + (dot ? (bottom ? Number(mark.getAttribute('ry')) : 0) : Number(mark.getAttribute('height')) * (bottom ? 1 : 0.5))
       ).matrixTransform(mark.getScreenCTM()!)
       return Math.hypot(bodyContact.x - wireContact.x, bodyContact.y - wireContact.y)
     }

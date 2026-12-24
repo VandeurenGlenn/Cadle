@@ -8,6 +8,11 @@ import { cleanStairRoute, createStairRoute, snapStairRoutePoint, stairRouteError
 import { isStairVariant } from './model/stair-geometry.js'
 import { createDriveway, createDrivewayArea, drivewayAreaError, drivewayRouteError, DRIVEWAY_PATTERNS, isDrivewayMaterial } from './model/driveway.js'
 import { heatingMaterialsCSV } from './heating-materials.js'
+import { keepitDFloor } from './heating-keepit.js'
+import { chooseKeepitJob } from '../elements/modals/keepit-job.js'
+import { electricalMaterials } from './electrical-keepit.js'
+import { fixtures, type Fixture } from './sanitary-fixtures.js'
+import { fixtureName, sanitaryPlan, waterNode } from './sanitary.js'
 import { readHeatingPipeProfiles, applyHeatingPipeProfile } from './heating-products.js'
 import { HeatingPlanningFailure, type HeatingPlanningDiagnostic } from './heating-diagnostics.js'
 import { heatingCoverageSignature, heatingRoomKey } from './heating-coverage.js'
@@ -1672,6 +1677,9 @@ export class CadleApp extends LiteElement {
   }
 
   #resetPageState() {
+    this.#waterTool = null
+    this.#waterResult = undefined
+    this.#waterExtra = 0
     this.#roomLabelJob++
     this.#roomLabelBusy = false
     this.#roomLabelError = null
@@ -1765,6 +1773,7 @@ export class CadleApp extends LiteElement {
   }
 
   #pushHistory(persist = true, replaceCurrent = false) {
+    this.#waterResult = undefined
     if (this.#project?.pages?.[this.#pageKey]?.pageType === 'onewire') {
       this.#document.shapes = placeOneWireCountLabels(placeOneWireFamilyLabels(this.#document.shapes))
     }
@@ -1790,6 +1799,7 @@ export class CadleApp extends LiteElement {
   }
 
   #restoreSnapshot(snapshot: Snapshot) {
+    this.#waterResult = undefined
     this.#legendPosition = snapshot.legendPosition
     this.#drawingScale = snapshot.drawingScale ?? null
     this.#document.shapes = cloneShapes(snapshot.shapes)
@@ -2153,6 +2163,7 @@ export class CadleApp extends LiteElement {
   }
 
   #activateTool(tool: Tool) {
+    this.#waterTool = null
     if (this.#pendingSolarPlacement && tool !== 'onewire') this.#pendingSolarPlacement = null
     this.#roomLabelError = null
     if (tool !== this.#tools.current) {
@@ -5565,6 +5576,63 @@ export class CadleApp extends LiteElement {
     printWindow.print()
   }
 
+  #waterTool: Fixture | 'edit' | null = null
+  #waterExtra = 0
+  #waterHotDepth = 0
+  #waterResult?: ReturnType<typeof sanitaryPlan>
+  #runWater() {
+    if (!this.#drawingScale || this.readOnly) return
+    try {
+      const scene = this.#document.shapes.filter(s => s.kind !== 'line' || !s.waterPipe)
+      const plan = sanitaryPlan(scene,this.#drawingScale,this.#waterExtra,nextShapeId,this.#waterHotDepth)
+      this.#document.shapes = [...scene.filter(s => s.kind !== 'rect' || !s.sanitary), ...plan.lines,
+        ...scene.filter(s => s.kind === 'rect' && s.sanitary)]
+      this.#document.selectedIds.clear()
+      this.#document.selectedId = null
+      this.#pushHistory()
+      this.#waterTool = 'edit'
+      this.#waterResult = plan
+      this.#render()
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  #waterPanel() {
+    const plan = this.#waterResult
+    return html`<div class="stair-route-status driveway-route-status water-plan">
+      <strong>${uiText('Plumbing','Sanitair')}</strong>
+      <select aria-label="${uiText('Place','Plaatsen')}" @change=${(e:Event) => {
+        this.#waterTool = (e.target as HTMLSelectElement).value as Fixture | 'edit'
+        this.#render()
+      }}>
+        <option value="edit" .selected=${this.#waterTool === 'edit'}>${uiText('Select / move','Selecteren / verplaatsen')}</option>
+        ${(Object.keys(fixtures) as Fixture[]).map(f=>html`<option value=${f} .selected=${this.#waterTool===f}>${fixtureName(f)}</option>`)}
+      </select>
+      <label>${uiText('Extra m per line','Extra m per leiding')} <input type="number" step=".1" min="0" max="50"
+        .value=${String(this.#waterExtra)} @change=${(e:Event) => {
+          this.#waterExtra=(e.target as HTMLInputElement).valueAsNumber
+          this.#waterResult=undefined
+          this.#render()
+        }}></label>
+      <label>${uiText('Warm behind cold (mm)','Warm achter koud (mm)')} <input aria-label="${uiText('Warm behind cold (mm)','Warm achter koud (mm)')}"
+        type="number" step="1" min="0" max="1000" .value=${String(this.#waterHotDepth)}
+        @change=${(e:Event)=>{this.#waterHotDepth=(e.target as HTMLInputElement).valueAsNumber;this.#waterResult=undefined;this.#render()}}></label>
+      <button @click=${()=>this.#runWater()}>Autoplan</button>
+      <button @click=${()=>{this.#waterTool=null;this.#render()}}>${uiText('Close','Sluiten')}</button>
+      ${plan ? html`<details><summary>${uiText('Materials','Materialen')} · ${plan.paths.length} × Ø16 · ${plan.paths.reduce((n,p)=>n+p.cut,0).toFixed(2)} m</summary>
+        <p>${uiText('Draft · R100. Check heights, sizes, wall penetrations and crossings.','Concept · R100. Controleer hoogtes, diameters, muurdoorvoeren en kruisingen.')}
+          ${Number.isFinite(plan.clearanceMm) ? uiText(' Minimum centre distance: ', ' Kleinste hartafstand: ') + plan.clearanceMm.toFixed(1) + ' mm.' : ''}</p>
+        ${plan.paths.map(p=>html`<div>${fixtures[p.water][2]}${p.port} → ${p.name} · ${p.cut.toFixed(2)} m ${p.shared ? uiText('· shared path','· gedeeld traject') : ''}</div>`)}
+        <hr>${plan.items.map(i=>html`<div>${i.quantity} × ${i.name} · ${i.articleNumber}</div>`)}
+        ${plan.review.map(r=>html`<div>${r}</div>`)}
+        ${plan.items.length ? html`<button @click=${()=>chooseKeepitJob(plan.items,{titleText:'Desco · Alupex',review:plan.review,
+          description:uiText('This sheet: Desco Alupex 16×2 mm. Optional: Eurocone fittings and wall plates. Check compatibility and select manifolds.',
+            'Dit blad: Desco Alupex 16×2 mm. Optioneel: Eurokonus en kulassen. Controleer compatibiliteit en kies collectoren.')})}>Keepit · Desco</button>` : ''}
+      </details>` : html`<small>${uiText('Click inside a room to place. Autoplan replaces generated pipes on this sheet.', 'Klik binnen een kamer om te plaatsen. Autoplan vervangt de gegenereerde leidingen op dit blad.')}</small>`}
+    </div>`
+  }
+
   async #importJson(file: File) {
     try {
       const parsed: unknown = JSON.parse(await file.text())
@@ -5574,6 +5642,27 @@ export class CadleApp extends LiteElement {
       if (!Array.isArray(nativeShapes)) throw new Error(uiText('File contains no drawing.', 'Het bestand bevat geen tekening.'))
       await this.createRecoveryPoint('Vóór tekening importeren')
       this.#applyPersistedState(asNativeState(parsed) ?? { shapes: nativeShapes })
+      // A replacement drawing cannot inherit the previous manifold's generated schedules.
+      if (this.#project && this.#pageKey) {
+        const project = this.#project
+        let changed = false
+        for (const [key, page] of Object.entries(project.pages)) {
+          if (page.heatingScheduleOf !== this.#pageKey) continue
+          const shapes = nativeStateForProjectPage(project, key as UUID)?.shapes
+          if (shapes?.length && shapes.every(shape => shape.heating?.kind === 'table')) {
+            delete project.pages[key]
+          } else {
+            // Preserve a sheet with manual additions as an independent page.
+            delete page.heatingScheduleOf
+          }
+          changed = true
+        }
+        if (changed) {
+          project.pages[this.#pageKey].schema = { version: 'native-svg-1', objects: [{ kind: 'cadle-native-svg-document', payload: this.#nativeDocumentState() }] }
+          cadleShell.project = project
+          await this.#persistProjectMetadata()
+        }
+      }
       this.#document.selectedId = null
       this.#draft = null
       this.#drag = null
@@ -5610,6 +5699,7 @@ export class CadleApp extends LiteElement {
       <div class="canvas-host">
         <div class="stage-shell">
           <div class="panel">
+            ${this.#waterTool ? this.#waterPanel() : ''}
             ${this.#tools.current === 'stairs-route' ? html`<div class="stair-route-status" role="status">
               <span>${this.#stairRouteError ?? uiText('Click the stair path and turns from the bottom step. Stairs stop at the first crossing wall.', 'Klik vanaf de onderste trede het traptraject en de bochten. De zichtbare trap stopt bij de eerste gekruiste muur.')}</span>
               <label>${uiText('Width (cm)', 'Breedte (cm)')} <input aria-label="${uiText('Stair width (cm)', 'Trapbreedte (cm)')}" type="number" min="1" step="any" required
@@ -6583,6 +6673,28 @@ export class CadleApp extends LiteElement {
         }
         return
       }
+      case 'water-plan':
+        if (!this.#drawingScale || this.#project?.pages[this.#pageKey]?.pageType !== 'groundplan') {
+          window.alert(uiText('Open a scaled floor plan.', 'Open een grondplan met schaal.'))
+          return
+        }
+        this.#activateTool('select')
+        this.#waterTool = this.#document.shapes.some(s=>s.kind==='rect' && s.sanitary) ? 'edit' : 'cold'
+        this.#render()
+        return
+      case 'keepit-electrical': {
+        const analysis = this.analyzeBindings()
+        const project=this.#project
+        const estimates=project ? estimateCircuitCables(project,buildCircuitSchedulePages(project,analysis).items,
+          project.pages[this.#pageKey]?.pageType==='groundplan' ? {key:this.#pageKey,state:this.#nativeDocumentState()} : undefined) : []
+        const {items, review} = electricalMaterials(analysis,estimates)
+        if (!items.length && !review.length) return window.alert(uiText('No bound circuits.', 'Geen gekoppelde kringen.'))
+        chooseKeepitJob(items, { titleText:'Alelek', review, description: uiText(
+          'Check ratings. Optional: estimated cable metres without spare, single frames and boxes per matched Niko device. Check combinations.',
+          'Controleer automaatwaarden. Optioneel: geraamde kabelmeters zonder reserve, enkelvoudige afdekplaat en doos per herkend Niko-toestel. Controleer combinaties.') })
+        return
+      }
+      case 'export-heating-keepit':
       case 'export-heating-materials':
       case 'export-heating-csv': {
         let data = this.#displayShapes().find((shape) => shape.heating?.kind === 'manifold' || shape.heating?.kind === 'table')?.heating
@@ -6591,6 +6703,11 @@ export class CadleApp extends LiteElement {
           if (source) data = presentHeatingTables(source, undefined, shapeBounds).find((shape) => shape.heating?.kind === 'manifold')?.heating ?? data
         }
         if (data?.rows) {
+          if (payload.action === 'export-heating-keepit') {
+            const proposal = keepitDFloor(data)
+            if (proposal) this.#download('Keepit-Desco-D-Floor.csv', proposal.csv, 'text/csv;charset=utf-8')
+            return
+          }
           const materials = payload.action === 'export-heating-materials'
           this.#download(materials ? 'vloerverwarming-materialen.csv' : 'vloerverwarming-kringen.csv', materials ? heatingMaterialsCSV(data.rows, data.coverage?.stale ? undefined : data.wallPassages) : heatingScheduleCSV(data.rows, data.audit), 'text/csv;charset=utf-8')
         }
@@ -6825,7 +6942,7 @@ export class CadleApp extends LiteElement {
       { name: 'allowLongerCircuits', label: uiText('Longer circuits', 'Langere kringen'), value: previous.allowLongerCircuits ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('Up to 120 m as a last resort', 'Tot 120 m als laatste terugval') }, { value: 'no', label: uiText('Keep the selected length limit', 'De ingestelde lengtegrens aanhouden') }] },
       { name: 'allowWallPassages', label: uiText('Wall penetrations', 'Muurdoorvoeren'), value: previous.allowWallPassages !== false ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('Limited use for long detours via doors', 'Beperkt, bij een grote omweg via deuren') }, { value: 'no', label: uiText('Existing openings only', 'Alleen bestaande doorgangen') }] },
       { name: 'edgeMm', label: uiText('Wall clearance (mm)', 'Randafstand tot muren (mm)'), type: 'number', min: 0, max: 1000, value: String(previous.edgeMm ?? 100), required: true, description: uiText('Clearance for heating loops. Connections use openings and account for available space.', 'Afstand voor de verwarmingslussen. De aansluitbuizen zoeken doorgangen en houden rekening met de beschikbare ruimte.') },
-      { name: 'heatSourceRoom', label: uiText('Manifold room', 'Ruimte van de verdeler'), value: previous.heatSourceRoom === false ? 'no' : 'yes', options: [{ value: 'no', label: uiText('Connections only, no dedicated loop', 'Alleen doorvoer, geen eigen verwarmingslus') }, { value: 'yes', label: uiText('Heat this room too', 'Ook verwarmen') }] },
+      { name: 'heatSourceRoom', label: uiText('Manifold room', 'Ruimte van de verdeler'), value: previous.autoHeatHall ? 'auto' : previous.heatSourceRoom === false ? 'no' : 'yes', options: [{ value: 'auto', label: uiText('Automatically heat a central hall', 'Centrale nachthal automatisch verwarmen') }, { value: 'no', label: uiText('Connections only, no dedicated loop', 'Alleen doorvoer, geen eigen verwarmingslus') }, { value: 'yes', label: uiText('Heat this room too', 'Ook verwarmen') }] },
       { name: 'shareSmallRooms', label: uiText('Small adjacent rooms', 'Kleine aangrenzende ruimtes'), value: previous.shareSmallRooms ? 'yes' : 'no', options: [{ value: 'yes', label: uiText('May share a circuit', 'Mogen een kring delen') }, { value: 'no', label: uiText('Separate circuits', 'Afzonderlijke kringen') }] },
       { name: 'manifoldSide', label: uiText('Manifold connection side', 'Aansluitzijde verdeler'), value: previous.manifoldSide ?? 'auto', options: [{ value: 'auto', label: uiText('Automatically towards opening', 'Automatisch richting doorgang') }, { value: 'top', label: uiText('Top of plan', 'Bovenkant op plan') }, { value: 'bottom', label: uiText('Bottom of plan', 'Onderkant op plan') }] },
       { name: 'maxCircuitLengthM', label: uiText('Maximum circuit length including connections (m)', 'Maximale kringlengte incl. aansluitingen (m)'), type: 'number', min: 20, max: 300, value: String(previous.design?.maxCircuitLengthM ?? 100), required: true, description: uiText('Only adjust using the selected pipe specifications and hydraulic calculations.', 'Alleen aanpassen volgens het gekozen buisproduct en de hydraulische berekening.') },
@@ -6847,7 +6964,7 @@ export class CadleApp extends LiteElement {
       roomCircuitCounts: rooms.length ? Object.fromEntries(rooms.filter(({ key }) => Number(values[key]) > 0)
         .map(({ key }) => [key, Number(values[key])])) : previous.roomCircuitCounts,
       connectionMode: values.connectionMode === 'zone' ? 'zone' : 'ports',
-      allowExtraCircuit: values.allowExtraCircuit === 'yes', allowLongerCircuits: values.allowLongerCircuits === 'yes', allowWallPassages: values.allowWallPassages === 'yes', edgeMm, heatSourceRoom: values.heatSourceRoom === 'yes', shareSmallRooms: values.shareSmallRooms === 'yes',
+      allowExtraCircuit: values.allowExtraCircuit === 'yes', allowLongerCircuits: values.allowLongerCircuits === 'yes', allowWallPassages: values.allowWallPassages === 'yes', edgeMm, autoHeatHall: values.heatSourceRoom === 'auto', heatSourceRoom: values.heatSourceRoom === 'yes', shareSmallRooms: values.shareSmallRooms === 'yes',
       manifoldSide: values.manifoldSide as AutomaticHeatingSettings['manifoldSide'], diameterMm: profile?.diameterMm ?? previous.diameterMm,
       design: { ...(profile ? applyHeatingPipeProfile(profile, previous.design) : { ...previous.design, maxCircuitLengthM }), allowanceM } }
     if (pending && pending === this.#automaticHeatingRetry) void this.#generateHeatingAt(pending.point, settings, pending.onlyRoom, pending.onlyCircuitId)
@@ -7009,6 +7126,12 @@ export class CadleApp extends LiteElement {
 
     const rawPoint = this.#pointFromEvent(event)
     if (!rawPoint) return
+    if (this.#waterTool && this.#waterTool !== 'edit' && event.button===0 && !this.readOnly) {
+      this.#document.shapes.push(waterNode(this.#waterTool,this.#snapPoint(rawPoint),nextShapeId()))
+      this.#pushHistory()
+      this.#render()
+      return
+    }
     const legend = event.target instanceof Element ? event.target.closest<SVGGElement>('.battery-legend') : null
     if (legend && !this.readOnly && this.#tools.current === 'select' && event.button === 0) {
       const matrix = legend.transform.baseVal.getItem(0).matrix
@@ -7946,6 +8069,11 @@ export class CadleApp extends LiteElement {
   }
 
   #onKeyDown = (event: KeyboardEvent) => {
+    if (this.#waterTool && event.key === 'Escape') {
+      this.#waterTool = null
+      this.#render()
+      return
+    }
     if (this.#restoringProject) return
     if (event.key === 'Escape' && this.#automaticHeatingBusy) {
       event.preventDefault()

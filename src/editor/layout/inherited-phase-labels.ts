@@ -55,7 +55,10 @@ export const presentInheritedPhaseLabels = (shapes: readonly Shape[], project?: 
   const explicitRoots = new Set<number>()
   for (const shape of shapes) {
     if (shape.kind !== 'symbol' || shape.hidden || !oneWireSymbolTerminalInfo(shape.path, shape.scale)) continue
-    const ports = oneWireSymbolConnectionAnchors(shape).map(({ point }) => nodeAt(point))
+    const anchors = oneWireSymbolConnectionAnchors(shape)
+    // The generated inline meter uses the axial terminals; its two
+    // alternative side anchors do not interrupt the incoming conductor.
+    const ports = (shape.sourceLink?.role === 'meter' ? anchors.slice(0, 2) : anchors).map(({ point }) => nodeAt(point))
     if (ports.length === 2) {
       connect(ports[0], ports[1], shape)
       inlineDevices.set(pairKey(ports[0], ports[1]), shape)

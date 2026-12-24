@@ -9,7 +9,7 @@ type Box = { left: number; right: number; top: number; bottom: number }
 function half(box: Box, obstacle: Box, pitch: number, radius: number, diameter: number): Point[] | undefined {
   const width = obstacle.left - box.left, top = obstacle.top - box.top, bottom = box.bottom - obstacle.bottom
   const turns = (span: number) => Math.round((span / pitch + 1) / 2)
-  const spine = turns(width), upper = turns(top), lower = turns(bottom)
+  const spine = Math.max(turns(width), turns(top) + 1), upper = Math.min(spine - 1, turns(top)), lower = Math.min(spine, turns(bottom))
   if (Math.min(spine, upper, lower) < 2 || spine > 100 || upper >= spine || lower > spine) return
   // The last pair needs a diameter of turning space even for a pitch < 2R.
   const step = (span: number, count: number) => Math.min(span / (2 * count - 1), (span - 2 * radius) / (2 * count - 2))
@@ -40,7 +40,7 @@ function half(box: Box, obstacle: Box, pitch: number, radius: number, diameter: 
 export function* splitObstacleSpirals(box: Box, obstacle: Box, pitch: number, radius: number, diameter: number): Generator<[Point[], Point[]]> {
   const seam = (obstacle.left + obstacle.right) / 2
   const mirror = (b: Box) => ({ ...b, left: -b.right, right: -b.left })
-  for (const margin of [pitch / 2, radius, pitch / 3]) {
+  for (const margin of [pitch / 2, radius, pitch / 3, pitch / 4, pitch * .75]) {
     const expanded = { left: obstacle.left - margin, right: obstacle.right + margin, top: obstacle.top - margin, bottom: obstacle.bottom + margin }
     const a = half({ ...box, right: seam - pitch / 2 }, expanded, pitch, radius, diameter)
     const b = half({ ...mirror(box), right: -seam - pitch / 2 }, mirror(expanded), pitch, radius, diameter)

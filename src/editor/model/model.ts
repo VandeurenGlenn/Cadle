@@ -6,6 +6,7 @@ import { connectionBounds, sanitizeConnection } from './electrical-connection.js
 import { compactUnusedHeatingManifolds, sanitizeHeating } from '../heating-plan.js'
 import { paperTextBounds, paperTextLinesForShape } from '../layout/paper-text-layout.js'
 import { sanitizeRoomLabel } from '../room-labels.js'
+import { fixtures } from '../sanitary-fixtures.js'
 import { isSocketSymbol, socketCopyOffsets, socketCount } from '../socket-multiplicity.js'
 import { isRoofPattern, oppositeRoofVariant } from '../roof-geometry.js'
 import { isStairVariant } from './stair-geometry.js'
@@ -123,6 +124,8 @@ export const isPoint = (value: unknown): value is Point => {
 
 const copyGeneratedMetadata = (
   source: {
+    sanitary?: unknown
+    waterPipe?: unknown
     roomName?: unknown
     roomLabel?: unknown
     heating?: unknown
@@ -159,6 +162,8 @@ const copyGeneratedMetadata = (
   }
   const heating = target.kind === 'rect' ? sanitizeHeating(source.heating) : undefined
   if (heating) target.heating = heating
+  if (target.kind === 'line' && (source.waterPipe === 'cold' || source.waterPipe === 'hot' || source.waterPipe === 'rain')) target.waterPipe = source.waterPipe
+  if (target.kind === 'rect' && !heating && typeof source.sanitary === 'string' && Object.hasOwn(fixtures,source.sanitary)) target.sanitary = source.sanitary as RectShape['sanitary']
   if (source.hidden === true) target.hidden = true
   if (source.locked === true) target.locked = true
   if (typeof source.heatingObstacle === 'boolean') target.heatingObstacle = source.heatingObstacle
@@ -230,6 +235,8 @@ export const sanitizeShapes = (values: unknown[], context?: 'groundplan' | 'onew
     const raw = value as {
       id?: unknown
       kind?: unknown
+      sanitary?: unknown
+      waterPipe?: unknown
       start?: unknown
       end?: unknown
       position?: unknown
@@ -352,6 +359,7 @@ export const sanitizeShapes = (values: unknown[], context?: 'groundplan' | 'onew
       if (typeof raw.groupId === 'string' && raw.groupId.trim()) rect.groupId = raw.groupId.trim()
       if (isPoint(raw.bindingLabelOffset)) rect.bindingLabelOffset = clonePoint(raw.bindingLabelOffset)
       copyGeneratedMetadata(raw, rect)
+      if (rect.sanitary) rect.heatingObstacle = false
       shapes.push(rect)
       continue
     }

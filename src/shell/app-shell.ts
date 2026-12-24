@@ -1866,7 +1866,7 @@ export class AppShell extends LiteElement {
       title: uiText('Underfloor heating layout', 'Legplan vloerverwarming'),
       description:
         uiText('Automatic spiral with adjacent supply and return pipes. Enter diameter and spacing, then select the manifold location. A 16 mm pipe currently uses a minimum bend radius of 80 mm.', 'Automatisch slakkenhuispatroon met aanvoer en retour naast elkaar. Vul de buisdiameter en legafstand in en klik daarna waar de verdeler moet komen. Bij 16 mm buis geldt voorlopig minimaal R80 voor alle buisbochten.'),
-      submitLabel: 'Verdeler plaatsen',
+      submitLabel: uiText('Place manifold', 'Verdeler plaatsen'),
       fields: [
         {
           name: 'diameterMm',
@@ -1947,7 +1947,7 @@ export class AppShell extends LiteElement {
       capacity: 12,
       connectionMode: 'ports',
       shareSmallRooms: false,
-      heatSourceRoom: false,
+      heatSourceRoom: false, autoHeatHall: true,
       manifoldSide: 'auto'
     })
   }

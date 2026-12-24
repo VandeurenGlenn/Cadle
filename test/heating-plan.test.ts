@@ -16,7 +16,7 @@ test('fits a rounded double spiral and reports geometric lengths without leads',
   assert.equal(layout.areaM2, 12)
   assert.equal(layout.circuits.length, 1)
   assert.equal((layout.circuits[0].path.match(/M /g) ?? []).length, 1)
-  assert.ok(Math.abs(layout.lengthM - 71.2934032815) < 1e-9)
+  assert.ok(Math.abs(layout.lengthM - 74.2247306938) < 1e-9)
   const divided = heatingLayout({ ...shape, heating: { ...shape.heating!, circuits: 2 } })
   assert.equal(divided.circuits.length, 2)
   assert.ok(Math.abs(divided.circuits[0].lengthM - divided.circuits[1].lengthM) < 1e-9)

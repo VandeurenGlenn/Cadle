@@ -252,7 +252,7 @@ export const heatingLayout = (shape: RectShape, obstacles: HeatingObstacle[] = [
   })
   const area = subtractHeatingAreas(rectangularHeatingArea(bounds), localObstacles)
   const single = data.circuits === 1 ? generateHeatingAreaLoop(area, data, data.drawingScale) : null
-  const divided = data.circuits > 1 ? partitionHeatingArea(area, data.circuits, data, data.drawingScale,
+  const divided = data.circuits > 1 ? partitionHeatingArea(area, data.circuits, { ...data, preferSpiral: data.pattern === 'spiral' }, data.drawingScale,
     { axis: data.direction === 'vertical' ? 'y' : 'x' }) : null
   const loops = single ? [single] : divided?.loops ?? []
   const circuits = loops.map((loop, index): HeatingCircuit => {
@@ -456,7 +456,7 @@ export const heatingMarkup = (shape: RectShape, selected = false, monochrome = f
   const label = (x: number, y: number, value: string) => {
     const fontSize = data.kind === 'manifold' ? 16 : 20, lineHeight = fontSize * 1.2
     const lines = wrapPaperText(value, fontSize, Math.max(data.kind === 'manifold' ? 600 : 160, b.width))
-    const halo = data.kind === 'manifold' ? 'stroke="none"' : 'stroke="white" stroke-width="4" paint-order="stroke"'
+    const halo = data.kind === 'manifold' && !data.automatic ? 'stroke="none"' : 'stroke="white" stroke-width="4" paint-order="stroke"'
     return `<text x="${x}" y="${y - (lines.length - 1) * lineHeight}" fill="#111111" ${halo} font-family="Segoe UI, Arial, sans-serif" font-size="${fontSize}">${lines.map((line, index) => `<tspan x="${x}" dy="${index ? lineHeight : 0}">${escape(line)}</tspan>`).join('')}</text>`
   }
   let markup = ''
@@ -472,7 +472,12 @@ export const heatingMarkup = (shape: RectShape, selected = false, monochrome = f
       const sx = supply ? b.x + supply.x * b.width : x - 2, rx = returning ? b.x + returning.x * b.width : x + 2
       markup += `<path d="M ${sx} ${top} V ${b.y + (supply?.y ?? (data.manifoldSide === 'top' ? 0 : 1)) * b.height}" stroke="${red}"/><path d="M ${rx} ${bottom} V ${b.y + (returning?.y ?? (data.manifoldSide === 'top' ? 0 : 1)) * b.height}" stroke="${blue}"/>`
     }
-    markup += label(b.x, b.y - 10, `${data.name} · ${data.circuits}${data.capacity ? `/${data.capacity}` : ''} groepen${data.automatic ? ` · CONCEPT (${data.audit?.errors ?? 0} fouten)` : ''}`)
+    const groups = `${data.circuits}${data.capacity ? `/${data.capacity}` : ''}`
+    const errors = data.audit?.errors
+    const status = errors ? ` · ${errors} ${errors === 1 ? 'fout' : 'fouten'}` : ''
+    markup += label(b.x, b.y - 10, data.automatic
+      ? `${data.name} · ${groups} · CONCEPT${status}`
+      : `${data.name} · ${groups} groepen`)
   } else {
     if (data.kind === 'zone') markup += `<rect class="heating-zone-boundary" x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" fill="none" stroke="#777" stroke-width="1" stroke-dasharray="6 5"/>`
     for (const [index, circuit] of layout.circuits.entries()) {

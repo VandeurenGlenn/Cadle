@@ -5,6 +5,7 @@ import { unsafeSVG } from 'lit/directives/unsafe-svg.js'
 import { lineMetrics, shapeBounds, slidingDoorGeometry, slidingWindowGeometry } from '../editor/model/model.js'
 import { renderedSymbolScale } from './model/symbol-scale.js'
 import { heatingMarkup, type HeatingObstacle } from './heating-plan.js'
+import { waterMarkup } from './sanitary.js'
 import { DEFAULT_DRAW_STROKE, DEFAULT_DRAW_STROKE_WIDTH } from './constants.js'
 import { pageLayout, PAPER_BINDING_LABEL_FONT_SIZE, PAPER_LABEL_FONT_SIZE } from './layout/page-layout.js'
 import { applySymbolTextOverrides, getCachedSymbolSvg } from './symbol-svg-cache.js'
@@ -99,6 +100,7 @@ export const shapeTemplate = (
   drivewaySurfaceOnly = false
 ) => {
   if (shape.hidden) return nothing
+  if (shape.kind === 'rect' && shape.sanitary) return unsafeSVG(waterMarkup(shape,selected,false))
   if (shape.kind === 'rect' && shape.heating) return unsafeSVG(heatingMarkup(shape, selected, false, heatingObstacles, scene))
   const selectedAttr = selected ? 'true' : 'false'
   const generatedLabelClass =

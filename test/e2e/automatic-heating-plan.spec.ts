@@ -28,7 +28,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   await expect(dialog.locator('input')).toHaveCount(2)
   await dialog.getByLabel('Pipe diameter (mm)').fill('16')
   await dialog.getByLabel('Centre spacing (mm)').fill('150')
-  await dialog.getByRole('button', { name: 'Verdeler plaatsen', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Place manifold', exact: true }).click()
   await expect(app.locator('.heating-planner-status')).toContainText('Click the manifold starting point')
   const heatingKey = await shell.evaluate((element: any) => element.loadedPage)
   const point = await app.locator('.world').evaluate((world: SVGGElement) => {
@@ -42,6 +42,8 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   await expect(app.locator('.heating-zone')).toHaveCount(0)
   await expect(app.locator('g.shape-symbol')).toHaveCount(2)
   const withSchedule = async <T>(check: () => Promise<T>): Promise<T> => {
+    // Navigating to the schedule cancels an in-flight worker.
+    await expect(app.locator('.heating-planner-status')).toHaveCount(0, { timeout: 30000 })
     if (await app.locator('.heating-table').count()) return await check()
     await app.evaluate(async (element: any) => { await element.flushPendingSave() })
     const key = await shell.evaluate((element: any, source) => Object.entries(element.project.pages).find(([, p]: any) => p.heatingScheduleOf === source)?.[0], heatingKey)
@@ -60,9 +62,9 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
     await expect(app.locator('.heating-table')).toContainText('Richtdebiet')
     return await rows.allTextContents()
   })
-  await page.getByRole('combobox', { name: 'Planschaal', exact: true }).selectOption('50')
+  await page.getByRole('combobox', { name: 'Drawing scale', exact: true }).selectOption('50')
   expect(await withSchedule(async () => await rows.allTextContents())).toEqual(beforeScale)
-  await page.getByRole('combobox', { name: 'Planschaal', exact: true }).selectOption('100')
+  await page.getByRole('combobox', { name: 'Drawing scale', exact: true }).selectOption('100')
   await expect(page.locator('drawing-scale-control .scale-warning')).toHaveCount(0)
   const cutsThroughSymbol = await app.evaluate((element: HTMLElement) => {
     const symbols = [...element.shadowRoot!.querySelectorAll('g.shape-symbol')].map((node) => node.getBoundingClientRect())
@@ -86,12 +88,12 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   for (const row of expectedRows) {
     const card = overview.locator(`[data-heating-circuit="${row.id}"]`)
     await expect(card).toContainText(row.room)
-    await expect(card.locator('[data-heating-measure="cutM"]')).toHaveText(`${row.cutM.toLocaleString('nl-BE', { maximumFractionDigits: 1 })} m`)
+    await expect(card.locator('[data-heating-measure="cutM"]')).toHaveText(`${row.cutM.toLocaleString('en-GB', { maximumFractionDigits: 1 })} m`)
     await expect(card.locator('[data-heating-measure="supplyM"]')).toContainText('m')
     await expect(card.locator('[data-heating-measure="returnM"]')).toContainText('m')
   }
-  await expect(overview.locator('[data-heating-circuit-totals]')).toContainText(`${expectedRows.length} kringen`)
-  await expect(overview).toContainText('Richtdebiet*')
+  await expect(overview.locator('[data-heating-circuit-totals]')).toContainText(`${expectedRows.length} circuits`)
+  await expect(overview).toContainText('Estimated flow*')
   const firstCircuit = expectedRows[0].id, secondCircuit = expectedRows[1].id
   const firstHighlight = overview.getByRole('button', { name: `Markeer kring ${firstCircuit} op het plan`, exact: true })
   const secondHighlight = overview.getByRole('button', { name: `Markeer kring ${secondCircuit} op het plan`, exact: true })
@@ -115,7 +117,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   await inspector.locator('[data-heating-field="spacingMm"]').press('Tab')
   await inspector.getByRole('button', { name: 'Recalculate layout', exact: true }).click()
   await withSchedule(async () => { await expect(app.locator('.heating-table')).toContainText('200 mm') })
-  await expect(app.locator('.heating-quality-status')).toContainText('Concept')
+  await expect(app.locator('.heating-quality-status')).toContainText('Draft')
   await expect(inspector.locator('[data-property-section="heating-checks"]')).toBeAttached()
   await inspector.locator('[data-property-section="heating-design"] summary').click()
   for (const [key, value] of Object.entries({ product: 'Testbuis 16×2', minBendRadiusMm: '80', maxCircuitLengthM: '90', allowanceM: '3', deltaTK: '7' })) {
@@ -155,7 +157,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   })
   const csvDownload = page.waitForEvent('download')
   await inspector.locator('[data-property-section="heating-checks"]').evaluate((element: HTMLDetailsElement) => { element.open = true })
-  await inspector.getByRole('button', { name: 'Kringentabel als CSV', exact: true }).click()
+  await inspector.getByRole('button', { name: 'Circuit table as CSV', exact: true }).click()
   const csv = await csvDownload
   expect(csv.suggestedFilename()).toBe('vloerverwarming-kringen.csv')
   const exportSvg = await app.evaluate((element: any) => element.toSVG())
@@ -164,7 +166,7 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   const repair = await app.evaluate((element: HTMLElement) => {
     const root = element.shadowRoot!
     for (const path of root.querySelectorAll<SVGPathElement>('.heating-pipe .heating-circuit')) {
-      if (!(path.getAttribute('d') ?? '').includes(' A ')) continue
+      if (path.getTotalLength() < 24) continue
       const id = path.closest<SVGGElement>('[data-shape-id]')!.dataset.shapeId!
       const screen = (at: number) => { const p = path.getPointAtLength(path.getTotalLength() * at); const q = new DOMPoint(p.x, p.y).matrixTransform(path.getScreenCTM()!); return { x: q.x, y: q.y } }
       for (const at of [.2, .4, .6, .8]) {
@@ -172,17 +174,17 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
         if (top?.closest<SVGElement>('[data-shape-id]')?.dataset.shapeId === id) return { id, point, start: screen(0), end: screen(1), d: path.getAttribute('d') }
       }
     }
-    throw new Error('No selectable curved heating route')
+    throw new Error('No selectable schematic heating route')
   })
   const pipeCount = await app.locator('.heating-pipe').count()
   await page.mouse.click(repair.point.x, repair.point.y)
-  await inspector.getByRole('button', { name: 'Traject opnieuw tekenen', exact: true }).click()
-  await expect(app.locator('.heating-planner-status')).toContainText('Enter bewaart')
+  await inspector.getByRole('button', { name: 'Redraw route', exact: true }).click()
+  await expect(app.locator('.heating-planner-status')).toContainText('Enter saves')
   await page.keyboard.press('Escape')
   const repairedPath = app.locator(`[data-shape-id="${repair.id}"] .heating-circuit`)
   await expect(repairedPath).toHaveAttribute('d', repair.d!)
   if (await inspector.getAttribute('data-open') !== 'true') await page.getByRole('button', { name: 'Object properties', exact: true }).click()
-  await inspector.getByRole('button', { name: 'Traject opnieuw tekenen', exact: true }).click()
+  await inspector.getByRole('button', { name: 'Redraw route', exact: true }).click()
   await page.mouse.click(repair.start.x, repair.start.y)
   await page.mouse.click(repair.end.x, repair.end.y)
   await page.keyboard.press('Enter')

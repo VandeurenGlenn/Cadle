@@ -386,6 +386,8 @@ test('keeps coils inside an L-shaped room rather than its rectangular bounding b
   const walls: Shape[] = corners.map((start, i) => ({ id: `l-${i}`, kind: 'wall', start, end: corners[(i + 1) % corners.length] }))
   walls.push({ id: 'l-door', kind: 'door', start: { x: 560, y: 400 }, end: { x: 640, y: 400 } })
   const result = build(walls)
+  assert.equal(result.rows.length, 2)
+  assert.ok(Math.abs(result.rows[0].cutM! - result.rows[1].cutM!) < 10)
   for (const shape of result.shapes.filter((s) => s.heating?.pipeRole === 'loop')) {
     const b = heatingBounds(shape)
     for (const p of shape.heating!.points!) {
@@ -395,6 +397,42 @@ test('keeps coils inside an L-shaped room rather than its rectangular bounding b
   }
 })
 
+
+test('feeds opposing rooms from either end with automatic hall heating or transit only', () => {
+  const walls: Shape[] = []
+  const add = (kind: 'wall' | 'door', x: number, y: number, X: number, Y: number) =>
+    walls.push({ kind, start: { x, y }, end: { x: X, y: Y }, id: String(walls.length) })
+  for (const x of [400, 1240]) add('wall', x, 600, x, 760)
+  for (const [y, sign, rooms] of [[600, -1, [280, 240, 320]], [760, 1, [320, 240, 280]]] as const) {
+    add('wall', 400, y, 1240, y)
+    let x = 400
+    const far = y + sign * 240
+    add('wall', x, y, x, far)
+    for (const width of rooms) {
+      add('wall', x, far, x + width, far)
+      add('door', x + width / 2 - 40, y, x + width / 2 + 40, y)
+      x += width
+      add('wall', x, far, x, y)
+    }
+  }
+  for (const [x, autoHeatHall] of [[416, false], [1144, false], [416, true], [1144, true]] as const) {
+    let id = 0
+    const { shapes, rows } = generateAutomaticHeatingPlan(walls, { x, y: 656 }, {
+      diameterMm: 16, spacingMm: 150, edgeMm: 100, capacity: 12, heatSourceRoom: false, autoHeatHall, manifoldSide: 'auto',
+      design: { maxCircuitLengthM: 101, allowanceM: 2 }, connectionMode: 'ports', requireSpiral: true
+    }, 100, () => 'hall-' + id++, area)
+    const manifold = shapes.find(s => s.heating?.kind === 'manifold')!.heating!
+    const expected = autoHeatHall ? 7 : 6
+    assert.equal(rows.length, expected)
+    const hall = manifold.coverage!.rooms.find(r => r.key === manifold.sourceRoomKey)
+    if (autoHeatHall) assert.ok(hall && hall.coveredM2 >= hall.eligibleM2 * .98)
+    else assert.equal(hall, undefined)
+    assert.ok(rows.every(r => r.cutM! <= 101))
+    assert.equal(manifold.wallPassages, 0)
+    assert.equal(manifold.audit!.errors, 0)
+    assert.equal(shapes.filter(s => s.heating?.pipeRole === 'loop' && s.heating.pattern === 'spiral').length, expected)
+  }
+})
 
 test('the reported two-room plan has no geometry conflicts at 200 mm and a 90 m cut-length limit', () => {
   const shapes: Shape[] = []

@@ -770,6 +770,9 @@ output,
 
 .stair-route-status { flex-wrap: wrap; pointer-events: auto; }
 .stair-route-status input { width: 64px; }
+.water-plan { width: max-content; max-height: 65%; overflow: auto; }
+.water-plan details { flex-basis:100%; line-height:1.55; }
+.water-plan summary { cursor:pointer; }
 .driveway-route-status select {
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: 6px;

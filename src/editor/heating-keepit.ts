@@ -1,0 +1,59 @@
+import type { HeatingData } from './heating-plan.js'
+
+// Keepit's Desco cart importer checks both identifiers. Quantities are pieces, not pallets.
+const rolls = [
+  { m: 120, article: '179992', product: 'DFLOORPERT120' },
+  { m: 240, article: '179993', product: 'DFLOORPERT240' },
+  { m: 600, article: '179101', product: 'DFLOORPERT600' }
+]
+const manifolds = ['179103','179104','179105','179106','179107','179108','179109','179140','179141','179142','179143']
+
+export function keepitDFloor(data: HeatingData) {
+  const rows = data.rows ?? []
+  const ports = data.capacity ?? rows.length
+  if (data.kind !== 'manifold' || !rows.length || ports < rows.length || !manifolds[ports - 2] ||
+      data.coverage?.stale || data.audit?.errors || (data.design?.pipeWallMm ?? 2) !== 2 ||
+      rows.some(r => r.diameterMm !== 16) || new Set(rows.map(r => r.id)).size !== rows.length) return
+  const cm = rows.map(r => Math.ceil((r.cutM ?? r.totalM + (r.allowanceM ?? 0)) * 100))
+  if (cm.some(n => !Number.isFinite(n) || n <= 0 || n > 60000)) return
+
+  // Partition whole circuits. Minimise purchased metres, then number of rolls,
+  // then favour a balanced cutting margin. Bounded by the 12-port catalogue.
+  type Pack = { metres: number; count: number; margin: number; mask: number; roll: typeof rolls[number] }
+  const best: Pack[] = [{ metres: 0, count: 0, margin: Infinity, mask: 0, roll: rolls[0] }]
+  const sums = [0], full = (1 << rows.length) - 1
+  for (let mask = 1; mask <= full; mask++) {
+    const first = mask & -mask
+    sums[mask] = sums[mask ^ first] + cm[31 - Math.clz32(first)]
+    for (let group = mask; group; group = (group - 1) & mask) {
+      if (!(group & first)) continue
+      const roll = rolls.find(r => r.m * 100 >= sums[group])
+      if (!roll) continue
+      const rest = best[mask ^ group]
+      const metres = rest.metres + roll.m, count = rest.count + 1
+      const margin = Math.min(rest.margin, roll.m * 100 - sums[group])
+      const old = best[mask]
+      if (!old || metres < old.metres || (metres === old.metres &&
+          (count < old.count || (count === old.count && margin > old.margin)))) {
+        best[mask] = { metres, count, margin, mask: group, roll }
+      }
+    }
+  }
+  const cuts = []
+  for (let left = full; left; left ^= best[left].mask) {
+    const { mask, roll } = best[left]
+    cuts.push({ roll, usedM: sums[mask] / 100, circuits: rows.flatMap((r,i) =>
+      mask & (1 << i) ? [{ id: r.id, metres: cm[i] / 100 }] : []) })
+  }
+  const lines = rolls.flatMap(r => {
+    const count = cuts.filter(c => c.roll === r).length
+    return count ? [[r.article, r.product, 'D-Floor PE-RT 16x2 mm ' + r.m + ' m', count]] : []
+  })
+  lines.push([manifolds[ports - 2], '90700100' + String(ports).padStart(2, '0') + '034C', 'D-Floor inox ' + ports + ' kringen', 1],
+    ['179111', 'SOFTTURN', 'D-Floor geleidingsbocht 16 mm', rows.length * 2])
+  const items = lines.map(([article, product, name, count]) => ({
+    articleNumber: String(article), productNumber: String(product), name: String(name), quantity: Number(count)
+  }))
+  return { items, cuts, metres: best[full].metres,
+    get csv() { return [['Artikelnummer','Productnummer','Omschrijving','Aantal'], ...lines].map(row => row.join(';')).join('\r\n') } }
+}

@@ -56,6 +56,7 @@ type GeneratedShapeMetadata = {
 }
 
 export type LineShape = GeneratedShapeMetadata & {
+  waterPipe?: 'cold' | 'hot' | 'rain'
   id: string
   kind: 'wall' | 'line' | 'door' | 'window' | 'gate'
   start: Point
@@ -81,6 +82,7 @@ export type LineShape = GeneratedShapeMetadata & {
 }
 
 export type RectShape = GeneratedShapeMetadata & {
+  sanitary?: import('../sanitary-fixtures.js').Fixture
   id: string
   kind: 'rect'
   start: Point

@@ -372,6 +372,12 @@ export const buildHeatingAreaFields = (grid: HeatingGrid, scene: readonly Shape[
               const doorEntry = native.door[native.index(entry)] || grid.feedPaths?.some((path) =>
                 path.at(-1) === native.index(entry) && path.some((cell) => native.wall[cell] && !native.door[cell]))
               if (!partitions.has(cacheKey)) {
+                // Spiral-only plans never enter the patch joiner. Track a
+                // new inlet search here too, without counting cache hits.
+                if (settings.requireSpiral && options.onFieldSearch) {
+                  options.onFieldSearch('spiral:' + part.room.id, cacheKey)
+                  checkpoint()
+                }
                 // Use the actual room doorway for inlet orientation. The
                 // length lower bound cannot see the other heating fields;
                 // its nearest corner may face a sealed internal seam.

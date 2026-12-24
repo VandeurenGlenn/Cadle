@@ -54,13 +54,13 @@ test('real SW update requests an explicit reload, keeps the notice across routes
   await expect.poll(() => page.locator('cadle-app:not([read-only])').evaluate((element) =>
     (element as CadleApp).waitForPageReady('00000000-0000-4000-8000-000000000102'))).toBe(true)
   await waitForController(page)
-  const notice = page.getByRole('status', { name: 'App-update', exact: true })
+  const notice = page.getByRole('status', { name: 'App update', exact: true })
   await expect(notice).toHaveCount(0)
   const timeOrigin = await page.evaluate(() => performance.timeOrigin)
 
   updateServer.deploy()
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(notice).toContainText('Update klaar: herladen nodig')
+  await expect(notice).toContainText('Update ready to install')
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
   await page.getByRole('button', { name: 'Settings and backups', exact: true }).click()
   await expect(page.locator('settings-field')).toBeVisible()
@@ -72,8 +72,8 @@ test('real SW update requests an explicit reload, keeps the notice across routes
   await shell.evaluate((element) => {
     (element as AppShell).savePage = async () => { throw new Error('Simulated storage failure') }
   })
-  await notice.getByRole('button', { name: 'Opslaan en herladen', exact: true }).click()
-  await expect(notice.getByRole('alert')).toContainText('De app is niet herladen')
+  await notice.getByRole('button', { name: 'Save and reload', exact: true }).click()
+  await expect(notice.getByRole('alert')).toContainText('The app did not reload')
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
   await shell.evaluate((element) => {
     const app = element as AppShell
@@ -84,8 +84,8 @@ test('real SW update requests an explicit reload, keeps the notice across routes
       localStorage.setItem('test-update-save-finished', 'yes')
     }
   })
-  await notice.getByRole('button', { name: 'Opslaan en herladen', exact: true }).click()
-  await expect(notice.getByRole('button', { name: 'Bezig met opslaan...', exact: true })).toBeDisabled()
+  await notice.getByRole('button', { name: 'Save and reload', exact: true }).click()
+  await expect(notice.getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled()
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
   await Promise.all([
     page.waitForEvent('domcontentloaded'),
@@ -107,8 +107,8 @@ test('notifies other open tabs and stacks update and Drive notices on mobile', a
   const otherTimeOrigin = await other.evaluate(() => performance.timeOrigin)
   updateServer.deploy()
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(page.getByRole('status', { name: 'App-update', exact: true })).toBeVisible()
-  await expect(other.getByRole('status', { name: 'App-update', exact: true })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'App update', exact: true })).toBeVisible()
+  await expect(other.getByRole('status', { name: 'App update', exact: true })).toBeVisible()
   expect(await other.evaluate(() => performance.timeOrigin)).toBe(otherTimeOrigin)
   await page.evaluate(() => window.dispatchEvent(new Event('cadle-google-drive-auth-required')))
   await expect(page.locator('.app-notice')).toHaveCount(2)

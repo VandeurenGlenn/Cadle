@@ -19,14 +19,14 @@ test('recover an unindexed drawing and warn if the drawing disappears', async ({
     await (await root.getDirectoryHandle('project-data')).removeEntry(uuid)
   },key)
   await page.reload()
-  await expect(page.getByText('Er ontbreken lokale projecten.',{exact:false}).first()).toBeVisible()
+  await expect(page.getByText('Local projects are missing.',{exact:false}).first()).toBeVisible()
   await expect(demo).toBeVisible()
 })
 
 test('Drive rejects a sample-only backup before contacting Google', async ({page}) => {
   await page.addInitScript(()=>localStorage.setItem('cadle.backup.google-drive-connected','true'))
   await page.goto('/#!/settings')
-  await page.locator('settings-field .setting-row').first().getByRole('button',{name:'Nu back-uppen'}).click()
+  await page.locator('settings-field').getByRole('button',{name:'Back up now'}).click()
   await expect(page.locator('settings-field .message')).toContainText('Drive-back-up gestopt')
 })
 
@@ -57,7 +57,7 @@ test('automatic backup waits for Drive authorization and saves pending changes w
     await stream.write(JSON.stringify({uuid,name:'Test drawing',pages:{a:{name:'A'}}}))
     await stream.close()
   })
-  const login=page.getByRole('button',{name:'Opnieuw aanmelden'})
+  const login=page.getByRole('button',{name:'Sign in again'})
   await expect(login).toBeVisible()
   await page.clock.fastForward(61000)
   expect(uploads).toBe(0)

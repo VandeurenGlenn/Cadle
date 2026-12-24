@@ -3,6 +3,7 @@ import { wallJunctionMarkup } from '../layout/wall-junctions.js'
 import { escapeHtml, lineMetrics, shapeBounds, slidingDoorGeometry, slidingWindowGeometry } from '../../editor/model/model.js'
 import { renderedSymbolScale } from '../../editor/model/symbol-scale.js'
 import { heatingMarkup, type HeatingObstacle } from '../heating-plan.js'
+import { waterMarkup } from '../sanitary.js'
 import { heatingObstacleBounds } from '../heating-openings.js'
 import { applySymbolTextOverrides, getCachedSymbolSvg } from '../symbol-svg-cache.js'
 import { symbolTextPresentation } from '../symbol-metadata.js'
@@ -188,6 +189,7 @@ export const shapeMarkup = (
   drivewaySurfaceOnly = false
 ): string => {
   if (shape.hidden) return ''
+  if (shape.kind === 'rect' && shape.sanitary) return waterMarkup(shape,selected,monochrome)
   if (shape.kind === 'rect' && shape.heating) return heatingMarkup(shape, selected, monochrome, heatingObstacles, scene)
   const selectedAttr = selected ? 'true' : 'false'
   switch (shape.kind) {

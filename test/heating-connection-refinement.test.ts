@@ -300,7 +300,7 @@ test('a physically valid retained wall passage keeps one marker on repeated refl
   const settings = { connectionMode: 'zone' as const, diameterMm: 16, spacingMm: 100, capacity: 4, heatSourceRoom: false,
     excludedRoomKeys: ['region-2', 'region-3', 'region-6', 'region-7'] }
   const data = { ...heatingPipeData(100), automatic: true, diameterMm: 16, spacingMm: 100, bendRadiusMm: 80,
-    circuitId: 'VV01', roomKey: 'region-9', roomName: 'Ruimte 9' }
+    circuitId: 'VV01', roomKey: 'region-9', roomName: 'Ruimte 9', pattern: 'spiral' as const }
   const pipes = [
     createHeatingPipe('passage-loop', [{ x: 740, y: 640 }, { x: 740, y: 700 }, { x: 700, y: 700 },
       { x: 700, y: 716 }, { x: 748, y: 716 }, { x: 748, y: 640 }], { ...data, pipeRole: 'loop' }),

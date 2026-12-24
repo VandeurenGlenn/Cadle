@@ -152,7 +152,7 @@ test('retries failed preview loads and refreshes changed SVG sources', async ({ 
   const item = page.locator('body > catalog-item')
   await expect(item.locator('.preview img')).toHaveCount(1)
   await expect.poll(() => item.locator('img').evaluate((image: HTMLImageElement) => image.complete)).toBe(true)
-  expect(errors.some((error) => error.includes('Symboolvoorbeeld laden mislukt.'))).toBe(true)
+  expect(errors.some((error) => error.includes('Failed to load the symbol preview.'))).toBe(true)
   const failedRequests = requests
   failing = false
   await item.evaluate((element) => { const card = element as CatalogItem; card.symbol = { ...card.symbol! } })

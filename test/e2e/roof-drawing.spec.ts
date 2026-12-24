@@ -13,8 +13,8 @@ test('draws, edits, patterns, exports and reopens a directional roof overlay', a
   await expect(app.locator('.project-title-block')).toBeVisible()
 
   await toolbar.getByRole('button', { name: 'More drawing tools', exact: true }).click()
-  await page.getByRole('button', { name: 'Dakvlak · zonder punt', exact: true }).click()
-  await expect(page.locator('status-bar .item.tool .value')).toHaveText('Dakvlak · zonder punt')
+  await page.getByRole('button', { name: 'Roof · straight ridge', exact: true }).click()
+  await expect(page.locator('status-bar .item.tool .value')).toHaveText('Roof · straight ridge')
 
   const points = await app.locator('svg.stage .world').evaluate((world: SVGGElement) => {
     const matrix = world.getScreenCTM()!

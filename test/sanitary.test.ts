@@ -56,7 +56,9 @@ test('no wall shortcut, no substitution of cold water for a missing hot manifold
 test('paired routes cross through the door, survive saving, and count individual rolls and extra length',()=>{
   const plan=sanitaryPlan([...scene,door],100,1,id)
   assert.deepEqual(plan.items.filter(p=>!p.optional).map(p=>p.articleNumber),['164104','164107'])
-  assert.deepEqual(plan.items.filter(p=>p.optional).map(p=>[p.articleNumber,p.quantity]),[['57159',2],['164176',2]])
+  assert.deepEqual(plan.items.filter(p=>p.optional).map(p=>[p.articleNumber,p.quantity]),[['162734',2],['162737',1],['162738',1],['162506',2],['164131',2],['164176',2]])
+  assert.ok(plan.review.some(line=>line.includes('164131') && line.includes('press jaw clearance')))
+  assert.ok(!plan.items.some(p=>p.articleNumber==='57159'))
   assert.equal(plan.paths.length,2)
   assert.ok(plan.paths.every(p=>p.cut>=p.length+1 && p.cut<p.length+1.011))
   const crossings=plan.lines.filter(s=>Math.min(s.start.x,s.end.x)<320 && Math.max(s.start.x,s.end.x)>=320)

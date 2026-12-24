@@ -57,6 +57,8 @@ type GeneratedShapeMetadata = {
 
 export type LineShape = GeneratedShapeMetadata & {
   waterPipe?: 'cold' | 'hot' | 'rain'
+  feedKind?: import('../feed-layout.js').FeedKind
+  feedRiseM?: number
   id: string
   kind: 'wall' | 'line' | 'door' | 'window' | 'gate'
   start: Point

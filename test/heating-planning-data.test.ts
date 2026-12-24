@@ -10,6 +10,12 @@ test('Desco export fits complete circuits to rolls and excludes incompatible pla
   const data = { ...heatingDefaults('manifold'), capacity: 12, rows }
   const result = keepitDFloor(data)!
   assert.equal(result.metres, 1080)
+  assert.ok(result.review.some(s=>s.startsWith('24 × Desco 57159')))
+  assert.ok(result.items.some(i=>i.articleNumber==='57159' && i.quantity===24 && i.optional))
+  assert.ok(!result.items.some(i=>['164131','61653'].includes(i.articleNumber)))
+  assert.ok(result.items.some(i=>i.articleNumber==='164122' && i.quantity===2 && i.optional))
+  assert.ok(result.review.some(s=>s.includes('supply + 1 × return')))
+  assert.ok(result.review.some(s=>s.includes('No spare')))
   assert.ok(result.cuts.every(c => c.usedM <= c.roll.m))
   assert.deepEqual(result.cuts.flatMap(c => c.circuits.map(r => r.id)).sort(), rows.map(r => r.id).sort())
   assert.match(result.csv, /179143;9070010012034C;.*;1/)

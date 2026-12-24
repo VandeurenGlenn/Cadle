@@ -1071,7 +1071,9 @@ export class ObjectPane extends LiteElement {
         ${data.capacity && data.capacity <= 12 && data.rows.every(r => r.diameterMm === 16) ? html`
           <button type="button" class="native-button" @click=${() => {
             const plan = keepitDFloor(data)
-            if (plan) chooseKeepitJob(plan.items)
+            if (plan) chooseKeepitJob(plan.items,{titleText:'Desco · D-Floor',review:plan.review,
+              description:uiText('D-Floor pipe, manifold and bend guides. Check the supply, return and end fittings separately.',
+                'D-Floor buis, verdeler en geleidingsbochten. Controleer aanvoer, retour en eindstukken afzonderlijk.')})
             else window.alert(uiText('Recheck layout, manifold and pipe dimensions.', 'Controleer legplan, collector en buismaten.'))
           }}>${uiText('Keepit · Add to job', 'Keepit · Toevoegen aan werf')}</button>
           <button type="button" class="native-button" @click=${() => {

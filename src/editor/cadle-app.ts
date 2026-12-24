@@ -12,7 +12,8 @@ import { keepitDFloor } from './heating-keepit.js'
 import { chooseKeepitJob } from '../elements/modals/keepit-job.js'
 import { electricalMaterials } from './electrical-keepit.js'
 import { fixtures, type Fixture } from './sanitary-fixtures.js'
-import { fixtureName, sanitaryPlan, waterNode } from './sanitary.js'
+import { fixtureName, sanitaryAxon, sanitaryPlan, uniCollectorDetail, waterNode } from './sanitary.js'
+import { feedKinds, feedLabels, feedSchedule, feedTarget, makeFeed, type FeedKind } from './feed-layout.js'
 import { readHeatingPipeProfiles, applyHeatingPipeProfile } from './heating-products.js'
 import { HeatingPlanningFailure, type HeatingPlanningDiagnostic } from './heating-diagnostics.js'
 import { heatingCoverageSignature, heatingRoomKey } from './heating-coverage.js'
@@ -1678,6 +1679,7 @@ export class CadleApp extends LiteElement {
 
   #resetPageState() {
     this.#waterTool = null
+    this.#feedPoints = null
     this.#waterResult = undefined
     this.#waterExtra = 0
     this.#roomLabelJob++
@@ -5579,12 +5581,31 @@ export class CadleApp extends LiteElement {
   #waterTool: Fixture | 'edit' | null = null
   #waterExtra = 0
   #waterHotDepth = 0
+  #waterPortPitch:40|50 = 40
+  #feedKind:FeedKind = 'cold'
+  #feedHeight = 3
+  #feedPoints:Point[] | null = null
+  #saveFeed() {
+    const target=feedTarget(this.#document.shapes,this.#feedKind)
+    if(!target || !this.#feedPoints?.length || !this.#drawingScale) return window.alert('Plaats de juiste collector en klik het vertrekpunt op het plan.')
+    try {
+      const points=[...this.#feedPoints]
+      const from=points.at(-1)!
+      if(from.x!==target.x && from.y!==target.y) points.push({x:from.x,y:target.y})
+      if(from.x!==target.x || from.y!==target.y) points.push(target)
+      const {lines}=makeFeed(this.#feedKind,points,this.#feedHeight,this.#drawingScale,nextShapeId())
+      this.#document.shapes=[...this.#document.shapes.filter(s=>s.kind!=='line'||s.feedKind!==this.#feedKind),...lines]
+      this.#feedPoints=null
+      this.#pushHistory()
+      this.#render()
+    } catch(e) { window.alert(e instanceof Error?e.message:String(e)) }
+  }
   #waterResult?: ReturnType<typeof sanitaryPlan>
   #runWater() {
     if (!this.#drawingScale || this.readOnly) return
     try {
       const scene = this.#document.shapes.filter(s => s.kind !== 'line' || !s.waterPipe)
-      const plan = sanitaryPlan(scene,this.#drawingScale,this.#waterExtra,nextShapeId,this.#waterHotDepth)
+      const plan = sanitaryPlan(scene,this.#drawingScale,this.#waterExtra,nextShapeId,this.#waterHotDepth,this.#waterHotDepth>0 || this.#waterPortPitch===50,this.#waterPortPitch)
       this.#document.shapes = [...scene.filter(s => s.kind !== 'rect' || !s.sanitary), ...plan.lines,
         ...scene.filter(s => s.kind === 'rect' && s.sanitary)]
       this.#document.selectedIds.clear()
@@ -5600,6 +5621,7 @@ export class CadleApp extends LiteElement {
 
   #waterPanel() {
     const plan = this.#waterResult
+    const feeds = this.#drawingScale ? feedSchedule(this.#document.shapes,this.#drawingScale) : undefined
     return html`<div class="stair-route-status driveway-route-status water-plan">
       <strong>${uiText('Plumbing','Sanitair')}</strong>
       <select aria-label="${uiText('Place','Plaatsen')}" @change=${(e:Event) => {
@@ -5618,8 +5640,25 @@ export class CadleApp extends LiteElement {
       <label>${uiText('Warm behind cold (mm)','Warm achter koud (mm)')} <input aria-label="${uiText('Warm behind cold (mm)','Warm achter koud (mm)')}"
         type="number" step="1" min="0" max="1000" .value=${String(this.#waterHotDepth)}
         @change=${(e:Event)=>{this.#waterHotDepth=(e.target as HTMLInputElement).valueAsNumber;this.#waterResult=undefined;this.#render()}}></label>
+      <select aria-label="${uiText('UNI.COLLECTOR port pitch','UNI.COLLECTOR poortafstand')}" .value=${String(this.#waterPortPitch)}
+        @change=${(e:Event)=>{this.#waterPortPitch=(e.target as HTMLSelectElement).value==='50'?50:40;this.#waterResult=undefined;this.#render()}}>
+        <option value="40">¾″ · 40 mm</option><option value="50">4/4″ · 50 mm</option>
+      </select>
       <button @click=${()=>this.#runWater()}>Autoplan</button>
-      <button @click=${()=>{this.#waterTool=null;this.#render()}}>${uiText('Close','Sluiten')}</button>
+      <button @click=${()=>{this.#waterTool=null;this.#feedPoints=null;this.#render()}}>${uiText('Close','Sluiten')}</button>
+      <details class="water-feeds"><summary>Alupex Ø26×3 · stijgleidingen</summary>
+        <label>Traject <select aria-label="Ø26-traject" .value=${this.#feedKind} @change=${(e:Event)=>{
+          this.#feedKind=(e.target as HTMLSelectElement).value as FeedKind;this.#feedPoints=null;this.#render()
+        }}>${feedKinds.map(k=>html`<option value=${k} .selected=${k===this.#feedKind}>${feedLabels[k]}</option>`)}</select></label>
+        <label>Hoogteverschil (m) <input aria-label="Hoogteverschil Ø26" type="number" min="0" max="100" step=".1" .value=${String(this.#feedHeight)}
+          @change=${(e:Event)=>{this.#feedHeight=(e.target as HTMLInputElement).valueAsNumber}}></label>
+        <button @click=${()=>{this.#waterTool='edit';this.#feedPoints=[];this.#render()}}>Vertrekpunt kiezen</button>
+        ${this.#feedPoints ? html`<small>Klik de stijgleiding en optionele hoekpunten op het plan (${this.#feedPoints.length}). Controleer het traject op obstakels.</small>
+          <button @click=${()=>this.#saveFeed()}>Naar collector tekenen</button><button @click=${()=>{this.#feedPoints=null;this.#render()}}>Annuleren</button>` : ''}
+        ${feeds?.entries.map(f=>html`<div>${feedLabels[f.kind]} · ${f.horizontal.toFixed(2)} m op plan + ${f.riseM.toFixed(2)} m stijging = <strong>${f.total.toFixed(2)} m</strong></div>`)}
+        ${feeds?.rolls.map(r=>html`<div>${r.quantity} × ${r.name} · ${r.articleNumber}</div>`)}
+        ${feeds?.entries.some(f=>f.total>50)?html`<p>Traject langer dan 50 m: kies een passende rollengte vóór bestelling.</p>`:''}
+      </details>
       ${plan ? html`<details><summary>${uiText('Materials','Materialen')} · ${plan.paths.length} × Ø16 · ${plan.paths.reduce((n,p)=>n+p.cut,0).toFixed(2)} m</summary>
         <p>${uiText('Draft · R100. Check heights, sizes, wall penetrations and crossings.','Concept · R100. Controleer hoogtes, diameters, muurdoorvoeren en kruisingen.')}
           ${Number.isFinite(plan.clearanceMm) ? uiText(' Minimum centre distance: ', ' Kleinste hartafstand: ') + plan.clearanceMm.toFixed(1) + ' mm.' : ''}</p>
@@ -5628,7 +5667,17 @@ export class CadleApp extends LiteElement {
         ${plan.review.map(r=>html`<div>${r}</div>`)}
         ${plan.items.length ? html`<button @click=${()=>chooseKeepitJob(plan.items,{titleText:'Desco · Alupex',review:plan.review,
           description:uiText('This sheet: Desco Alupex 16×2 mm. Optional: Eurocone fittings and wall plates. Check compatibility and select manifolds.',
-            'Dit blad: Desco Alupex 16×2 mm. Optioneel: Eurokonus en kulassen. Controleer compatibiliteit en kies collectoren.')})}>Keepit · Desco</button>` : ''}
+            'Dit blad: Desco Alupex 16×2 mm. Optioneel: UNI.COLLECTOR, perskoppeling 164131 en kulassen. Controleer passing vóór montage.')})}>Keepit · Desco</button>` : ''}
+      </details><details class="water-axon"><summary>${uiText('3D · straight collector leads','3D · rechte collectoraansluitingen')}</summary>
+        <p>${uiText('Axonometric preview · white = straight from port to first bend · plane offset: ',
+          'Axonometrisch detail · wit = recht vanaf poort tot eerste bocht · afstand tussen leidingvlakken: ')}${plan.hotOffsetMm} mm</p>
+        ${unsafeSVG(uniCollectorDetail(plan))}
+        <p>Desco OTA28791 · ${plan.pitchMm}${uiText(' mm port pitch · ¾″ EK. Check fit and tool access.',
+          ' mm poortafstand · ¾″ EK. Controleer passing en toegang voor de persbek.')}</p>
+        ${unsafeSVG(sanitaryAxon(plan))}
+        <p>${uiText('Straight entry lengths before the first bend (model, excluding fittings):',
+          'Rechte aanloop vóór de eerste bocht (model, exclusief koppelingen):')}</p>
+        ${plan.paths.map(p=>html`<small style="display:inline-block;margin-right:10px">${fixtures[p.water][2]}${p.port}: ${p.straight?.mm.toFixed(0) ?? '—'} mm</small>`)}
       </details>` : html`<small>${uiText('Click inside a room to place. Autoplan replaces generated pipes on this sheet.', 'Klik binnen een kamer om te plaatsen. Autoplan vervangt de gegenereerde leidingen op dit blad.')}</small>`}
     </div>`
   }
@@ -7126,6 +7175,12 @@ export class CadleApp extends LiteElement {
 
     const rawPoint = this.#pointFromEvent(event)
     if (!rawPoint) return
+    if(this.#waterTool && this.#feedPoints && event.button===0 && !this.readOnly) {
+      const point=this.#snapPoint(rawPoint), last=this.#feedPoints.at(-1)
+      if(!last || last.x!==point.x || last.y!==point.y) this.#feedPoints.push(point)
+      this.#render()
+      return
+    }
     if (this.#waterTool && this.#waterTool !== 'edit' && event.button===0 && !this.readOnly) {
       this.#document.shapes.push(waterNode(this.#waterTool,this.#snapPoint(rawPoint),nextShapeId()))
       this.#pushHistory()

@@ -126,6 +126,8 @@ const copyGeneratedMetadata = (
   source: {
     sanitary?: unknown
     waterPipe?: unknown
+    feedKind?: unknown
+    feedRiseM?: unknown
     roomName?: unknown
     roomLabel?: unknown
     heating?: unknown
@@ -163,6 +165,10 @@ const copyGeneratedMetadata = (
   const heating = target.kind === 'rect' ? sanitizeHeating(source.heating) : undefined
   if (heating) target.heating = heating
   if (target.kind === 'line' && (source.waterPipe === 'cold' || source.waterPipe === 'hot' || source.waterPipe === 'rain')) target.waterPipe = source.waterPipe
+  if(target.kind==='line' && (source.feedKind==='cold'||source.feedKind==='hot'||source.feedKind==='supply'||source.feedKind==='return')) {
+    target.feedKind=source.feedKind
+    if(typeof source.feedRiseM==='number' && Number.isFinite(source.feedRiseM) && source.feedRiseM>=0 && source.feedRiseM<=100) target.feedRiseM=source.feedRiseM
+  }
   if (target.kind === 'rect' && !heating && typeof source.sanitary === 'string' && Object.hasOwn(fixtures,source.sanitary)) target.sanitary = source.sanitary as RectShape['sanitary']
   if (source.hidden === true) target.hidden = true
   if (source.locked === true) target.locked = true
@@ -237,6 +243,8 @@ export const sanitizeShapes = (values: unknown[], context?: 'groundplan' | 'onew
       kind?: unknown
       sanitary?: unknown
       waterPipe?: unknown
+      feedKind?: unknown
+      feedRiseM?: unknown
       start?: unknown
       end?: unknown
       position?: unknown

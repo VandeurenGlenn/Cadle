@@ -1,4 +1,6 @@
 import type { HeatingData } from './heating-plan.js'
+import { uiText as t } from '../preferences/language.js'
+import { alupexFeedPress } from './alupex-feed.js'
 
 // Keepit's Desco cart importer checks both identifiers. Quantities are pieces, not pallets.
 const rolls = [
@@ -54,6 +56,20 @@ export function keepitDFloor(data: HeatingData) {
   const items = lines.map(([article, product, name, count]) => ({
     articleNumber: String(article), productNumber: String(product), name: String(name), quantity: Number(count)
   }))
-  return { items, cuts, metres: best[full].metres,
+  const spare=(ports-rows.length)*2
+  const review = [
+    rows.length*2 + t(' × Desco 57159 compression fallback for D-Floor loops only. Listed with the manifold; confirm suitability for the actual PE-RT pipe and check the product reference in Keepit before ordering.',
+      ' × Desco 57159 als knelalternatief, alleen voor D-Floor-lussen. Staat bij de verdeler; bevestig de geschiktheid voor de gebruikte PE-RT-buis en controleer de productreferentie in Keepit vóór bestelling.'),
+    t('1 × supply + 1 × return: Alupex 26×3 press × 4/4″ male (164122), for valves with a female pipe-side thread. Check the delivered kit; use 164128 instead if the pipe-side valve thread is male.',
+      '1 × aanvoer + 1 × retour: Alupex 26×3 pers × 4/4″ M (164122), voor kranen met binnendraad aan de buiskant. Controleer de geleverde set; bij buitendraad aan de buiskant is 164128 de vrouwelijke variant.'),
+    t('Check the supplied rail ends and caps. The complete kit includes ball valves and fill/drain valves; do not order them twice.',
+      'Controleer de meegeleverde raileinden en stoppen. De complete set bevat bolkranen en vul-/aflaatkranen; niet dubbel bestellen.'),
+    spare ? spare + t(' × spare ¾″ EK outlet caps: choose compatible sealing seat.',
+      ' × stop voor vrije ¾″ EK-uitgang: passende afdichtzitting te kiezen.') :
+      t('No spare circuit outlets to cap.', 'Geen vrije kringuitgangen om af te doppen.')
+  ]
+  const loopFallback = {articleNumber:'57159', productNumber:'3985M341620P',
+    name:'D-Floor · Eurokonus-knelkoppeling 16×2 × ¾″ · alternatief',quantity:rows.length*2, optional:true}
+  return { items: [...items,alupexFeedPress(2),loopFallback], cuts, metres: best[full].metres, review,
     get csv() { return [['Artikelnummer','Productnummer','Omschrijving','Aantal'], ...lines].map(row => row.join(';')).join('\r\n') } }
 }

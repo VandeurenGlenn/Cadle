@@ -4,6 +4,7 @@ import { shellStyles } from './styles.js'
 import { ref } from 'lit/directives/ref.js'
 import { parseHash } from './routing.js'
 import { PresenceController } from '../sharing/presence.js'
+import { parseProjectShareHash } from '../sharing/project-share-link.js'
 import { iconSetTemplate } from '../ui/icon-set.js'
 import {
   ensureCustomCatalogLoaded,
@@ -1812,6 +1813,23 @@ export class AppShell extends LiteElement {
   }
 
   #onhashchange = async () => {
+    if (location.hash.startsWith('#!/share')) {
+      const shareHash = location.hash
+      const currentHash = this.activeRoute === 'editor/model' ? this.#nativeDrawHash() : `#!/${this.activeRoute}`
+      history.replaceState(history.state, '', `${location.pathname}${location.search}${currentHash}`)
+      try {
+        const link = parseProjectShareHash(shareHash)
+        const { ProjectShareDialog } = await import('../elements/modals/project-share-dialog.js')
+        const dialog = new ProjectShareDialog()
+        dialog.receiveLink = link
+        dialog.addEventListener('close', () => dialog.remove(), { once: true })
+        document.body.append(dialog)
+        dialog.open = true
+      } catch (error) {
+        console.error('Invalid project share link', error)
+        globalThis.alert(uiText('This project share link is invalid.', 'Deze projectdeellink is ongeldig.'))
+      }
+    }
     const { route, params } = parseHash(location.hash)
     const validRoutes = new Set(['home', 'editor/model', 'projects', 'add-page', 'create-project', 'settings'])
     const fallbackRoute = this.project?.pages ? 'editor/model' : 'projects'
@@ -2498,8 +2516,12 @@ export class AppShell extends LiteElement {
           this.#removeScheduleRail(event.detail.boardId, event.detail.railId)}></circuit-schedule-dialog>
       <project-share-dialog
         .open=${this.projectShareDialogOpen}
-        .project=${scheduleProject}
+        .project=${this.project}
         .projectKey=${this.projectKey}
+        .prepareProject=${async () => {
+          await this.savePage()
+          return { ...this.project, projectKey: this.projectKey }
+        }}
         @close=${() => (this.projectShareDialogOpen = false)}
         @project-received=${async () => {
           this.projects = await getProjects()

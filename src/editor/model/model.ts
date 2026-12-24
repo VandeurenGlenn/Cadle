@@ -1,4 +1,4 @@
-import type { DraftShape, ImageShape, LineShape, Point, RectShape, Shape, SymbolShape, TextShape } from './types.js'
+import type { ImageShape, LineShape, Point, RectShape, Shape, SymbolShape, TextShape } from './types.js'
 import { defaultRcdTypeForDevice, rcdTypeFromLabel, sanitizeElectricalMetadata } from './electrical.js'
 import { appliancePaperScale, revisedGroundPlanDefaultScale, renderedSymbolScale, resizedSymbolStrokeWidth } from './symbol-scale.js'
 import { migrateProtectionDescriptions } from '../layout/protection-descriptions.js'
@@ -767,12 +767,6 @@ export const scaleShape = (shape: Shape, scaleX: number, scaleY: number): Shape 
     }
   }
 }
-
-export const scaleDraftShape = (shape: DraftShape, scaleX: number, scaleY: number): DraftShape => ({
-  ...shape,
-  start: scalePoint(shape.start, scaleX, scaleY),
-  end: scalePoint(shape.end, scaleX, scaleY)
-})
 
 export const inferSymbolScale = (path: string): number => {
   const lower = path.toLowerCase()

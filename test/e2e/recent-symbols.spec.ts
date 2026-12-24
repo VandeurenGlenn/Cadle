@@ -19,6 +19,14 @@ test('cleans stored duplicates and keeps recent picks unique across categories a
   const recent = page.locator('catalog-element catalog-category').first()
   await expect(recent.getByText('Recent symbols', { exact: true })).toBeVisible()
   await expect(recent.locator('catalog-item')).toHaveCount(2)
+  const columnCount = () => recent.locator('.items').evaluate((grid) =>
+    getComputedStyle(grid).gridTemplateColumns.split(' ').length
+  )
+  const appShell = page.locator('app-shell')
+  await appShell.evaluate((element) => element.style.setProperty('--drawer-user-width', '320px'))
+  const narrowColumnCount = await columnCount()
+  await appShell.evaluate((element) => element.style.setProperty('--drawer-user-width', '720px'))
+  expect(await columnCount()).toBeGreaterThan(narrowColumnCount)
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('cadle.catalog.recentSymbols')!))
   expect(await stored()).toHaveLength(2)
   await recent.getByRole('button', { name: 'Place Refrigerator', exact: true }).click()

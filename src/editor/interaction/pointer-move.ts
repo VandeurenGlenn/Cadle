@@ -194,32 +194,6 @@ export const snapSymbolToWallOffset = (
   return bestPoint ? { point: bestPoint, snapped: true, wall: bestWall } : { point, snapped: false, wall: null }
 }
 
-export const updateSymbolPreviewPoint = (
-  rawPoint: Point,
-  currentPreview: Point | null,
-  snapPoint: (point: Point) => Point,
-  isSamePoint: (a: Point | null, b: Point | null) => boolean
-): { changed: boolean; nextPreview: Point } => {
-  const nextPreview = snapPoint(rawPoint)
-  return {
-    changed: !isSamePoint(currentPreview, nextPreview),
-    nextPreview
-  }
-}
-
-export const updateWallChainPreview = (
-  rawPoint: Point,
-  snapPoint: (point: Point) => Point,
-  snapToEndpoints: (point: Point) => { point: Point; snapped: boolean }
-): { chainPreviewEnd: Point; snapTarget: Point | null } => {
-  const gridSnapped = snapPoint(rawPoint)
-  const { point, snapped } = snapToEndpoints(gridSnapped)
-  return {
-    chainPreviewEnd: point,
-    snapTarget: snapped ? point : null
-  }
-}
-
 export const updateDraftShapeEnd = (
   draft: DraftShape,
   rawPoint: Point,

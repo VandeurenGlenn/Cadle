@@ -198,12 +198,6 @@ export const getCachedSymbolSvg = (path: string): CachedSymbolSvg | null =>
 
 export const isSymbolSvgLoading = (path: string): boolean => symbolSvgLoading.has(path)
 
-export const resolveSymbolHref = (path: string): string => {
-  if (/^(data:|https?:|blob:|file:)/i.test(path)) return path
-  const candidates = symbolPathCandidates(path)
-  return candidates[0] ?? path
-}
-
 const symbolDocFromInner = (inner: string): Document | null => {
   if (typeof DOMParser === 'undefined') return null
   const parser = new DOMParser()

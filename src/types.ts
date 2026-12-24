@@ -216,27 +216,6 @@ export type PageType = 'groundplan' | 'onewire' | 'circuit-schedule'
 
 export type Projects = [string, string][]
 
-export type HistoryAction = {
-  type:
-    | 'add'
-    | 'remove'
-    | 'modify'
-    | 'move'
-    | 'flipX'
-    | 'flipY'
-    | 'rotate-up'
-    | 'rotate-down'
-    | 'scale-down'
-    | 'scale-up'
-    | 'move-left'
-    | 'move-right'
-  objects?: unknown[]
-  object?: unknown
-  item?: unknown
-  prevState?: JsonValue
-  newState?: JsonValue
-}
-
 export declare type Catalog = {
   category: string
   folder?: string

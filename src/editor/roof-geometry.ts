@@ -2,11 +2,6 @@ import type { Point, RoofPattern, RoofVariant } from './model/types.js'
 
 export const DEFAULT_ROOF_FILL = '#b8b8b8'
 export const DEFAULT_ROOF_STROKE = '#3b2c20'
-export const DEFAULT_ROOF_STROKE_WIDTH = 2
-
-export const isRoofVariant = (value: unknown): value is RoofVariant =>
-  value === 'roof-left' || value === 'roof-straight' || value === 'roof-right'
-
 export const oppositeRoofVariant = (variant: RoofVariant): RoofVariant =>
   variant === 'roof-left' ? 'roof-right' : variant === 'roof-right' ? 'roof-left' : 'roof-straight'
 

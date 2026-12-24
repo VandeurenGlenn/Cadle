@@ -164,20 +164,6 @@ const resolveExportAssetHref = (path: string): string => {
   return path
 }
 
-export const selectedOutlineMarkup = (shape: Shape | null): string => {
-  if (!shape) return ''
-  const bounds = shapeBounds(shape)
-  const padding = shape.kind === 'wall' ? 12 : shape.kind === 'text' ? 6 : 8
-  return `
-      <rect
-        class="selected-outline"
-        x="${bounds.x - padding}"
-        y="${bounds.y - padding}"
-        width="${Math.max(12, bounds.width + padding * 2)}"
-        height="${Math.max(12, bounds.height + padding * 2)}"></rect>
-    `
-}
-
 export const shapeMarkup = (
   shape: Shape,
   selected: boolean,

@@ -5,19 +5,6 @@ type Transparent = 'transparent'
 
 export declare type Color = RGB | RGBA | HEX | Transparent
 
-export declare type optionalSymbolOptions = {
-  id?: string
-  index?: number
-  originX?: string
-  originY?: string
-  angle?: number
-  fill?: Color
-  stroke?: Color
-  borderScaleFactor?: number
-  strokeWidth?: number
-  centeredRotation?: boolean
-  snapAngle?: number
-}
 export declare type symbolOptions = {
   originX: string
   originY: string

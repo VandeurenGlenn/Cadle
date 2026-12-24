@@ -220,6 +220,9 @@ domain modules below instead of increasing the responsibilities of `editor/cadle
 - `src/data/` — project document persistence, page schema transformations, and persisted page operations.
 - `src/catalog/` — custom catalog structure, symbols, and per-symbol defaults.
 - `src/sharing/` — project sharing, presence, and multi-user transports.
+  Link sharing publishes an encrypted project snapshot via Peernet; the decryption key stays in the URL fragment.
+  Anyone with the link can receive it, and the sender must keep Cadle open while the recipient downloads.
+  The recipient sees discovery and transfer progress, confirms replacement of an existing project, and opens it after import.
 - `src/ui/` — application-wide presentation primitives such as icon registration and context menus.
 - `src/preferences/` — validated application preferences and their storage adapters.
 - `src/elements/`, `src/fields/` — custom elements grouped by UI role. Complex panes keep models and configuration in

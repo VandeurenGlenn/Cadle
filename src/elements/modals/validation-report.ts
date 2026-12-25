@@ -7,6 +7,7 @@ type ValidationIssue = {
   bindingId: string
   severity: 'error' | 'warn' | string
   message: string
+  messageNl?: string
   shapeId?: string
 }
 
@@ -47,6 +48,13 @@ export type ValidationReport = {
   valid: boolean
 }
 
+const sourceLabel = (source: 'entered' | 'suggested' | 'project') =>
+  source === 'entered' ? uiText('entered', 'ingevoerd') : source === 'project'
+    ? uiText('project', 'project') : uiText('suggested', 'voorgesteld')
+const phaseLabel = (phase: NonNullable<ValidationGroup['specification']>['phaseConfiguration']) =>
+  phase === 'three-phase' ? uiText('3-phase', '3-fasig')
+    : phase === 'single-phase' ? uiText('1-phase', '1-fasig') : phase
+
 @customElement('validation-report')
 export class ValidationReportModal extends LiteElement {
   @property({ type: Boolean }) accessor open = false
@@ -79,11 +87,14 @@ export class ValidationReportModal extends LiteElement {
     return html`
       <div
         class="panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label=${uiText('Circuit check', 'Kringcontrole')}
         @click=${(event: Event) => event.stopPropagation()}>
         <div class="header">
           <div class="title">
             <h3>${uiText('Circuit check', 'Kringcontrole')}</h3>
-            <p>${this.projectName || uiText('Current project', 'Huidig project')} ${uiText('• everything needed for the one-wire diagram', '• alles voor het eendraadschema')}</p>
+            <p>${this.projectName || uiText('Current project', 'Huidig project')} ${uiText('• readiness for the one-wire diagram', '• voorbereiding eendraadschema')}</p>
           </div>
           <button @click=${this.#close}>${uiText('Close', 'Sluiten')}</button>
         </div>
@@ -103,13 +114,13 @@ export class ValidationReportModal extends LiteElement {
           <div class="issues">
             <div class="row">
               <strong>${uiText('Needs attention', 'Aandacht nodig')}</strong>
-              <span>${report.issues.length} ${uiText('item', 'punt')}${report.issues.length === 1 ? '' : 's'}</span>
+              <span>${report.issues.length} ${report.issues.length === 1 ? uiText('item', 'punt') : uiText('items', 'punten')}</span>
             </div>
             ${report.issues.length === 0
               ? html`<div class="group">
-                  <div class="row"><strong>${uiText('All circuit data is complete', 'Alle kringgegevens zijn volledig')}</strong><span class="pill ok">${uiText('ready', 'klaar')}</span></div>
+                  <div class="row"><strong>${report.totalGroups ? uiText('No structural issues detected', 'Geen structurele problemen gevonden') : uiText('No labelled circuits yet', 'Nog geen kringen met een label')}</strong><span class="pill ${report.totalGroups ? 'ok' : 'warn'}">${report.totalGroups ? uiText('checked', 'gecontroleerd') : uiText('incomplete', 'onvolledig')}</span></div>
                 </div>`
-              : report.issues.map(
+              : [...report.issues].sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error')).map(
                   (issue: ValidationIssue) => html`
                     <div
                       class="issue"
@@ -117,11 +128,11 @@ export class ValidationReportModal extends LiteElement {
                       <div class="row">
                         <strong>${issue.bindingId || uiText('No circuit label', 'Zonder kringlabel')}</strong>
                         <div class="issue-actions">
-                          <span class="pill ${issue.severity === 'error' ? 'error' : 'warn'}">${issue.severity}</span>
+                          <span class="pill ${issue.severity === 'error' ? 'error' : 'warn'}">${issue.severity === 'error' ? uiText('Error', 'Fout') : uiText('Warning', 'Waarschuwing')}</span>
                           <button @click=${() => this.#focusBinding(issue)}>${issue.shapeId ? uiText('Show on plan', 'Toon op plan') : uiText('Review circuit', 'Kring controleren')}</button>
                         </div>
                       </div>
-                      <div>${issue.message}</div>
+                      <div>${uiText(issue.message, issue.messageNl ?? issue.message)}</div>
                     </div>
                   `
                 )}
@@ -133,18 +144,18 @@ export class ValidationReportModal extends LiteElement {
                 <details class="group circuit-detail">
                   <summary class="row">
                     <strong>${group.bindingId}</strong>
-                    <span class="pill ${group.ready ? 'ok' : 'warn'}">${group.ready ? 'ready' : 'incomplete'}</span>
+                    <span class="pill ${group.ready ? 'ok' : 'warn'}">${group.ready ? uiText('ready', 'klaar') : uiText('incomplete', 'onvolledig')}</span>
                   </summary>
                   <div class="circuit-detail-body">
                     <div>${group.switches} ${uiText('switches •', 'schakelaars •')} ${group.loads} ${uiText('loads/sockets •', 'verbruikers/stopcontacten •')} ${group.neutral} ${uiText('other', 'overige')}</div>
                     ${group.specification
                       ? html`
                           <div>
-                            ${group.specification.breakerCurrentA} A (${group.specification.sources.breakerCurrentA}) •
-                            ${group.specification.cableSectionMm2} mm² (${group.specification.sources.cableSectionMm2})
-                            • ${group.specification.poles}P (${group.specification.sources.poles}) •
-                            ${group.specification.phaseConfiguration === 'three-phase' ? '3-phase' : '1-phase'}
-                            (${group.specification.sources.phaseConfiguration})
+                            ${group.specification.breakerCurrentA} A (${sourceLabel(group.specification.sources.breakerCurrentA)}) •
+                            ${group.specification.cableSectionMm2} mm² (${sourceLabel(group.specification.sources.cableSectionMm2)})
+                            • ${group.specification.poles}P (${sourceLabel(group.specification.sources.poles)}) •
+                            ${phaseLabel(group.specification.phaseConfiguration)}
+                            (${sourceLabel(group.specification.sources.phaseConfiguration)})
                           </div>
                           <div>
                             ${group.specification.breakerCurve
@@ -168,7 +179,7 @@ export class ValidationReportModal extends LiteElement {
         <div class="footer">
           <div>
             ${report.valid
-              ? uiText('Everything is ready. Cadle can build the one-wire diagram now.', 'Alles is klaar om het eendraadschema te maken.')
+              ? uiText('Cadle can build the diagram. Verify all suggested electrical values before use.', 'Cadle kan het schema maken. Controleer alle voorgestelde elektrische waarden vóór gebruik.')
               : uiText('Review the errors above before creating the one-wire diagram.', 'Los de bovenstaande fouten op voordat je het eendraadschema maakt.')}
           </div>
           <div class="footer-actions">

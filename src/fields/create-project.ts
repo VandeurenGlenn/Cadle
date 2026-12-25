@@ -5,7 +5,7 @@ import styles from './create-project.css' with { type: 'css' }
 import '@vandeurenglenn/lite-elements/button.js'
 import { create } from '../api/project.js'
 import { ProjectInput } from '../types.js'
-import { normalizeElectricalProfile, phaseConfigurationForSupply } from '../editor/electrical-profile.js'
+import { createInitialElectricalProfile, InitialProfileError } from './initial-electrical-profile.js'
 import { getInstallerProfile, saveInstallerProfile } from '../api/installer-profile.js'
 @customElement('create-project-field')
 export class CreateProjectField extends LiteElement {
@@ -16,6 +16,7 @@ export class CreateProjectField extends LiteElement {
   @property({ type: String }) accessor installerBtw = ''
   @property({ type: String }) accessor formError = ''
   @property({ type: Boolean }) accessor creating = false
+  #installerEdited = false
 
   static styles = [styles, settingsStyle]
 
@@ -44,7 +45,8 @@ export class CreateProjectField extends LiteElement {
           data-field=${key}
           type=${type}
           .value=${value}
-          ?required=${required} />
+          ?required=${required}
+          @input=${() => { if (['Name', 'Last name', 'Role', 'Company', 'VAT / company number'].includes(key)) this.#installerEdited = true }} />
       </label>
     `
   }
@@ -72,15 +74,15 @@ export class CreateProjectField extends LiteElement {
     const eanCode = this.#fieldValue('EAN code')
     const mainFuseA = Number(this.#fieldValue('Main fuse (A)')) || 0
     const distributor = this.#fieldValue('Distributor')
-    const boardName = this.#fieldValue('Distribution board') || uiText('Main distribution board', 'Hoofdverdeelbord')
-    const mainRcdCurrentA = Number(this.#fieldValue('Main RCD current (A)')) || 40
-    const mainRcdSensitivityMa = Number(this.#fieldValue('Main RCD sensitivity (mA)')) || 300
-    const mainRcdPoles = Number(this.#fieldValue('Main RCD poles')) || 2
-    const supplyConfiguration = this.#selectValue('supplyConfiguration') as '1x230V+N' | '3x230V' | '3x400V+N' | 'other'
-    const earthingSystem = this.#selectValue('earthingSystem') as 'TT' | 'TN' | 'IT' | 'unknown'
-    const mainRcdType = this.#selectValue('mainRcdType') as 'AC' | 'A' | 'F' | 'B' | 'other'
-    if (!projectName || !pageName) {
-      this.formError = uiText('Project name and first page name are required.', 'Projectnaam en naam van het eerste blad zijn verplicht.')
+    const boardName = this.#fieldValue('Distribution board')
+    const mainRcdCurrentA = Number(this.#fieldValue('Main RCD current (A)'))
+    const mainRcdSensitivityMa = Number(this.#fieldValue('Main RCD sensitivity (mA)'))
+    const mainRcdPoles = Number(this.#fieldValue('Main RCD poles'))
+    const supplyConfiguration = this.#selectValue('supplyConfiguration')
+    const earthingSystem = this.#selectValue('earthingSystem')
+    const mainRcdType = this.#selectValue('mainRcdType')
+    if (!projectName) {
+      this.formError = uiText('Enter a project name.', 'Vul een projectnaam in.')
       return
     }
     const normalizedEan = eanCode.replace(/\s+/g, '')
@@ -88,8 +90,19 @@ export class CreateProjectField extends LiteElement {
       this.formError = uiText('The EAN code must contain exactly 18 digits.', 'De EAN-code moet precies 18 cijfers bevatten.')
       return
     }
-    const supplyVoltageV = supplyConfiguration === '3x400V+N' ? 400 : 230
-    const defaultPoles = supplyConfiguration === '3x400V+N' ? 4 : supplyConfiguration === '3x230V' ? 3 : 2
+    let electricalProfile: ProjectInput['electricalProfile']
+    try {
+      electricalProfile = createInitialElectricalProfile({
+        supplyConfiguration, earthingSystem, distributor, boardName,
+        defaultBoardName: uiText('Main distribution board', 'Hoofdverdeelbord'),
+        mainRcdCurrentA, mainRcdSensitivityMa, mainRcdPoles, mainRcdType
+      })
+    } catch (error) {
+      this.formError = error instanceof InitialProfileError && error.code === 'supply-required'
+        ? uiText('Choose the known grid connection before entering electrical details, or leave these details blank.', 'Kies de bekende netaansluiting voordat je elektrische gegevens invult, of laat deze gegevens leeg.')
+        : uiText('Enter all RCD specifications or leave them blank until confirmed.', 'Vul alle gegevens van de hoofddifferentieel in of laat ze leeg tot ze bevestigd zijn.')
+      return
+    }
     const project: ProjectInput = {
       name: projectName,
       customer: {
@@ -111,35 +124,12 @@ export class CreateProjectField extends LiteElement {
       },
       eanCode: normalizedEan || undefined,
       mainFuseA: mainFuseA > 0 ? mainFuseA : undefined,
-      electricalProfile: normalizeElectricalProfile({
-        standard: 'AREI',
-        edition: 'Book 1 (current edition)',
-        distributor,
-        supplyConfiguration,
-        supplyVoltageV,
-        phaseConfiguration: phaseConfigurationForSupply(supplyConfiguration),
-        earthingSystem,
-        defaultPoles,
-        boards: [
-          {
-            id: 'main',
-            name: boardName,
-            rails: [{ id: 'rail-1', name: 'Rail 1' }],
-            mainDifferential: {
-              id: 'main-rcd',
-              ratedCurrentA: mainRcdCurrentA,
-              sensitivityMa: mainRcdSensitivityMa,
-              poles: mainRcdPoles,
-              type: mainRcdType
-            }
-          }
-        ]
-      })
+      electricalProfile
     }
     this.creating = true
     try {
       try {
-        await saveInstallerProfile({
+        if (this.#installerEdited) await saveInstallerProfile({
           name: installerName,
           lastname: installerLastName,
           company: installerCompany,
@@ -149,7 +139,7 @@ export class CreateProjectField extends LiteElement {
       } catch (error) {
         console.warn('Project will be created without updating the reusable installer profile.', error)
       }
-      await create(project, pageName)
+      await create(project, pageName || uiText('Situation plan', 'Situatieplan'))
     } catch (error) {
       console.error(uiText('Unable to create project', 'Project aanmaken mislukt'), error)
       this.formError = uiText('The project could not be created. Please try again.', 'Het project kon niet worden aangemaakt. Probeer opnieuw.')
@@ -163,12 +153,17 @@ export class CreateProjectField extends LiteElement {
       <flex-container>
         <div class="project-form">
           <h1 class="title">${uiText('Create project', 'Project aanmaken')}</h1>
-          <p class="subtitle">${uiText('Start a new Cadle project with an initial page and installer details.', 'Start een Cadle-project met een eerste blad en de gegevens van de installateur.')}</p>
+          <p class="subtitle">${uiText('Start drawing right away. You can add project and installation details later.', 'Begin meteen te tekenen. Je kunt project- en installatiegegevens later aanvullen.')}</p>
           <div class="sections">
-            <section class="block">
+            <section class="block block-wide">
               <h4>Project</h4>
-              ${this.#textField('Project name', uiText('Project name', 'Projectnaam'), '', 'text', true)} ${this.#textField('Page name', uiText('Page name', 'Bladnaam'), '', 'text', true)}
+              ${this.#textField('Project name', uiText('Project name', 'Projectnaam'), '', 'text', true)} ${this.#textField('Page name', uiText('First page name', 'Naam eerste blad'), uiText('Situation plan', 'Situatieplan'))}
             </section>
+          </div>
+          <details class="optional-details">
+            <summary>${uiText('Add project and installation details (optional)', 'Project- en installatiegegevens toevoegen (optioneel)')}</summary>
+            <p class="optional-note">${uiText('Only enter technical values you know. Unconfirmed details can be added later in Project details.', 'Vul alleen gekende technische waarden in. Onbevestigde gegevens kun je later toevoegen via Projectgegevens.')}</p>
+            <div class="sections">
             <section class="block">
               <h4>${uiText('Customer', 'Klant')}</h4>
               ${this.#textField('Customer name', uiText('Customer name', 'Voornaam klant'))} ${this.#textField('Customer last name', uiText('Customer last name', 'Achternaam klant'))}
@@ -190,29 +185,21 @@ export class CreateProjectField extends LiteElement {
               <h4>${uiText('Technical installation details', 'Technische installatiegegevens')}</h4>
               <div class="field-grid">
                 ${this.#textField('EAN code', uiText('EAN code', 'EAN-code'))} ${this.#textField('Main fuse (A)', uiText('Main fuse (A)', 'Hoofdzekering (A)'), '', 'number')}
-                ${this.#textField('Distributor', uiText('Distributor', 'Distributienetbeheerder'), 'Fluvius')}
+                ${this.#textField('Distributor', uiText('Distribution system operator', 'Distributienetbeheerder'))}
                 <label class="select-field"
-                  ><span>${uiText('Supply', 'Voeding')}</span
+                  ><span>${uiText('Grid connection', 'Netaansluiting')}</span
                   ><select name="supplyConfiguration">
+                    <option value="" selected>${uiText('To be confirmed', 'Nog te bevestigen')}</option>
                     <option value="1x230V+N">1 × 230 V (L + N)</option>
                     <option value="3x230V">3 × 230 V</option>
-                    <option
-                      value="3x400V+N"
-                      selected>
-                      3 × 400 V + N
-                    </option>
-                    <option value="other">${uiText('Other', 'Andere')}</option>
+                    <option value="3x400V+N">3 × 400 V + N</option>
                   </select></label
                 >
                 <label class="select-field"
                   ><span>${uiText('Earthing system', 'Aardingsstelsel')}</span
                   ><select name="earthingSystem">
-                    <option value="unknown">${uiText('Not confirmed', 'Nog te bevestigen')}</option>
-                    <option
-                      value="TT"
-                      selected>
-                      TT
-                    </option>
+                    <option value="unknown" selected>${uiText('To be confirmed', 'Nog te bevestigen')}</option>
+                    <option value="TT">TT</option>
                     <option value="TN">TN</option>
                     <option value="IT">IT</option>
                   </select></label
@@ -222,19 +209,16 @@ export class CreateProjectField extends LiteElement {
             <section class="block block-wide">
               <h4>${uiText('Main board and differential protection', 'Hoofdverdeelbord en differentieelbeveiliging')}</h4>
               <div class="field-grid">
-                ${this.#textField('Distribution board', uiText('Distribution board', 'Verdeelbord'), uiText('Main distribution board', 'Hoofdverdeelbord'))}
-                ${this.#textField('Main RCD current (A)', uiText('Main RCD current (A)', 'Hoofddifferentieel (A)'), '40', 'number')}
-                ${this.#textField('Main RCD sensitivity (mA)', uiText('Main RCD sensitivity (mA)', 'Gevoeligheid hoofddifferentieel (mA)'), '300', 'number')}
-                ${this.#textField('Main RCD poles', uiText('Main RCD poles', 'Polen hoofddifferentieel'), '4', 'number')}
+                ${this.#textField('Distribution board', uiText('Distribution board', 'Verdeelbord'))}
+                ${this.#textField('Main RCD current (A)', uiText('Main RCD current (A)', 'Hoofddifferentieel (A)'), '', 'number')}
+                ${this.#textField('Main RCD sensitivity (mA)', uiText('Main RCD sensitivity (mA)', 'Gevoeligheid hoofddifferentieel (mA)'), '', 'number')}
+                ${this.#textField('Main RCD poles', uiText('Main RCD poles', 'Polen hoofddifferentieel'), '', 'number')}
                 <label class="select-field"
                   ><span>${uiText('RCD type', 'Type differentieel')}</span
                   ><select name="mainRcdType">
+                    <option value="" selected>${uiText('To be confirmed', 'Nog te bevestigen')}</option>
                     <option value="AC">AC</option>
-                    <option
-                      value="A"
-                      selected>
-                      A
-                    </option>
+                    <option value="A">A</option>
                     <option value="F">F</option>
                     <option value="B">B</option>
                     <option value="other">${uiText('Other', 'Andere')}</option>
@@ -242,7 +226,8 @@ export class CreateProjectField extends LiteElement {
                 >
               </div>
             </section>
-          </div>
+            </div>
+          </details>
           ${this.formError
             ? html`<p
                 class="form-error"

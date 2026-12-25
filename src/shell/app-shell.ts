@@ -1241,19 +1241,10 @@ export class AppShell extends LiteElement {
       }
     }
     const mainDifferential = topology.mainDifferential
-    if (mainDifferential) {
-      const profile = settingsPage?.electricalProfile ?? legacySettingsPage?.electricalProfile ??
-        this.project.electricalProfile ?? {
-        standard: 'AREI' as const,
-        edition: 'Book 1 (current edition)',
-        distributor: '',
-        supplyConfiguration: '1x230V+N' as const,
-        supplyVoltageV: 230,
-        phaseConfiguration: 'single-phase' as const,
-        earthingSystem: 'unknown' as const,
-        defaultPoles: 2,
-        boards: [{ id: 'main', name: 'Main distribution board', rails: [{ id: 'rail-1', name: 'Rail 1' }] }]
-      }
+    const profile = settingsPage?.electricalProfile ?? legacySettingsPage?.electricalProfile ?? this.project.electricalProfile
+    // Topology has its own persisted source of truth. Confirming a main
+    // differential does not establish a supply configuration for a draft.
+    if (mainDifferential && profile) {
       const boards = profile.boards?.length
         ? profile.boards.map((board, index) =>
             index === 0

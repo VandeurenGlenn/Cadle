@@ -44,7 +44,7 @@ export class ProjectDetailsDialog extends LiteElement {
   @property({ type: String }) accessor signaturePadRole: SignatureRole = 'installer'
   @property({ type: String }) accessor electricalEdition = ''
   @property({ type: String }) accessor distributor = ''
-  @property({ type: String }) accessor supplyConfiguration: '1x230V+N' | '3x230V' | '3x400V+N' | 'other' = '1x230V+N'
+  @property({ type: String }) accessor supplyConfiguration: '' | '1x230V+N' | '3x230V' | '3x400V+N' | 'other' = ''
   @property({ type: Number }) accessor supplyVoltageV = 230
   @property({ type: String }) accessor phaseConfiguration:
     | 'single-phase'
@@ -56,10 +56,10 @@ export class ProjectDetailsDialog extends LiteElement {
   @property({ type: String }) accessor earthingSystem: 'TT' | 'TN' | 'IT' | 'unknown' = 'unknown'
   @property({ type: Number }) accessor defaultPoles = 2
   @property({ type: String }) accessor boardName = 'Main distribution board'
-  @property({ type: Number }) accessor mainRcdCurrentA = 40
-  @property({ type: Number }) accessor mainRcdSensitivityMa = 300
-  @property({ type: Number }) accessor mainRcdPoles = 2
-  @property({ type: String }) accessor mainRcdType: 'AC' | 'A' | 'F' | 'B' | 'other' = 'A'
+  @property({ type: Number }) accessor mainRcdCurrentA = 0
+  @property({ type: Number }) accessor mainRcdSensitivityMa = 0
+  @property({ type: Number }) accessor mainRcdPoles = 0
+  @property({ type: String }) accessor mainRcdType: '' | 'AC' | 'A' | 'F' | 'B' | 'other' = ''
 
   static styles = [styles, settingsStyle]
 
@@ -107,17 +107,17 @@ export class ProjectDetailsDialog extends LiteElement {
     const profile = normalizeElectricalProfile(this.project?.electricalProfile)
     this.electricalEdition = profile.edition
     this.distributor = profile.distributor
-    this.supplyConfiguration = profile.supplyConfiguration
+    this.supplyConfiguration = this.project?.electricalProfile ? profile.supplyConfiguration : ''
     this.supplyVoltageV = profile.supplyVoltageV
     this.phaseConfiguration = profile.phaseConfiguration
     this.earthingSystem = profile.earthingSystem
     this.defaultPoles = profile.defaultPoles
     const board = profile.boards?.[0]
-    this.boardName = board?.name ?? 'Main distribution board'
-    this.mainRcdCurrentA = board?.mainDifferential?.ratedCurrentA ?? 40
-    this.mainRcdSensitivityMa = board?.mainDifferential?.sensitivityMa ?? 300
-    this.mainRcdPoles = board?.mainDifferential?.poles ?? profile.defaultPoles
-    this.mainRcdType = board?.mainDifferential?.type ?? 'A'
+    this.boardName = this.project?.electricalProfile ? board?.name ?? uiText('Main distribution board', 'Hoofdverdeelbord') : uiText('Main distribution board', 'Hoofdverdeelbord')
+    this.mainRcdCurrentA = board?.mainDifferential?.ratedCurrentA ?? 0
+    this.mainRcdSensitivityMa = board?.mainDifferential?.sensitivityMa ?? 0
+    this.mainRcdPoles = board?.mainDifferential?.poles ?? 0
+    this.mainRcdType = board?.mainDifferential?.type ?? ''
   }
 
   #close = () => {
@@ -187,9 +187,9 @@ export class ProjectDetailsDialog extends LiteElement {
         this.distributor = value
         break
       case 'supplyConfiguration': {
-        const configuration = value === '3x230V' || value === '3x400V+N' || value === 'other' ? value : '1x230V+N'
+        const configuration = value === '1x230V+N' || value === '3x230V' || value === '3x400V+N' || value === 'other' ? value : ''
         this.supplyConfiguration = configuration
-        if (configuration !== 'other') {
+        if (configuration && configuration !== 'other') {
           this.supplyVoltageV = configuration === '3x400V+N' ? 400 : 230
           this.phaseConfiguration = phaseConfigurationForSupply(configuration)
           this.defaultPoles = configuration === '3x400V+N' ? 4 : configuration === '3x230V' ? 3 : 2
@@ -221,16 +221,16 @@ export class ProjectDetailsDialog extends LiteElement {
         this.boardName = value
         break
       case 'mainRcdCurrentA':
-        this.mainRcdCurrentA = Math.max(1, Number(value) || 40)
+        this.mainRcdCurrentA = Number(value)
         break
       case 'mainRcdSensitivityMa':
-        this.mainRcdSensitivityMa = Math.max(1, Number(value) || 300)
+        this.mainRcdSensitivityMa = Number(value)
         break
       case 'mainRcdPoles':
-        this.mainRcdPoles = Math.max(1, Number(value) || 2)
+        this.mainRcdPoles = Number(value)
         break
       case 'mainRcdType':
-        this.mainRcdType = value === 'AC' || value === 'F' || value === 'B' || value === 'other' ? value : 'A'
+        this.mainRcdType = value === 'A' || value === 'AC' || value === 'F' || value === 'B' || value === 'other' ? value : ''
         break
       default:
         break
@@ -418,34 +418,44 @@ export class ProjectDetailsDialog extends LiteElement {
     nextProject.installer.btw = this.installerBtw.trim() || undefined
     nextProject.eanCode = this.eanCode.trim() || undefined
     nextProject.mainFuseA = this.mainFuseA > 0 ? this.mainFuseA : undefined
-    const existingProfile = normalizeElectricalProfile(nextProject.electricalProfile)
-    const existingMainBoard = existingProfile.boards[0]
-    nextProject.electricalProfile = normalizeElectricalProfile({
-      standard: 'AREI',
-      edition: this.electricalEdition,
-      distributor: this.distributor,
-      supplyConfiguration: this.supplyConfiguration,
-      supplyVoltageV: this.supplyVoltageV,
-      phaseConfiguration: this.phaseConfiguration,
-      earthingSystem: this.earthingSystem,
-      defaultPoles: this.defaultPoles,
-      boards: [
-        {
-          ...existingMainBoard,
-          id: existingMainBoard?.id ?? 'main',
-          name: this.boardName.trim() || 'Main distribution board',
-          rails: existingMainBoard?.rails?.length ? existingMainBoard.rails : [{ id: 'rail-1', name: 'Rail 1' }],
-          mainDifferential: {
-            id: 'main-rcd',
-            ratedCurrentA: this.mainRcdCurrentA,
-            sensitivityMa: this.mainRcdSensitivityMa,
-            poles: this.mainRcdPoles,
-            type: this.mainRcdType
-          }
-        },
-        ...existingProfile.boards.slice(1)
-      ]
-    })
+    if (this.supplyConfiguration) {
+      const hasMainRcd = !!(this.mainRcdCurrentA || this.mainRcdSensitivityMa || this.mainRcdPoles || this.mainRcdType)
+      if (hasMainRcd && !(Number.isFinite(this.mainRcdCurrentA) && this.mainRcdCurrentA > 0 &&
+        Number.isFinite(this.mainRcdSensitivityMa) && this.mainRcdSensitivityMa > 0 &&
+        Number.isInteger(this.mainRcdPoles) && this.mainRcdPoles >= 2 && this.mainRcdPoles <= 4 && this.mainRcdType)) {
+        globalThis.alert(uiText('Enter all RCD specifications or leave them blank until confirmed.', 'Vul alle gegevens van de hoofddifferentieel in of laat ze leeg tot ze bevestigd zijn.'))
+        return
+      }
+      const existingProfile = normalizeElectricalProfile(nextProject.electricalProfile)
+      const existingMainBoard = existingProfile.boards[0]
+      nextProject.electricalProfile = normalizeElectricalProfile({
+        standard: 'AREI',
+        edition: this.electricalEdition,
+        distributor: this.distributor,
+        supplyConfiguration: this.supplyConfiguration,
+        supplyVoltageV: this.supplyVoltageV,
+        phaseConfiguration: this.phaseConfiguration,
+        earthingSystem: this.earthingSystem,
+        defaultPoles: this.defaultPoles,
+        boards: [
+          {
+            ...existingMainBoard,
+            id: existingMainBoard?.id ?? 'main',
+            name: this.boardName.trim() || uiText('Main distribution board', 'Hoofdverdeelbord'),
+            rails: existingMainBoard?.rails?.length ? existingMainBoard.rails : [{ id: 'rail-1', name: 'Rail 1' }],
+            mainDifferential: hasMainRcd && this.mainRcdType ? {
+              ...existingMainBoard?.mainDifferential,
+              id: existingMainBoard?.mainDifferential?.id ?? 'main-rcd',
+              ratedCurrentA: this.mainRcdCurrentA,
+              sensitivityMa: this.mainRcdSensitivityMa,
+              poles: this.mainRcdPoles,
+              type: this.mainRcdType
+            } : undefined
+          },
+          ...existingProfile.boards.slice(1)
+        ]
+      })
+    }
 
     await setProjectData(this.projectKey, nextProject)
     await set(this.projectKey, nextProject.name)
@@ -716,7 +726,7 @@ export class ProjectDetailsDialog extends LiteElement {
           </div>
           <div class="form-section">
             <strong>${uiText('Electrical profile', 'Elektrisch profiel')}</strong>
-            <span>${uiText('Project defaults based on AREI. Check the current edition and your installation details.', 'AREI-georiënteerde projectdefaults; controleer de actuele uitgave en installatiegegevens.')}</span>
+            <span>${uiText('Choose the known grid connection to enable electrical details. Leave unconfirmed device ratings blank.', 'Kies de gekende netaansluiting om de elektrische gegevens in te vullen. Laat onbevestigde toestelwaarden leeg.')}</span>
           </div>
           <label
             ><span>${uiText('Standard', 'Norm')}</span
@@ -729,6 +739,7 @@ export class ProjectDetailsDialog extends LiteElement {
             <input
               .value=${this.distributor}
               data-field="distributor"
+              ?disabled=${!this.supplyConfiguration}
               @input=${this.#onMetaInput}
               placeholder="${uiText('e.g. Fluvius', 'bv. Fluvius')}" />
           </label>
@@ -738,6 +749,7 @@ export class ProjectDetailsDialog extends LiteElement {
               .value=${this.supplyConfiguration}
               data-field="supplyConfiguration"
               @change=${this.#onMetaInput}>
+              <option value="" ?disabled=${Boolean(this.project?.electricalProfile)}>${uiText('To be confirmed', 'Nog te bevestigen')}</option>
               <option value="1x230V+N">1 × 230 V (L + N)</option>
               <option value="3x230V">3 × 230 V (L1 + L2 + L3)</option>
               <option value="3x400V+N">3 × 400 V + N (L1 + L2 + L3 + N)</option>
@@ -749,6 +761,7 @@ export class ProjectDetailsDialog extends LiteElement {
             <input
               .value=${this.electricalEdition}
               data-field="electricalEdition"
+              ?disabled=${!this.supplyConfiguration}
               @input=${this.#onMetaInput} />
           </label>
           <label>
@@ -758,6 +771,7 @@ export class ProjectDetailsDialog extends LiteElement {
               min="1"
               .value=${String(this.supplyVoltageV)}
               data-field="supplyVoltageV"
+              ?disabled=${!this.supplyConfiguration}
               @input=${this.#onMetaInput} />
           </label>
           <label>
@@ -765,7 +779,9 @@ export class ProjectDetailsDialog extends LiteElement {
             <select
               .value=${this.phaseConfiguration}
               data-field="phaseConfiguration"
+              ?disabled=${!this.supplyConfiguration}
               @change=${this.#onMetaInput}>
+              <option value="single-phase">${uiText('1-phase', '1-fasig')}</option>
               <option value="L1+N">L1 + N</option>
               <option value="L2+N">L2 + N</option>
               <option value="L3+N">L3 + N</option>
@@ -778,6 +794,7 @@ export class ProjectDetailsDialog extends LiteElement {
             <select
               .value=${this.earthingSystem}
               data-field="earthingSystem"
+              ?disabled=${!this.supplyConfiguration}
               @change=${this.#onMetaInput}>
               <option value="unknown">${uiText('To be confirmed', 'Nog te bevestigen')}</option>
               <option value="TT">TT</option>
@@ -793,6 +810,7 @@ export class ProjectDetailsDialog extends LiteElement {
               step="1"
               .value=${String(this.defaultPoles)}
               data-field="defaultPoles"
+              ?disabled=${!this.supplyConfiguration}
               @input=${this.#onMetaInput} />
           </label>
           <div class="form-section"><strong>${uiText('Board and main RCD', 'Verdeelbord en hoofddifferentieel')}</strong></div>
@@ -801,6 +819,7 @@ export class ProjectDetailsDialog extends LiteElement {
             ><input
               .value=${this.boardName}
               data-field="boardName"
+              ?disabled=${!this.supplyConfiguration}
               @input=${this.#onMetaInput}
           /></label>
           <label
@@ -808,8 +827,9 @@ export class ProjectDetailsDialog extends LiteElement {
             ><input
               type="number"
               min="1"
-              .value=${String(this.mainRcdCurrentA)}
+              .value=${this.mainRcdCurrentA ? String(this.mainRcdCurrentA) : ''}
               data-field="mainRcdCurrentA"
+              ?disabled=${!this.supplyConfiguration}
               @input=${this.#onMetaInput}
           /></label>
           <label
@@ -817,8 +837,9 @@ export class ProjectDetailsDialog extends LiteElement {
             ><input
               type="number"
               min="1"
-              .value=${String(this.mainRcdSensitivityMa)}
+              .value=${this.mainRcdSensitivityMa ? String(this.mainRcdSensitivityMa) : ''}
               data-field="mainRcdSensitivityMa"
+              ?disabled=${!this.supplyConfiguration}
               @input=${this.#onMetaInput}
           /></label>
           <label
@@ -826,8 +847,9 @@ export class ProjectDetailsDialog extends LiteElement {
             ><input
               type="number"
               min="1"
-              .value=${String(this.mainRcdPoles)}
+              .value=${this.mainRcdPoles ? String(this.mainRcdPoles) : ''}
               data-field="mainRcdPoles"
+              ?disabled=${!this.supplyConfiguration}
               @input=${this.#onMetaInput}
           /></label>
           <label
@@ -835,7 +857,9 @@ export class ProjectDetailsDialog extends LiteElement {
             ><select
               .value=${this.mainRcdType}
               data-field="mainRcdType"
+              ?disabled=${!this.supplyConfiguration}
               @change=${this.#onMetaInput}>
+              <option value="">${uiText('To be confirmed', 'Nog te bevestigen')}</option>
               <option value="AC">AC</option>
               <option value="A">A</option>
               <option value="F">F</option>

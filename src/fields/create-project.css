@@ -155,3 +155,27 @@ custom-button {
     gap: 0;
   }
 }
+.optional-details {
+  margin-top: var(--cadle-space-4);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 18px;
+  padding: var(--cadle-space-4);
+  background: var(--md-sys-color-surface);
+}
+.optional-details summary {
+  color: var(--md-sys-color-primary);
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.optional-details summary:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.optional-details .sections { margin-top: var(--cadle-space-3); }
+.optional-note {
+  margin: var(--cadle-space-3) 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 13px;
+}

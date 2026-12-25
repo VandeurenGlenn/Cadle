@@ -165,6 +165,43 @@ export const placeOneWireFamilyLabels = (
   })
 }
 
+/** Move only intersecting, generated circuit descriptions into free vertical space.
+ * Wires and device locations are never changed, and locked captions stay put. */
+export const placeOneWireCircuitDescriptions = (shapes: readonly Shape[], area?: {
+  x: number; y: number; width: number; height: number
+}): Shape[] => {
+  const result = [...shapes]
+  const gap = 8
+  for (let index = 0; index < result.length; index++) {
+    const label = result[index]
+    if (label.kind !== 'text' || label.hidden || label.locked || label.rotation || label.flipX || label.flipY ||
+      label.bindingLabelOffset || label.sourceLink?.kind !== 'board' || label.sourceLink.role !== 'description' ||
+      label.generationKey !== `board:${label.sourceLink.id}:description`) continue
+    const bounds = paperTextBounds(label)
+    const blockers = result.flatMap((shape, i) => {
+      if (i === index || shape.hidden) return []
+      const box = oneWireLayoutBounds(shape)
+      return box.x < bounds.x + bounds.width + gap && box.x + box.width > bounds.x - gap ? [box] : []
+    })
+    const collides = (dy: number) => blockers.some(box =>
+      box.y < bounds.y + dy + bounds.height + gap && box.y + box.height > bounds.y + dy - gap)
+    if (!collides(0)) continue
+    // Each edge of a horizontally overlapping bounding box is a possible
+    // gap boundary. Evaluate both sides so a caption near a paper edge stays on the page.
+    const candidates = blockers.flatMap(box => [
+      box.y - gap - bounds.y - bounds.height,
+      box.y + box.height + gap - bounds.y
+    ]).filter(dy => !collides(dy) &&
+      (!area || bounds.y + dy >= area.y && bounds.y + dy + bounds.height <= area.y + area.height))
+      .sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)
+    if (candidates.length) result[index] = {
+      ...label,
+      position: { ...label.position, y: label.position.y + candidates[0] }
+    }
+  }
+  return result
+}
+
 /** Upgrade generated captions without resetting manually moved labels. */
 export const migrateOneWireCableLabels = (shapes: Shape[], specs: Record<string, ProjectCircuitSpecification> = {}) => {
   let next = shapes

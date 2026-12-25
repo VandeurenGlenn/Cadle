@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildKamrailCircuitBundle, buildOneWireRowSection } from '../src/editor/layout/onewire-helpers.ts'
-import { migrateOneWireBreakerPhaseLabels, placeOneWireCountLabels, spaceOneWireCircuitAnnotations } from '../src/editor/layout/onewire-annotation-layout.ts'
+import { migrateOneWireBreakerPhaseLabels, placeOneWireCountLabels, placeOneWireCircuitDescriptions, spaceOneWireCircuitAnnotations } from '../src/editor/layout/onewire-annotation-layout.ts'
+import { paperTextBounds } from '../src/editor/layout/paper-text-layout.ts'
 import { applyOneWireCircuitPresentation } from '../src/editor/layout/onewire-circuit-presentation.ts'
 import { oneWireLayoutBounds } from '../src/editor/layout/onewire-connections.ts'
 import { protectionAnnotationLayout, protectionLabelLayout } from '../src/editor/layout/protection-label-layout.ts'
@@ -319,4 +320,21 @@ test('moves old breaker ratings out of the capacity box, including phases alread
     assert.deepEqual(repaired, shapes)
     assert.deepEqual(migrateOneWireBreakerPhaseLabels(repaired), repaired)
   }
+})
+
+test('legacy generated circuit descriptions avoid wires and device ink without moving the circuit', () => {
+  const wire: Shape = { id: 'wire', kind: 'line', start: { x: 250, y: 75 }, end: { x: 250, y: 360 }, strokeWidth: 3 }
+  const description: Shape = { id: 'caption', kind: 'text', position: { x: 250, y: 160 }, text: 'Verlichting leefruimte',
+    textAnchor: 'middle', scale: .9, sourceLink: { kind: 'board', id: 'A', role: 'description' }, generationKey: 'board:A:description' }
+  const area = { x: 0, y: 0, width: 500, height: 400 }
+  const result = placeOneWireCircuitDescriptions([wire, description], area)
+  assert.equal(result[0], wire)
+  assert.equal(result[1].kind, 'text')
+  assert.notEqual(result[1], description)
+  if (result[1].kind !== 'text') assert.fail('description missing')
+  const bounds = paperTextBounds(result[1])
+  assert.ok(bounds.y + bounds.height <= 75 - 8 || bounds.y >= 360 + 8)
+  assert.deepEqual(placeOneWireCircuitDescriptions(result, area), result)
+  const locked = { ...description, locked: true } as Shape
+  assert.deepEqual(placeOneWireCircuitDescriptions([wire, locked], area), [wire, locked])
 })

@@ -165,6 +165,9 @@ test('reports incomplete and unknown circuit symbols', () => {
   assert.equal(analysis.errorCount, 2)
   assert.equal(analysis.warningCount, 1)
   assert.equal(analysis.groups[0].ready, false)
+  assert.deepEqual(analysis.issues.map(issue => [issue.bindingId, issue.shapeId]), [
+    ['A3', 'switch'], ['C1', 'unknown'], ['C1', 'unknown']
+  ])
 })
 
 test('reports malformed binding IDs instead of silently dropping devices', () => {
@@ -174,6 +177,7 @@ test('reports malformed binding IDs instead of silently dropping devices', () =>
   assert.equal(analysis.totalGroups, 0)
   assert.equal(analysis.errorCount, 1)
   assert.match(analysis.issues[0].message, /short circuit code/)
+  assert.equal(analysis.issues[0].shapeId, 'invalid')
 })
 
 test('accepts short letter-only circuit codes used on Belgian plans', () => {

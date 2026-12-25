@@ -201,6 +201,7 @@ domain modules below instead of increasing the responsibilities of `editor/cadle
   Ungrouped devices and wires connected to exactly one circuit move rigidly with that branch. Ownership follows actual
   terminal contacts and wire junctions, never crossings, proximity, or continuity through a busbar or a shared circuit.
 - The automatic heating planner reserves a complete, disjoint supply/return approach bundle before packing leg fields.
+    Automatic collector orientation starts towards an included doorway and, after an unsuccessful or incomplete first search, may try the opposite side in a fresh resumable worker session. Explicit orientation, retained circuits and installed manifolds are never changed by that fallback. Before a replacement is applied, the editor checks the audited result, asks before replacing an existing plan with a draft, and creates a complete project recovery point including its schedule sheets. Nothing is replaced on a failed or cancelled calculation.
   Measured feeder detours contribute to circuit length budgets. Additional fields trigger renewed pair reservations;
   final rounded routes still require geometry and continuity checks before any result replaces the existing plan.
   Door leaves and swing arcs are above-floor geometry, never pipe obstacles, including legacy obstacle flags on doors.

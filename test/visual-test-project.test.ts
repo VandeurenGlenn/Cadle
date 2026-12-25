@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { analyzeCircuits } from '../src/editor/circuit-analysis.ts'
+import { oneWireLayoutBounds } from '../src/editor/layout/onewire-connections.ts'
 import { ONE_WIRE_LAYOUT_VERSION } from '../src/editor/layout/onewire-layout-plan.ts'
 import { nativeStateForProjectPage } from '../src/data/project-document.ts'
 import {
@@ -91,6 +92,19 @@ test('provides linked situation and one-wire pages for visual regression', () =>
   assert.ok(topology.shapes.some((shape) => shape.kind === 'text' && shape.text === 'NAAR KAST KEUKEN · RIJ 1'))
   assert.equal(rowOneCircuits.shapes.filter((shape) => shape.sourceLink?.role === 'description').length, 2)
   assert.equal(rowTwoCircuits.shapes.filter((shape) => shape.sourceLink?.role === 'description').length, 1)
+  for (const page of [rowOneCircuits, rowTwoCircuits]) {
+    const descriptions = page.shapes.filter(shape => shape.sourceLink?.role === 'description')
+    for (const caption of descriptions) {
+      assert.ok(!caption.hidden)
+      const bounds = oneWireLayoutBounds(caption)
+      const overlapping = page.shapes.filter(shape => shape !== caption && !shape.hidden).filter(shape => {
+        const box = oneWireLayoutBounds(shape)
+        return box.x < bounds.x + bounds.width && box.x + box.width > bounds.x &&
+          box.y < bounds.y + bounds.height && box.y + box.height > bounds.y
+      })
+      assert.deepEqual(overlapping.map(shape => shape.id), [], caption.id)
+    }
+  }
   assert.ok(rowOneCircuits.shapes.some((shape) => shape.sourceLink?.role === 'rail:main:rail-1'))
   assert.ok(rowTwoCircuits.shapes.some((shape) => shape.sourceLink?.role === 'rail:keuken:rail-1'))
   assert.ok(rowOneCircuits.shapes.some((shape) => shape.kind === 'symbol' && /wall light\.svg$/i.test(shape.path)))

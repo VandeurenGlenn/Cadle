@@ -1072,6 +1072,7 @@ const closePropertiesForDrawing = async (page: Page) => {
 test('create, draw, bind, validate, generate, reload, and export one-wire project', async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 800 })
   await page.goto('/#!/create-project')
+  await page.locator('create-project-field details summary').click()
   const values: Record<string, string> = {
     'Project name': 'E2E AREI project',
     'Page name': 'Ground plan',

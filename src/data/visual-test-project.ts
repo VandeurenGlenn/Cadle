@@ -2,6 +2,7 @@ import { SAMPLE_KEY } from './project-safety.js'
 import { projectDataStore, projectStore } from '../api/project.js'
 import { ONE_WIRE_SOCKET_SYMBOL_PATH } from '../editor/constants.js'
 import { buildKamrailCircuitBundle } from '../editor/layout/onewire-helpers.js'
+import { placeOneWireCircuitDescriptions } from '../editor/layout/onewire-annotation-layout.js'
 import { ONE_WIRE_LAYOUT_VERSION } from '../editor/layout/onewire-layout-plan.js'
 import { buildOneWireTopology } from '../editor/layout/onewire-topology.js'
 import { oneWireSymbolScaleFor } from '../editor/layout/onewire-symbol-nodes.js'
@@ -410,7 +411,7 @@ const oneWireCircuitShapes = (
     }
   }
 
-  return shapes
+  return placeOneWireCircuitDescriptions(shapes, { x: 0, y: 0, width: WORLD_WIDTH, height: WORLD_HEIGHT })
 }
 
 const state = (shapes: Shape[], oneWire = false): NativeDocumentState => ({

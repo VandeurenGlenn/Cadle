@@ -12,7 +12,7 @@ import { keepitDFloor } from './heating-keepit.js'
 import { chooseKeepitJob } from '../elements/modals/keepit-job.js'
 import { electricalMaterials } from './electrical-keepit.js'
 import { fixtures, type Fixture } from './sanitary-fixtures.js'
-import { fixtureName, sanitaryAxon, sanitaryPlan, uniCollectorDetail, waterNode } from './sanitary.js'
+import { fixtureName, sanitaryAxon, sanitaryFittingArticles, sanitaryMaterialPreview, sanitaryPlan, uniCollectorDetail, waterNode, waterTypes } from './sanitary.js'
 import { feedKinds, feedLabels, feedSchedule, feedTarget, makeFeed, type FeedKind } from './feed-layout.js'
 import { readHeatingPipeProfiles, applyHeatingPipeProfile } from './heating-products.js'
 import { HeatingPlanningFailure, type HeatingPlanningDiagnostic } from './heating-diagnostics.js'
@@ -20,6 +20,7 @@ import { heatingCoverageSignature, heatingRoomKey } from './heating-coverage.js'
 import { heatingDesignLimits } from './heating-design.js'
 import type { AutomaticHeatingSettings } from './automatic-heating-plan.js'
 import { runHeatingPlanner } from './heating-planner.js'
+import { reviewHeatingAutoplan } from './heating-autoplan-review.js'
 import { heatingProgressText, type HeatingPlanningProgress } from './heating-planner-protocol.js'
 import { buildHeatingGrid } from './heating-routing.js'
 import { snapWallPoint } from './interaction/wall-snap.js'
@@ -162,7 +163,7 @@ import {
   oneWireRailYForRows
 } from './layout/onewire-layout-plan.js'
 import { alignOneWireContent, fitLegacyGroundPlanToPrintArea, fitShapesToContentArea, scaleShapesBetweenPages } from './layout/page-scaling.js'
-import { migrateOneWireBreakerPhaseLabels, migrateOneWireCableLabels, placeOneWireCountLabels, placeOneWireFamilyLabels, spaceOneWireCircuitAnnotations } from './layout/onewire-annotation-layout.js'
+import { migrateOneWireBreakerPhaseLabels, migrateOneWireCableLabels, placeOneWireCountLabels, placeOneWireFamilyLabels, placeOneWireCircuitDescriptions, spaceOneWireCircuitAnnotations } from './layout/onewire-annotation-layout.js'
 import { applyLegacySolarDcDefaults, buildSolarInstallation, preserveSolarBreakerSettings, preserveSolarTextPositions, solarInstallationPlacement, updateSolarInstallationCable } from './layout/solar-installation-layout.js'
 import { placeOneWireIncomingCable, spaceOneWireTopologyAnnotations } from './layout/onewire-topology-annotations.js'
 import { presentInheritedPhaseLabels } from './layout/inherited-phase-labels.js'
@@ -1587,6 +1588,13 @@ export class CadleApp extends LiteElement {
     // Legacy viewport extents must not shrink the physical sheet or put its title block over the drawing.
     this.#worldWidth = target.width
     this.#worldHeight = target.height
+    if (pageType === 'onewire') {
+      const descriptions = placeOneWireCircuitDescriptions(this.#document.shapes, this.#safeAreaRect())
+      if (descriptions.some((shape, index) => shape !== this.#document.shapes[index])) {
+        this.#document.shapes = descriptions
+        this.#documentSizeMigrated = true
+      }
+    }
     const table = this.#document.shapes[0]
     if (this.#project?.pages?.[this.#pageKey]?.heatingScheduleOf &&
         this.#document.shapes.length === 1 && table?.kind === 'rect' && table.heating?.automatic &&
@@ -5630,6 +5638,8 @@ export class CadleApp extends LiteElement {
       this.#waterResult = plan
       this.#render()
     } catch (e) {
+      this.#waterResult = undefined
+      this.#render()
       window.alert(e instanceof Error ? e.message : String(e))
     }
   }
@@ -5637,6 +5647,8 @@ export class CadleApp extends LiteElement {
   #waterPanel() {
     const plan = this.#waterResult
     const feeds = this.#drawingScale ? feedSchedule(this.#document.shapes,this.#drawingScale) : undefined
+    const preview = sanitaryMaterialPreview(this.#document.shapes)
+    const connections = preview.cold + preview.hot + preview.rain
     return html`<div class="stair-route-status driveway-route-status water-plan">
       <strong>${uiText('Plumbing','Sanitair')}</strong>
       <select aria-label="${uiText('Place','Plaatsen')}" @change=${(e:Event) => {
@@ -5693,7 +5705,17 @@ export class CadleApp extends LiteElement {
         <p>${uiText('Straight entry lengths before the first bend (model, excluding fittings):',
           'Rechte aanloop vóór de eerste bocht (model, exclusief koppelingen):')}</p>
         ${plan.paths.map(p=>html`<small style="display:inline-block;margin-right:10px">${fixtures[p.water][2]}${p.port}: ${p.straight?.mm.toFixed(0) ?? '—'} mm</small>`)}
-      </details>` : html`<small>${uiText('Click inside a room to place. Autoplan replaces generated pipes on this sheet.', 'Klik binnen een kamer om te plaatsen. Autoplan vervangt de gegenereerde leidingen op dit blad.')}</small>`}
+      </details>` : html`<details class="water-material-preview">
+        <summary>${uiText('Materials · preliminary', 'Materialen · voorlopig')}</summary>
+        <p>${uiText('Based on the visible fixtures only. Not an order list: pipe lengths, rolls and routing are unknown until Autoplan succeeds.',
+          'Enkel gebaseerd op zichtbare tappunten. Geen bestellijst: leidinglengtes, rollen en trajecten zijn pas bekend nadat Autoplan slaagt.')}</p>
+        ${connections ? html`
+          ${waterTypes.map(w => preview[w] ? html`<div>${fixtureName(w)} · ${preview[w]} ${uiText('outlets', 'aansluitingen')}</div>` : '')}
+          <div>${connections} × ${uiText('possible Ø16 press fitting', 'mogelijke Ø16-perskoppeling')} · ${sanitaryFittingArticles.press}</div>
+          <div>${connections} × ${uiText('possible Ø16 wall plate', 'mogelijke Ø16-kulas')} · ${sanitaryFittingArticles.wallPlate}</div>
+          <small>${uiText('Verify connections and product compatibility before ordering.', 'Controleer aansluitingen en productcompatibiliteit vóór bestelling.')}</small>
+        ` : html`<small>${uiText('Place fixtures to see an initial estimate.', 'Plaats tappunten voor een eerste raming.')}</small>`}
+      </details><small>${uiText('Click inside a room to place. Autoplan replaces generated pipes on this sheet.', 'Klik binnen een kamer om te plaatsen. Autoplan vervangt de gegenereerde leidingen op dit blad.')}</small>`}
     </div>`
   }
 
@@ -7086,14 +7108,15 @@ export class CadleApp extends LiteElement {
         onPaused: (resume) => {
           if (this.#automaticHeatingAbort !== controller) return
           const progress = this.#automaticHeatingProgress
-          const advanced = progress && (!lastAutomaticResume || (progress.attempt ?? 0) > (lastAutomaticResume.attempt ?? 0) ||
+          const newStrategy = progress?.alternateSide !== lastAutomaticResume?.alternateSide && !!progress?.alternateSide
+          const advanced = progress && (!lastAutomaticResume || newStrategy || (progress.attempt ?? 0) > (lastAutomaticResume.attempt ?? 0) ||
             (progress.attempt ?? 0) === (lastAutomaticResume.attempt ?? 0) &&
             ((progress.preparedCircuits ?? 0) > (lastAutomaticResume.preparedCircuits ?? 0) ||
               (progress.completedCircuits ?? 0) > (lastAutomaticResume.completedCircuits ?? 0) ||
               (progress.completedRooms ?? 0) > (lastAutomaticResume.completedRooms ?? 0) ||
               (progress.routeAttempts ?? 0) > (lastAutomaticResume.routeAttempts ?? 0)))
           const advancedLayout = (progress?.attempt ?? 0) > Math.max(1, lastAutomaticResume?.attempt ?? 0)
-          const madeProgress = roomProgress > resumedRoomProgress || advanced &&
+          const madeProgress = newStrategy || roomProgress > resumedRoomProgress || advanced &&
             (progress?.phase === 'connections' && ((progress.preparedCircuits ?? 0) > 0 || (progress.routeAttempts ?? 0) > 0) ||
               progress?.phase === 'circuits' && ((progress.completedRooms ?? 0) > 0 || (progress.routeAttempts ?? 0) > 0) || advancedLayout)
           const retryFieldWork = !madeProgress && (progress?.phase === 'feeds' || progress?.phase === 'circuits') && roomRetries < 2
@@ -7123,6 +7146,28 @@ export class CadleApp extends LiteElement {
       })
       if (this.#automaticHeatingAbort !== controller || pageKey !== this.#pageKey || project !== this.#project) return
       if (signature !== JSON.stringify(this.#nativeDocumentState())) throw new Error(uiText('Drawing changed during calculation. Recalculate with the updated drawing.', 'De tekening is tijdens de berekening gewijzigd. Bereken het legplan opnieuw met de aangepaste tekening.'))
+      const review = reviewHeatingAutoplan(result)
+      if (!review.valid) throw new Error(review.physicalErrors[0]?.message ?? uiText('The planner did not return a complete, verified circuit layout. The existing drawing has been kept.', 'De planner gaf geen volledige, gecontroleerde kringindeling terug. De bestaande tekening is behouden.'))
+      const warnings = [
+        ...(review.uncoveredRooms.length ? [uiText('Incomplete floor coverage: ', 'Onvolledige vloerdekking: ') + review.uncoveredRooms.map(room => `${room.name} (${room.gapM2.toFixed(2)} m²)`).join(', ') + '.'] : []),
+        ...(review.designErrors.length ? [uiText('Design checks require review: ', 'Ontwerpcontroles vereisen beoordeling: ') + review.designErrors.map(issue => issue.message).join(' ')] : []),
+        ...(review.openEnds ? [uiText('Draft with open manifold ends; not ready for installation.', 'Schets met open verdeleruiteinden; niet klaar voor uitvoering.')] : [])
+      ]
+      if (oldPipes.length || existingManifold) {
+        if (review.needsReview) {
+          const answer = await cadleShell.requestInput({ title: uiText('Replace existing heating plan with a draft?', 'Bestaand legplan vervangen door een voorlopig plan?'),
+            description: warnings.join(' ') + ' ' + uiText('Cancel to keep the current plan intact. A recovery point is created if you apply the draft.', 'Annuleer om het huidige plan te behouden. Bij toepassen wordt een herstelpunt aangemaakt.'),
+            submitLabel: uiText('Apply draft', 'Voorlopig plan toepassen'), fields: [] })
+          if (this.#automaticHeatingAbort !== controller || pageKey !== this.#pageKey || project !== this.#project) return
+          if (!answer) throw new Error(uiText('The existing heating plan was kept. Adjust settings and retry for a complete layout.', 'Het bestaande legplan is behouden. Pas de instellingen aan en probeer opnieuw voor een volledig plan.'))
+        }
+        if (signature !== JSON.stringify(this.#nativeDocumentState())) throw new Error(uiText('Drawing changed during calculation. Recalculate with the updated drawing.', 'De tekening is tijdens de berekening gewijzigd. Bereken het legplan opnieuw met de aangepaste tekening.'))
+        // Save all pages, including the old schedule sheets, before replacing
+        // anything. A persistence failure leaves the existing plan untouched.
+        await this.createRecoveryPoint(uiText('Before automatic heating layout', 'Vóór automatisch legplan vloerverwarming'))
+        if (this.#automaticHeatingAbort !== controller || pageKey !== this.#pageKey || !this.#project) return
+        if (signature !== JSON.stringify(this.#nativeDocumentState())) throw new Error(uiText('Drawing changed during calculation. Recalculate with the updated drawing.', 'De tekening is tijdens de berekening gewijzigd. Bereken het legplan opnieuw met de aangepaste tekening.'))
+      }
       const oldTables = Object.entries(this.#project.pages).filter(([, page]) => page.heatingScheduleOf === pageKey).sort((a, b) => (a[1].order ?? 0) - (b[1].order ?? 0))
       const tables = result.shapes.filter((shape) => shape.heating?.kind === 'table')
       for (const table of tables) table.heating!.sourcePageKey = pageKey
@@ -7146,8 +7191,9 @@ export class CadleApp extends LiteElement {
       this.#automaticHeatingRetry = null
       if (result.manifoldShiftMm) {
         const cm = result.manifoldShiftMm / 10
-        this.#automaticHeatingNotice = uiText(`The manifold was moved ${cm} cm to make room for the connections.`, `De verdeler is ${cm} cm verschoven om plaats te maken voor de aansluitingen.`)
+        warnings.push(uiText(`The manifold was moved ${cm} cm to make room for the connections.`, `De verdeler is ${cm} cm verschoven om plaats te maken voor de aansluitingen.`))
       }
+      if (warnings.length) this.#automaticHeatingNotice = warnings.join(' ')
       this.#pushHistory()
       this.#cancelHeatingCalculation()
       this.#activateTool('select')

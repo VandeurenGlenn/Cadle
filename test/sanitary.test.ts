@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import { sanitaryClearance, sanitaryPlan, waterMarkup, waterNode } from '../src/editor/sanitary.ts'
+import { sanitaryClearance, sanitaryMaterialPreview, sanitaryPlan, waterMarkup, waterNode } from '../src/editor/sanitary.ts'
 import { sanitizeShapes } from '../src/editor/model/model.ts'
 import { drawingUnitsForMetres, rescaleGroundPlan } from '../src/editor/layout/drawing-scale.ts'
 import { createNativeSelectionChangedPayload } from '../src/editor/interaction/selection-payload.ts'
@@ -45,10 +45,21 @@ test('sanitary clearance catches touching and crossing centre-lines',()=>{
   const line=(groupId:string,x:number,y:number,ex:number,ey:number)=>({
     kind:'line' as const,id:groupId,groupId,start:{x,y},end:{x:ex,y:ey}
   })
+
   const base=line('a',0,0,20,0)
   assert.equal(sanitaryClearance([base,line('b',0,4,20,4)],100),50)
   assert.equal(sanitaryClearance([base,line('b',10,0,30,0)],100),0)
   assert.equal(sanitaryClearance([base,line('b',10,-2,10,2)],100),0)
+})
+
+test('preliminary materials count visible fixtures by supply without needing routes',()=>{
+  const nodes:Shape[] = [
+    waterNode('cold',{x:0,y:0},'cold'), waterNode('hot',{x:0,y:0},'hot'),
+    waterNode('basin',{x:0,y:0},'basin'), waterNode('toilet',{x:0,y:0},'toilet'),
+    waterNode('rainWasher',{x:0,y:0},'rain'), waterNode('passage',{x:0,y:0},'passage'),
+    {...waterNode('shower',{x:0,y:0},'hidden'),hidden:true}
+  ]
+  assert.deepEqual(sanitaryMaterialPreview(nodes), {cold:2, hot:1, rain:1})
 })
 
 test('Cadle house: five parallel bathroom pipes use the marked wall, with R100 bends',()=>{

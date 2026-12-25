@@ -1,5 +1,5 @@
 import { HEATING_PLANNING_SLICE_MS, HeatingPlanningPaused } from './heating-planning-session.js'
-import { generateAutomaticHeatingPlan, type HeatingPlanningSession } from './automatic-heating-plan.js'
+import { runHeatingAutoplanSearch, type HeatingAutoplanSession } from './heating-autoplan-search.js'
 import { HeatingPlanningFailure } from './heating-diagnostics.js'
 import type { HeatingPlannerInput, HeatingPlannerRequest, HeatingPlannerResponse, HeatingPlanningProgress } from './heating-planner-protocol.js'
 
@@ -8,9 +8,9 @@ const scope = globalThis as unknown as {
   postMessage: (message: HeatingPlannerResponse) => void
 }
 let current: (HeatingPlannerInput & { id: string }) | undefined
-let session: HeatingPlanningSession = {}, count = 0
+let session: HeatingAutoplanSession = { solver: {} }, count = 0
 scope.onmessage = ({ data: request }) => {
-  if (request.type !== 'resume') { current = request; session = {}; count = 0 }
+  if (request.type !== 'resume') { current = request; session = { solver: {} }; count = 0 }
   else if (!current || request.id !== current.id) return
   const data = current!
   let lastTime = 0, lastPhase: HeatingPlanningProgress['phase'] | undefined, lastRoom: string | undefined, lastCompleted = -1, lastPrepared = -1, lastCircuits = -1, lastRoute = -1, lastAttempt: number | undefined
@@ -22,9 +22,8 @@ scope.onmessage = ({ data: request }) => {
     }
   }
   try {
-    const result = generateAutomaticHeatingPlan(data.scene, data.position, data.settings, data.scale,
-      () => `heating-${data.id}-${++count}`, data.pageArea, 0, 0,
-      { reflowCircuit: data.reflowCircuit, preserved: data.preserved, existingManifold: data.existingManifold, onlyRoom: data.onlyRoom, session, pauseOnDeadline: true, routes: 600, deadline: Date.now() + (request.timeSliceMs ?? HEATING_PLANNING_SLICE_MS), onProgress: progress })
+    const result = runHeatingAutoplanSearch(data, session, () => `heating-${data.id}-${++count}`,
+      Date.now() + (request.timeSliceMs ?? HEATING_PLANNING_SLICE_MS), progress)
     scope.postMessage({ type: 'result', result })
   } catch (error) {
     if (error instanceof HeatingPlanningPaused) { scope.postMessage({ type: 'paused', message: error.message }); return }

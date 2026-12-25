@@ -94,6 +94,7 @@ export type CircuitIssue = {
   bindingId: string
   severity: 'error' | 'warn'
   message: string
+  messageNl?: string
   shapeId?: string
 }
 
@@ -293,8 +294,9 @@ export const analyzeCircuits = (
       issues.push({
         bindingId: label.toUpperCase(),
         severity: 'error',
-        message:
-          'Binding ID must be a short circuit code, optionally followed by a point number, for example A, ALSB or A1.'
+        shapeId: shape.id,
+        message: 'Binding ID must be a short circuit code, optionally followed by a point number, for example A, ALSB or A1.',
+        messageNl: 'Gebruik een korte kringcode, eventueel met een puntnummer, bijvoorbeeld A, ALSB of A1.'
       })
       continue
     }
@@ -371,14 +373,18 @@ export const analyzeCircuits = (
       issues.push({
         bindingId: group.bindingId,
         severity: 'error',
-        message: 'Circuit has no recognised load or socket.'
+        shapeId: group.components[0]?.shapeId,
+        message: 'Circuit has no recognised load or socket.',
+        messageNl: 'Deze kring heeft geen herkende verbruiker of stopcontact.'
       })
     }
     if (group.neutral > 0) {
       issues.push({
         bindingId: group.bindingId,
         severity: 'warn',
-        message: `${group.neutral} symbol${group.neutral === 1 ? '' : 's'} could not be classified as a switch or load.`
+        shapeId: group.components.find(component => component.role === 'neutral')?.shapeId,
+        message: `${group.neutral} symbol${group.neutral === 1 ? '' : 's'} could not be classified as a switch or load.`,
+        messageNl: `${group.neutral} symbo${group.neutral === 1 ? 'ol' : 'len'} niet herkend als schakelaar of verbruiker.`
       })
     }
   }

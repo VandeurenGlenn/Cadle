@@ -9,6 +9,7 @@ import { uiText as t } from '../preferences/language.js'
 import { alupexFeedPress } from './alupex-feed.js'
 
 export const waterTypes = ['cold','hot','rain'] as const
+export const sanitaryFittingArticles = { press: '164131', wallPlate: '164176' } as const
 type Water = typeof waterTypes[number]
 const colours = { cold:'#126bca', hot:'#d93828', rain:'#008460' }
 import { fixtures, type Fixture } from './sanitary-fixtures.js'
@@ -17,6 +18,14 @@ export const fixtureName = (f:Fixture) => t(fixtures[f][0],fixtures[f][1])
 const supplies = (f:Fixture):Water[] => f.startsWith('rain') ? ['rain'] : ['toilet','washer','tap'].includes(f) ? ['cold'] : ['cold','hot']
 const manifold = (f:Fixture):f is Water => waterTypes.some(w => w === f)
 const center = (s:RectShape) => ({x:(s.start.x+s.end.x)/2,y:(s.start.y+s.end.y)/2})
+export function sanitaryMaterialPreview(scene: readonly Shape[]) {
+  const counts: Record<Water, number> = { cold: 0, hot: 0, rain: 0 }
+  for (const shape of scene) {
+    if (shape.kind !== 'rect' || !shape.sanitary || shape.hidden || manifold(shape.sanitary) || shape.sanitary === 'passage') continue
+    for (const water of supplies(shape.sanitary)) counts[water]++
+  }
+  return counts
+}
 export function sanitaryClearance(lines: readonly LineShape[], scale: number, hotOffsetMm = 0) {
   let minimum = Infinity
   const cross = (a:Point,b:Point,c:Point)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
@@ -299,11 +308,11 @@ export function sanitaryPlan(scene:readonly Shape[], scale:number, extraM:number
     'persovergang voor de aanvoer: buisdiameter en aansluiting op de kraan te bevestigen; geen knelkoppeling.'))
   proposal(oneInch?'178171':'162506',oneInch?'C532N12QBI50OR':'C532N02QBI','Desco UNI.COLLECTOR '+(oneInch?'4/4″':'¾″')+' · 2 × ¾″ EK',doubles)
   proposal(oneInch?'178172':'162507',oneInch?'C533N12QBI50OR':'C533N02QBI','Desco UNI.COLLECTOR '+(oneInch?'4/4″':'¾″')+' · 3 × ¾″ EK',triples)
-  proposal('164131','ARL7054100P',t('Selected Alupex press fitting Ø16 × ¾″ F','Gekozen Alupex-perskoppeling Ø16 × ¾″ F'),paths.length)
+  proposal(sanitaryFittingArticles.press,'ARL7054100P',t('Selected Alupex press fitting Ø16 × ¾″ F','Gekozen Alupex-perskoppeling Ø16 × ¾″ F'),paths.length)
   review.push(t(
     '164131: check Ø16×2 in the delivered part, UNI.COLLECTOR sealing seat and press jaw clearance. Desco listing and technical sheet disagree on the pipe diameter. No compression substitute.',
     '164131: controleer Ø16×2 op het geleverde stuk, de afdichtzitting van de UNI.COLLECTOR en persbekruimte. Webshop en fiche spreken elkaar tegen over de buisdiameter. Geen knelkoppeling als alternatief.'))
-  proposal('164176','ARL3503100',t('Alupex wall plate','Alupex kulas')+' 16 mm × ½″ F',paths.length)
+  proposal(sanitaryFittingArticles.wallPlate,'ARL3503100',t('Alupex wall plate','Alupex kulas')+' 16 mm × ½″ F',paths.length)
   review.push(t('Check which brackets, caps and valves are already supplied.','Controleer welke beugels, stoppen en afsluiters al meegeleverd zijn.'))
   return {lines,paths,items,review,clearanceMm,hotOffsetMm,scale,measuredPorts,pitchMm:oneInch?50:40}
 }

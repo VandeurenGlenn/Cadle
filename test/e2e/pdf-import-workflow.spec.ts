@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf'
 
 const createProject = async (page: import('@playwright/test').Page, name: string) => {
   await page.goto('/#!/create-project')
+  await page.locator('create-project-field details summary').click()
   const values: Record<string, string> = {
     'Project name': name,
     'Page name': 'Existing plan',

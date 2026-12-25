@@ -44,7 +44,16 @@ export class InputFormDialog extends LiteElement {
     this.open = true
     this.toggleAttribute('data-open', true)
     this.setAttribute('aria-hidden', 'false')
-    requestAnimationFrame(() => this.shadowRoot?.querySelector<HTMLElement>('input, select, textarea')?.focus())
+    requestAnimationFrame(() => {
+      if (!this.open || this.request !== request) return
+      // A quick click or fill in another field must take priority over the
+      // delayed initial focus. Otherwise text intended for the room name can
+      // end up appended to the room ID during the same animation frame.
+      if (this.shadowRoot?.activeElement instanceof HTMLElement) return
+      const first = this.shadowRoot?.querySelector<HTMLElement>('input, select, textarea') ??
+        this.shadowRoot?.querySelector<HTMLElement>('button[type="button"]')
+      first?.focus()
+    })
     return new Promise((resolve) => {
       this.#resolve = resolve
     })

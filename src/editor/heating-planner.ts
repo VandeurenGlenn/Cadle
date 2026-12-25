@@ -1,4 +1,4 @@
-import { HEATING_PLANNING_SLICE_MS } from './heating-planning-session.js'
+import { HEATING_PLANNING_SLICE_MS, HeatingPlanningPaused } from './heating-planning-session.js'
 import type { AutomaticHeatingResult } from './automatic-heating-plan.js'
 import { HeatingPlanningFailure } from './heating-diagnostics.js'
 import type { HeatingPlannerInput, HeatingPlannerResponse, HeatingPlanningProgress } from './heating-planner-protocol.js'
@@ -48,15 +48,26 @@ export const runHeatingPlanner = (input: HeatingPlannerInput, options: {
     worker = options.createWorker?.() ?? new Worker(new URL('./heating-planner-worker.js', import.meta.url), { type: 'module' })
     worker.onmessage = ({ data }) => {
       if (settled) return
-      if (data.type === 'result') finish(undefined, data.result)
-      else if (data.type === 'error') finish(data.diagnostics ? new HeatingPlanningFailure(data.message, data.diagnostics) : new Error(data.message))
+      const invalid = () => finish(new Error('De achtergrondplanner gaf een ongeldig antwoord. Het bestaande plan is behouden.'))
+      if (!data || typeof data !== 'object') { invalid(); return }
+      if (data.type === 'result') {
+        if (!data.result || !Array.isArray(data.result.shapes) || !Array.isArray(data.result.rows)) { invalid(); return }
+        finish(undefined, data.result)
+      }
+      else if (data.type === 'error') {
+        const message = typeof data.message === 'string' && data.message ? data.message : 'Het legplan kon niet worden berekend.'
+        finish(data.diagnostics ? new HeatingPlanningFailure(message, data.diagnostics) : new Error(message))
+      }
       else if (data.type === 'paused') {
+        if (paused) return
         clearTimeout(timer); paused = true
-        try { if (options.onPaused) options.onPaused(resume, data.message); else finish(new Error(data.message)) } catch (error) { finish(error instanceof Error ? error : new Error(String(error))) }
+        const message = data.message || new HeatingPlanningPaused().message
+        try { if (options.onPaused) options.onPaused(resume, message); else finish(new Error(message)) } catch (error) { finish(error instanceof Error ? error : new Error(String(error))) }
       }
       else if (data.type === 'progress') {
+        if (!data.progress || !['rooms','feeds','circuits','connections','checks'].includes(data.progress.phase)) { invalid(); return }
         try { options.onProgress?.(data.progress) } catch (error) { finish(error instanceof Error ? error : new Error(String(error))) }
-      }
+      } else invalid()
     }
     worker.onerror = () => finish(new Error('De achtergrondplanner kon niet starten. Herlaad de app en probeer opnieuw.'))
     worker.onmessageerror = () => finish(new Error('Het resultaat van de achtergrondplanner kon niet worden gelezen.'))

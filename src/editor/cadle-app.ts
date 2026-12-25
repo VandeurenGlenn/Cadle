@@ -41,7 +41,7 @@ import {
   type NativeDocumentState
 } from '../data/project-document.js'
 import { electricalSettingsPageKey, linkedGroundplanPageKeys, oneWireInstallationRootKey } from '../data/page-operations.js'
-import { oneWireSourceFingerprint, projectFromRecoveryPoint, projectWithRecoveryPoint } from '../data/project-recovery.js'
+import { oneWireSourceFingerprint, projectFromRecoveryPoint, projectWithRecoveryPoint, revalidateOneWireRecoveryBaseline } from '../data/project-recovery.js'
 import {
   DEFAULT_PRINT_MARGIN_MM,
   DEFAULT_WORLD_HEIGHT,
@@ -1385,6 +1385,18 @@ export class CadleApp extends LiteElement {
     void this.#persistence.enqueue(() => saveNativeState(projectKey, pageKey, payload))
   }
 
+  /** A multi-page edit is one persisted project revision. Do not separately
+   * save the active page first: a failed second write would split its geometry
+   * from the generated schedule (or one-wire continuation sheets). */
+  async #persistDocumentWithMetadata() {
+    if (this.readOnly || !this.#project || !this.#projectKey || !this.#pageKey) return
+    const page = this.#project.pages[this.#pageKey]
+    if (!page) return
+    page.schema = { version: 'native-svg-1', objects: [{ kind: 'cadle-native-svg-document', payload: structuredClone(this.#nativeDocumentState()) }] }
+    cadleShell.project = this.#project
+    await this.#persistProjectMetadata()
+  }
+
   async #persistProjectMetadata() {
     if (!this.#projectKey || !this.#project) return
     const projectKey = this.#projectKey
@@ -1433,32 +1445,26 @@ export class CadleApp extends LiteElement {
 
   async #syncOneWirePagesOnProjectLoad(): Promise<void> {
     if (!this.#projectKey || !this.#project) return
-    if (this.#project.oneWireSyncBaseline) {
-      if (this.#project.oneWireSyncBaseline === await oneWireSourceFingerprint(this.#project)) return
-      delete this.#project.oneWireSyncBaseline
-    }
+    if (await revalidateOneWireRecoveryBaseline(this.#project)) return
     const requestedPageKey = this.#pageKey
     const before = structuredClone(this.#project)
     let changed = false
-    const analysis = this.#oneWireController.analyze(
-      this.#groundplanShapePool(false), this.#project.electricalProfile, this.#project.circuitSpecifications
-    )
     try {
       changed = migrateOneWireProjectPages(this.#project, this.#oneWireController.layoutVersion, (state, pageKey) => {
-        if (!linkedGroundplanPageKeys(this.#project!, pageKey).length) return null
+        const hasLinkedSources = linkedGroundplanPageKeys(this.#project!, pageKey).length > 0
         this.#pageKey = pageKey
         this.#documentSizeMigrated = false
         if (!this.#applyPersistedState(state, false)) return null
         const buildingPageKey = this.#buildingSettingsPageKey()
         const buildingPage = buildingPageKey ? this.#project?.pages[buildingPageKey] : undefined
-        const pageAnalysis = buildingPageKey
-          ? this.#oneWireController.analyze(
-              this.#groundplanShapePool(false, buildingPageKey),
-              buildingPage?.electricalProfile ?? this.#project.electricalProfile,
-              buildingPage?.circuitSpecifications ?? this.#project.circuitSpecifications
-            )
-          : analysis
-        let synced = placeOneWireCountLabels(placeOneWireFamilyLabels(removeRedundantRailAttachments(repairGeneratedOneWireContacts(migrateOneWireCircuitGeometry(this.#document.shapes, {
+        const pageAnalysis = this.#oneWireController.analyze(
+          hasLinkedSources ? this.#groundplanShapePool(false, buildingPageKey ?? pageKey) : [],
+          buildingPage?.electricalProfile ?? this.#project.electricalProfile,
+          buildingPage?.circuitSpecifications ?? this.#project.circuitSpecifications
+        )
+        // Geometry repair is safe for independent drawings too. Only refresh
+        // generated devices against a floor plan when that installation is linked.
+        const refreshed = hasLinkedSources ? migrateOneWireCircuitGeometry(this.#document.shapes, {
           nextShapeId,
           oneWireComponentSymbol: (kind) => this.#oneWireComponentSymbol(kind),
           oneWireSymbolScale: (path, kind) => this.#oneWireSymbolScale(path, kind),
@@ -1466,7 +1472,8 @@ export class CadleApp extends LiteElement {
           branchStroke: '#000000',
           minimumRowY: this.#safeAreaRect().y,
           resolveSource: this.#oneWireSourceResolver(pageAnalysis)
-        })))))
+        }) : this.#document.shapes
+        let synced = placeOneWireCountLabels(placeOneWireFamilyLabels(removeRedundantRailAttachments(repairGeneratedOneWireContacts(refreshed))))
         const emptyFamilies = new Set(synced.flatMap((shape) =>
           shape.sourceLink?.role === 'breaker' && shape.generationKey ? [shape.sourceLink.id] : []))
         const repairedEmptyFamilies = new Set<string>()
@@ -1482,7 +1489,7 @@ export class CadleApp extends LiteElement {
           const changedFamilies = new Set([...repairedEmptyFamilies, ...synced.flatMap((shape) =>
             shape.sourceLink?.role === 'breaker' && previousById.get(shape.id) !== shape ? [shape.sourceLink.id] : [])])
           this.#document.shapes = synced
-          for (const family of changedFamilies) {
+          for (const family of hasLinkedSources ? changedFamilies : repairedEmptyFamilies) {
             const group = this.#oneWireGroupOnPage(family, pageAnalysis)
             if (!group && circuitGroupsByBoard(pageAnalysis.groups.filter((entry) => entry.family === family)).length > 1) continue
             const specifications = buildingPage?.circuitSpecifications ?? this.#project.circuitSpecifications
@@ -1809,7 +1816,7 @@ export class CadleApp extends LiteElement {
         selectedId: this.#document.selectedId,
         worldWidth: this.#worldWidth,
         worldHeight: this.#worldHeight,
-        ...(this.#project?.pages?.[this.#pageKey]?.heatingPlanOf ? {
+        ...(this.#project?.pages?.[this.#pageKey]?.pageType === 'groundplan' ? {
           heatingSchedulePages: Object.fromEntries(Object.entries(this.#project.pages).filter(([, page]) => page.heatingScheduleOf === this.#pageKey))
         } : {}),
         ...(this.#project?.pages?.[this.#pageKey]?.pageType === 'onewire' ? {
@@ -1831,32 +1838,29 @@ export class CadleApp extends LiteElement {
     this.#document.selectedId = snapshot.selectedId
     this.#worldWidth = snapshot.worldWidth
     this.#worldHeight = snapshot.worldHeight
+    let metadataChanged = false
     if (snapshot.circuitSpecifications && this.#project) {
       this.#storeActiveCircuitSpecifications(structuredClone(snapshot.circuitSpecifications))
-      cadleShell.project = this.#project
-      void this.#persistProjectMetadata()
+      metadataChanged = true
     }
     if (snapshot.overflowPages && this.#project) {
       for (const [key, page] of Object.entries(this.#project.pages)) {
         if (page.oneWireOverflowOf === this.#pageKey) delete this.#project.pages[key]
       }
       Object.assign(this.#project.pages, structuredClone(snapshot.overflowPages))
-      this.#project.pages[this.#pageKey].schema = { version: 'native-svg-1',
-        objects: [{ kind: 'cadle-native-svg-document', payload: this.#nativeDocumentState() }] }
-      cadleShell.project = this.#project
-      void this.#persistProjectMetadata()
+      metadataChanged = true
     }
-    if (snapshot.heatingSchedulePages && this.#project) {
+    if (snapshot.heatingSchedulePages && this.#project && (Object.keys(snapshot.heatingSchedulePages).length ||
+      Object.values(this.#project.pages).some(page => page.heatingScheduleOf === this.#pageKey))) {
       this.#document.selectedIds = this.#document.selectedId ? this.#expandSelectionWithGroup(this.#document.selectedId) : new Set()
       for (const [key, page] of Object.entries(this.#project.pages)) if (page.heatingScheduleOf === this.#pageKey) delete this.#project.pages[key]
       Object.assign(this.#project.pages, structuredClone(snapshot.heatingSchedulePages))
-      this.#project.pages[this.#pageKey].schema = { version: 'native-svg-1', objects: [{ kind: 'cadle-native-svg-document', payload: this.#nativeDocumentState() }] }
-      cadleShell.project = this.#project
-      void this.#persistProjectMetadata()
+      metadataChanged = true
     }
     this.#draft = null
     this.#drag = null
-    this.#persist()
+    if (metadataChanged) void this.#persistDocumentWithMetadata()
+    else this.#persist()
     this.#render()
   }
 
@@ -7194,10 +7198,10 @@ export class CadleApp extends LiteElement {
         warnings.push(uiText(`The manifold was moved ${cm} cm to make room for the connections.`, `De verdeler is ${cm} cm verschoven om plaats te maken voor de aansluitingen.`))
       }
       if (warnings.length) this.#automaticHeatingNotice = warnings.join(' ')
-      this.#pushHistory()
+      this.#pushHistory(false)
       this.#cancelHeatingCalculation()
       this.#activateTool('select')
-      await this.#persistProjectMetadata()
+      await this.#persistDocumentWithMetadata()
     } catch (error) {
       if (this.#automaticHeatingAbort !== controller || controller.signal.aborted) return
       this.#automaticHeatingDiagnostic = error instanceof HeatingPlanningFailure ? error.diagnostics : null

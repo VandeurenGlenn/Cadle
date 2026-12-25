@@ -22,7 +22,7 @@ export const wrapPaperText = (value: string, size: number, maxWidth = PAPER_TEXT
 }
 
 export const paperTextLinesForShape = (shape: TextShape): string[] => {
-  const wrap = shape.sourceLink?.role === 'cable-section' || shape.sourceLink?.role === 'incoming-cable-label'
+  const wrap = ['cable-section', 'incoming-cable-label', 'meter-cable-label'].includes(shape.sourceLink?.role ?? '')
   const lines = wrap ? wrapPaperText(shape.text, 18 * (shape.scale ?? 1)) : shape.text.split(/\r?\n/)
   return lines.length ? lines : ['']
 }

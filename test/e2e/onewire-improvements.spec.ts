@@ -1,3 +1,4 @@
+import { linkTestInstallation } from './link-test-installation.js'
 import { expect, test } from '@playwright/test'
 import { ONE_WIRE_LAYOUT_VERSION } from '../../src/editor/layout/onewire-layout-plan.ts'
 import { buildKamrailCircuitBundle } from '../../src/editor/layout/onewire-helpers.ts'
@@ -82,7 +83,10 @@ test('keeps wires attached while moving and undoing, and makes room for long sav
   await page.locator('object-pane').getByRole('textbox', { name: 'Benaming', exact: true }).fill(name)
   const description = app.locator('.onewire-device-description').filter({ hasText: name })
   await expect(description.locator('tspan')).toHaveCount(3)
-  const cable = app.locator('g.shape-connection[data-connection-kind="cable"] .connection-conductor')
+  const cableId = await page.locator('app-shell').evaluate((shell: any) =>
+    shell.project.pages['00000000-0000-4000-8000-000000000103'].schema.objects[0].payload.shapes
+      .find((shape: any) => shape.sourceLink?.role === 'incoming').id)
+  const cable = app.locator(`g.shape-connection[data-connection-kind="cable"] .connection-conductor[data-shape-id="${cableId}"]`)
   const cablePoint = await cable.evaluate((line: SVGLineElement) => {
     const point = new DOMPoint(Number(line.getAttribute('x1')), (Number(line.getAttribute('y1')) + Number(line.getAttribute('y2'))) / 2)
       .matrixTransform(line.getScreenCTM()!)
@@ -90,7 +94,7 @@ test('keeps wires attached while moving and undoing, and makes room for long sav
   })
   await page.mouse.click(cablePoint.x, cablePoint.y)
   const caption = 'Voedingskabel van de meter naar het hoofdverdeelbord'
-  await page.locator('object-pane').getByLabel('Benaming verbinding').fill(caption)
+  await page.locator('object-pane').getByLabel('Connection name').fill(caption)
   const text = app.locator('text.shape-text').filter({ hasText: caption })
   await expect(text.locator('tspan')).toHaveCount(3)
   const gap = await app.evaluate((element: HTMLElement) => {
@@ -129,7 +133,7 @@ test('includes schematic-only circuits in the overview and saves explicit open-p
   const app = page.locator('cadle-app:not([read-only])')
   const ground = '00000000-0000-4000-8000-000000000102'
   const schematic = '00000000-0000-4000-8000-000000000104'
-  await expect.poll(() => app.evaluate((element: any, key) => element.waitForPageReady(key), ground)).toBe(true)
+  await linkTestInstallation(page, schematic)
   const importShapes = async (shapes: object[]) => app.locator('input[type="file"][accept="application/json"]').setInputFiles({
     name: 'open-plan-circuits.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ version: 2, paperLayoutVersion: 1, oneWireLayoutVersion: ONE_WIRE_LAYOUT_VERSION,
@@ -223,8 +227,12 @@ test('keeps all 55 circuits reachable and editable in the overview', async ({ pa
   await expect(last).toBeInViewport()
   await last.fill('3')
   await last.press('Tab')
-  await expect.poll(() => shell.evaluate((element: any) =>
-    element.project.circuitScheduleLayout.items.find((item: any) => item.id === 'BC')?.gapBefore)).toBe(3)
+  await expect.poll(() => shell.evaluate((element: any) => {
+    const project = element.project
+    const scope = project.pages[element.currentPageKey].circuitScheduleOf
+    const layout = scope ? project.pages[scope].circuitScheduleLayout : project.circuitScheduleLayout
+    return layout?.items?.find((item: any) => item.id === 'BC')?.gapBefore
+  })).toBe(3)
 })
 
 test('refreshes linked devices, inserts Q alphabetically and edits selected breakers together without losing mixed values', async ({ page }) => {
@@ -250,7 +258,7 @@ test('refreshes linked devices, inserts Q alphabetically and edits selected brea
   }
   const stored = () => shell.evaluate((element: any, key) =>
     element.project.pages[key].schema.objects.find((object: any) => object.kind === 'cadle-native-svg-document').payload.shapes, schematic)
-  await expect.poll(() => app.evaluate((element: any, key) => element.waitForPageReady(key), ground)).toBe(true)
+  await linkTestInstallation(page, schematic)
   const lamp = (id: string, bindingId: string, x: number) => ({
     id, bindingId, kind: 'symbol', name: 'Lighting', path: 'symbols/Consumption appliances/Lighting.svg',
     position: { x, y: 600 }, scale: 1.5, electrical: { role: 'load', oneWireEligible: true, circuitType: 'lighting' }

@@ -102,7 +102,11 @@ test('editor, SVG and A4 PNG share the sheet geometry and details strip', async 
       const titles = await app.locator('text.shape-text').evaluateAll((elements) => elements
         .filter((element) => ['Verlichting leefruimte', 'Stopcontacten keuken'].includes(element.textContent?.trim() ?? ''))
         .map((element) => element.textContent))
-      expect(titles).toHaveLength(0)
+      expect(titles.sort()).toEqual(['Stopcontacten keuken', 'Verlichting leefruimte'])
+      const exported = await app.evaluate((element: any) =>
+        [...new DOMParser().parseFromString(element.toSVG(), 'image/svg+xml').querySelectorAll('text.shape-text')]
+          .map(node => node.textContent?.trim()).filter(text => ['Verlichting leefruimte', 'Stopcontacten keuken'].includes(text ?? '')).sort())
+      expect(exported).toEqual(titles)
     }
     // Also exercise a narrow viewport; paper geometry must stay identical.
     const before = await app.evaluate((element: any) => element.toSVG())

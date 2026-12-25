@@ -18,7 +18,7 @@ type Args = Parameters<typeof finishHeatingLanes>
  * the deepest row goes around the near edge of the shallower rows. Within
  * each row the farthest pair runs above the nearer pairs. */
 export function openCorridorPlan(scene: Args[0], grid: Args[1], position: Point, settings: AutomaticHeatingSettings,
-  scale: Args[4], nextId: Args[5], page: Args[6], passages: Args[8], check: Args[9], preferDoor = true, viaDoor?: number) {
+  scale: Args[4], nextId: Args[5], page: Args[6], passages: Args[8], check: Args[9], preferDoor = true, viaDoor?: number, preferShelf = false) {
   const capacity = settings.capacity ?? 12, unit = 8 / scale
   const limits = heatingDesignLimits(settings.diameterMm, settings.design)
   const p = settings.spacingMm * unit, d = settings.diameterMm * unit, r = limits.minBendRadiusMm * unit
@@ -64,6 +64,12 @@ export function openCorridorPlan(scene: Args[0], grid: Args[1], position: Point,
     const combined = openCorridorPlan(scene, grid, position, settings, scale, nextId, page, passages, check, false, via)
     if (combined) return combined
   }
+  // Keep the existing successful route first. If a centred, narrow inlet
+  // sends both pipes diagonally across the outer winding of a single field,
+  // try nested rounded shelves in the wall-side strip instead. The full
+  // physical, coverage and length audit remains mandatory for both routes.
+  const tryShelf = () => !preferShelf && !viaDoor && edge >= r + lane + d && rooms.some(v => v.narrow && v.count === 1)
+    ? openCorridorPlan(scene, grid, position, settings, scale, nextId, page, passages, check, preferDoor, viaDoor, true) : undefined
   const total = rooms.reduce((sum, v) => sum + v.count, 0)
   if (total > capacity || rooms.some(v => (v.entry === undefined && !viaDoor) || v.inside.length > 1 || v.top <= portY + 2 * r ||
     v.left < position.x + size.width + 2 * r || v.count < 1)) return
@@ -151,6 +157,10 @@ export function openCorridorPlan(scene: Args[0], grid: Args[1], position: Point,
           pt(right,rail),pt(q.x,rail),pt(q.x,rail+r)]
       }
       if (narrow) {
+        if (preferShelf && count === 1 && Math.abs(q.x - inlet) >= 2 * r && edge >= r + lane + d) {
+          const shelf = top + r + (side < 0 ? i : 1 - i) * lane
+          return [...route, pt(inlet, level), pt(inlet, shelf), pt(q.x, shelf), pt(q.x, Math.max(q.y, shelf + r + lane / 2))]
+        }
         const run = Math.max(3 * r, 2 * p)
         return [...route, pt(inlet, level), pt(inlet, top + r), pt(q.x, top + r + run), pt(q.x, top + 2 * r + run)]
       }
@@ -167,9 +177,9 @@ export function openCorridorPlan(scene: Args[0], grid: Args[1], position: Point,
       if (metres + limits.allowanceM > limits.maxCircuitLengthM) continue
       if (!chosen || loop.length > chosen.loop.length) chosen = { room, loop, supply, returning, number: k + 1 }
     }
-    if (!chosen) return
+    if (!chosen) return tryShelf()
     circuits.push(chosen)
   }
   circuits.sort((a, b) => length(b.supply, 'supply') - length(a.supply, 'supply'))
-  return finishHeatingLanes(scene, grid, position, settings, scale, nextId, page, circuits, passages, check)
+  return finishHeatingLanes(scene, grid, position, settings, scale, nextId, page, circuits, passages, check) ?? tryShelf()
 }

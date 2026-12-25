@@ -113,3 +113,21 @@ test('connection preparation and route search progress remain distinguishable', 
   assert.match(heatingProgressText({ phase: 'connections', circuits: 13, completedCircuits: 0, preparedCircuits: 7 }), /voorbereiden.*7\/13/)
   assert.match(heatingProgressText({ phase: 'connections', circuits: 13, completedCircuits: 9, preparedCircuits: 13, routeAttempts: 4 }), /9\/13.*routepoging 4/)
 })
+
+test('malformed worker messages reject immediately instead of leaving the UI waiting for the watchdog', async () => {
+  for (const data of [null, { type: 'unknown' }, { type: 'result' }, { type: 'progress' }, { type: 'progress', progress: {phase:'invalid'} }]) {
+    const worker = mockWorker(), pending = runHeatingPlanner(input, { createWorker: () => worker })
+    worker.emit(data as HeatingPlannerResponse)
+    await assert.rejects(pending, /ongeldig antwoord/)
+    assert.equal(worker.terminated, 1)
+  }
+})
+
+test('a duplicate pause notification cannot start two resumes', async () => {
+  const worker = mockWorker(); let count=0, resume: (()=>void) | undefined
+  const pending = runHeatingPlanner(input, {createWorker:()=>worker,onPaused:r=>{count++;resume=r}})
+  worker.emit({type:'paused',message:'Gepauzeerd'})
+  worker.emit({type:'paused',message:'Gepauzeerd'})
+  assert.equal(count,1)
+  resume!(); worker.emit({type:'result',result}); assert.deepEqual(await pending,result)
+})

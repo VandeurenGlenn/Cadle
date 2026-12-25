@@ -64,3 +64,35 @@ test('persistence queue never announces saved while a later write is pending', a
   await queue.flush()
   assert.deepEqual(states, ['saving', 'saved'])
 })
+
+test('a saved-state observer may enqueue another write without stranding it', async () => {
+  let added = false
+  const writes: string[] = []
+  const queue = new PersistenceQueue(state => {
+    if (state.status === 'saved' && !added) {
+      added = true
+      void queue.enqueue(async () => { writes.push('follow-up') })
+    }
+  })
+  void queue.enqueue(async () => { writes.push('first') })
+  await queue.flush()
+  assert.deepEqual(writes, ['first', 'follow-up'])
+  assert.equal(queue.state.status, 'saved')
+})
+
+test('an observer exception does not strand a write or report it as failed', async () => {
+  const previous = console.error
+  const errors: unknown[][] = []
+  console.error = (...args) => { errors.push(args) }
+  try {
+    let writes = 0
+    const queue = new PersistenceQueue(() => { throw new Error('render failed') })
+    void queue.enqueue(async () => { writes++ })
+    await queue.flush()
+    void queue.enqueue(async () => { writes++ })
+    await queue.flush()
+    assert.equal(writes, 2)
+    assert.equal(queue.state.status, 'saved')
+    assert.equal(errors.length, 4)
+  } finally { console.error = previous }
+})

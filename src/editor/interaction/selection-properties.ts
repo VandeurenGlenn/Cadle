@@ -1,4 +1,4 @@
-import { cloneShape, shapeBounds } from '../../editor/model/model.js'
+import { cloneShape, sanitizeTextFontFamily, sanitizeTextLetterSpacing, shapeBounds } from '../../editor/model/model.js'
 import type { DrivewayMaterial, LineShape, Point, RoofPattern, RoofVariant, Shape } from '../../editor/model/types.js'
 import { bindingLabelOffset, type BindingLabelSide } from '../layout/symbol-layout.js'
 import { isOneWireFamilyLabel, placeOneWireFamilyLabels } from '../layout/onewire-annotation-layout.js'
@@ -421,11 +421,14 @@ const applyProperties = (
   }
   if (typeof payload.text === 'string' && updated.kind === 'text') updated.text = payload.text
   if (typeof payload.fontFamily === 'string' && updated.kind === 'text') {
-    if (payload.fontFamily) updated.fontFamily = payload.fontFamily
-    else delete updated.fontFamily
+    const font = sanitizeTextFontFamily(payload.fontFamily)
+    if (font) updated.fontFamily = font
+    else if (!payload.fontFamily.trim()) delete updated.fontFamily
   }
-  if (typeof payload.letterSpacing === 'number' && updated.kind === 'text')
-    updated.letterSpacing = payload.letterSpacing
+  if (typeof payload.letterSpacing === 'number' && updated.kind === 'text') {
+    const spacing = sanitizeTextLetterSpacing(payload.letterSpacing)
+    if (spacing !== undefined) updated.letterSpacing = spacing
+  }
 
   if (payload.symbolTextOverrides && updated.kind === 'symbol') {
     const entries = Object.entries(payload.symbolTextOverrides)

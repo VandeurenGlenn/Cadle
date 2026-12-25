@@ -1,6 +1,6 @@
 import { energyFlowArrows } from './energy-flow-arrows.js'
 import { wallJunctionMarkup } from '../layout/wall-junctions.js'
-import { escapeHtml, lineMetrics, shapeBounds, slidingDoorGeometry, slidingWindowGeometry } from '../../editor/model/model.js'
+import { escapeHtml, lineMetrics, textShapeStyle, shapeBounds, slidingDoorGeometry, slidingWindowGeometry } from '../../editor/model/model.js'
 import { renderedSymbolScale } from '../../editor/model/symbol-scale.js'
 import { heatingMarkup, type HeatingObstacle } from '../heating-plan.js'
 import { waterMarkup } from '../sanitary.js'
@@ -189,7 +189,7 @@ export const shapeMarkup = (
       return `
           <line
             class="shape shape-${shape.kind} ${extraClass}"
-            data-shape-id="${shape.id}"
+            data-shape-id="${escapeHtml(shape.id)}"
             data-selected="${selectedAttr}"
             ${lineStrokeAttr}${lineStrokeWidthStyle}
             x1="${shape.start.x}"
@@ -203,10 +203,10 @@ export const shapeMarkup = (
         const strokeWidthStyle =
           typeof shape.strokeWidth === 'number' ? ` style="stroke-width: ${Math.max(0.5, shape.strokeWidth)}px;"` : ''
         return `
-          <line class="shape shape-sliding-door-track ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
-          <path class="shape shape-door-leaf shape-sliding-door-panel ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${geometry.panelPath}"></path>
-          <path class="shape shape-sliding-door-jamb ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" d="${geometry.jambPath}"></path>
-          <path class="shape shape-sliding-door-arrow ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" d="M ${geometry.arrowStart.x} ${geometry.arrowStart.y} L ${geometry.arrowTip.x} ${geometry.arrowTip.y} M ${geometry.arrowHeadStart.x} ${geometry.arrowHeadStart.y} L ${geometry.arrowTip.x} ${geometry.arrowTip.y} L ${geometry.arrowHeadEnd.x} ${geometry.arrowHeadEnd.y}"></path>
+          <line class="shape shape-sliding-door-track ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
+          <path class="shape shape-door-leaf shape-sliding-door-panel ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${geometry.panelPath}"></path>
+          <path class="shape shape-sliding-door-jamb ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" d="${geometry.jambPath}"></path>
+          <path class="shape shape-sliding-door-arrow ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" d="M ${geometry.arrowStart.x} ${geometry.arrowStart.y} L ${geometry.arrowTip.x} ${geometry.arrowTip.y} M ${geometry.arrowHeadStart.x} ${geometry.arrowHeadStart.y} L ${geometry.arrowTip.x} ${geometry.arrowTip.y} L ${geometry.arrowHeadEnd.x} ${geometry.arrowHeadEnd.y}"></path>
         `
       }
       const { length, nx, ny } = lineMetrics(shape)
@@ -220,10 +220,10 @@ export const shapeMarkup = (
       const strokeWidthStyle =
         typeof shape.strokeWidth === 'number' ? ` style="stroke-width: ${Math.max(0.5, shape.strokeWidth)}px;"` : ''
       return `
-          <line class="shape shape-door-opening ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
-          <line class="shape shape-door-leaf ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}"${strokeWidthStyle} x1="${shape.start.x}" y1="${shape.start.y}" x2="${tipX}" y2="${tipY}"></line>
-          <path class="shape shape-door-arc ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${arcD}"></path>
-          <circle class="shape shape-door-hinge ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" cx="${shape.start.x}" cy="${shape.start.y}" r="4"></circle>
+          <line class="shape shape-door-opening ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
+          <line class="shape shape-door-leaf ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}"${strokeWidthStyle} x1="${shape.start.x}" y1="${shape.start.y}" x2="${tipX}" y2="${tipY}"></line>
+          <path class="shape shape-door-arc ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${arcD}"></path>
+          <circle class="shape shape-door-hinge ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" cx="${shape.start.x}" cy="${shape.start.y}" r="4"></circle>
         `
     }
     case 'window': {
@@ -232,12 +232,12 @@ export const shapeMarkup = (
         const strokeWidthStyle =
           typeof shape.strokeWidth === 'number' ? ` style="stroke-width: ${Math.max(0.5, shape.strokeWidth)}px;"` : ''
         return `
-          <line class="shape shape-sliding-window-track ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
-          <path class="shape shape-sliding-window-panel ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${geometry.panelPath}"></path>
-          <line class="shape shape-window-glass shape-sliding-window-glass ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" x1="${geometry.upperStart.x}" y1="${geometry.upperStart.y}" x2="${geometry.upperEnd.x}" y2="${geometry.upperEnd.y}"></line>
-          <line class="shape shape-window-glass shape-sliding-window-glass ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" x1="${geometry.lowerStart.x}" y1="${geometry.lowerStart.y}" x2="${geometry.lowerEnd.x}" y2="${geometry.lowerEnd.y}"></line>
-          <path class="shape shape-window-jamb ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" d="${geometry.jambPath}"></path>
-          <path class="shape shape-sliding-window-arrow ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" d="M ${geometry.arrowStart.x} ${geometry.arrowStart.y} L ${geometry.arrowTip.x} ${geometry.arrowTip.y} M ${geometry.arrowHeadStart.x} ${geometry.arrowHeadStart.y} L ${geometry.arrowTip.x} ${geometry.arrowTip.y} L ${geometry.arrowHeadEnd.x} ${geometry.arrowHeadEnd.y}"></path>
+          <line class="shape shape-sliding-window-track ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
+          <path class="shape shape-sliding-window-panel ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${geometry.panelPath}"></path>
+          <line class="shape shape-window-glass shape-sliding-window-glass ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" x1="${geometry.upperStart.x}" y1="${geometry.upperStart.y}" x2="${geometry.upperEnd.x}" y2="${geometry.upperEnd.y}"></line>
+          <line class="shape shape-window-glass shape-sliding-window-glass ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" x1="${geometry.lowerStart.x}" y1="${geometry.lowerStart.y}" x2="${geometry.lowerEnd.x}" y2="${geometry.lowerEnd.y}"></line>
+          <path class="shape shape-window-jamb ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" d="${geometry.jambPath}"></path>
+          <path class="shape shape-sliding-window-arrow ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" d="M ${geometry.arrowStart.x} ${geometry.arrowStart.y} L ${geometry.arrowTip.x} ${geometry.arrowTip.y} M ${geometry.arrowHeadStart.x} ${geometry.arrowHeadStart.y} L ${geometry.arrowTip.x} ${geometry.arrowTip.y} L ${geometry.arrowHeadEnd.x} ${geometry.arrowHeadEnd.y}"></path>
         `
       }
       const { nx, ny } = lineMetrics(shape)
@@ -245,9 +245,9 @@ export const shapeMarkup = (
       const strokeWidthStyle =
         typeof shape.strokeWidth === 'number' ? ` style="stroke-width: ${Math.max(0.5, shape.strokeWidth)}px;"` : ''
       return `
-          <line class="shape shape-window-glass ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}"${strokeWidthStyle} x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
-          <line class="shape shape-window-jamb ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" x1="${shape.start.x - nx * jambLength}" y1="${shape.start.y - ny * jambLength}" x2="${shape.start.x + nx * jambLength}" y2="${shape.start.y + ny * jambLength}"></line>
-          <line class="shape shape-window-jamb ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" x1="${shape.end.x - nx * jambLength}" y1="${shape.end.y - ny * jambLength}" x2="${shape.end.x + nx * jambLength}" y2="${shape.end.y + ny * jambLength}"></line>
+          <line class="shape shape-window-glass ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}"${strokeWidthStyle} x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
+          <line class="shape shape-window-jamb ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" x1="${shape.start.x - nx * jambLength}" y1="${shape.start.y - ny * jambLength}" x2="${shape.start.x + nx * jambLength}" y2="${shape.start.y + ny * jambLength}"></line>
+          <line class="shape shape-window-jamb ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" x1="${shape.end.x - nx * jambLength}" y1="${shape.end.y - ny * jambLength}" x2="${shape.end.x + nx * jambLength}" y2="${shape.end.y + ny * jambLength}"></line>
         `
     }
     case 'gate': {
@@ -269,13 +269,13 @@ export const shapeMarkup = (
       const strokeWidthStyle =
         typeof shape.strokeWidth === 'number' ? ` style="stroke-width: ${Math.max(0.5, shape.strokeWidth)}px;"` : ''
       return `
-          <line class="shape shape-gate-opening ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
-          <line class="shape shape-gate-leaf ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}"${strokeWidthStyle} x1="${shape.start.x}" y1="${shape.start.y}" x2="${tip1x}" y2="${tip1y}"></line>
-          <line class="shape shape-gate-leaf ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}"${strokeWidthStyle} x1="${shape.end.x}" y1="${shape.end.y}" x2="${tip2x}" y2="${tip2y}"></line>
-          <path class="shape shape-gate-arc ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${arc1D}"></path>
-          <path class="shape shape-gate-arc ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${arc2D}"></path>
-          <circle class="shape shape-gate-hinge ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" cx="${shape.start.x}" cy="${shape.start.y}" r="3"></circle>
-          <circle class="shape shape-gate-hinge ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" cx="${shape.end.x}" cy="${shape.end.y}" r="3"></circle>
+          <line class="shape shape-gate-opening ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" x1="${shape.start.x}" y1="${shape.start.y}" x2="${shape.end.x}" y2="${shape.end.y}"></line>
+          <line class="shape shape-gate-leaf ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}"${strokeWidthStyle} x1="${shape.start.x}" y1="${shape.start.y}" x2="${tip1x}" y2="${tip1y}"></line>
+          <line class="shape shape-gate-leaf ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}"${strokeWidthStyle} x1="${shape.end.x}" y1="${shape.end.y}" x2="${tip2x}" y2="${tip2y}"></line>
+          <path class="shape shape-gate-arc ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${arc1D}"></path>
+          <path class="shape shape-gate-arc ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}"${strokeWidthStyle} d="${arc2D}"></path>
+          <circle class="shape shape-gate-hinge ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" cx="${shape.start.x}" cy="${shape.start.y}" r="3"></circle>
+          <circle class="shape shape-gate-hinge ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" cx="${shape.end.x}" cy="${shape.end.y}" r="3"></circle>
         `
     }
     case 'rect': {
@@ -298,7 +298,7 @@ export const shapeMarkup = (
       if (isStairVariant(shape.variant)) {
         const geometry = stairShapeGeometry(shape, scene)
         return `
-          <g class="shape shape-rect shape-stairs ${extraClass}" data-shape-id="${shape.id}" data-stair-variant="${shape.variant}"
+          <g class="shape shape-rect shape-stairs ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-stair-variant="${shape.variant}"
             data-selected="${selectedAttr}" ${rectTransform(shape, bounds)}
             fill="none"${strokeAttr} stroke-width="${shape.strokeWidth ?? 2}" stroke-linejoin="round"${strokeWidthStyle}>
             <path class="stairs-outline" d="${geometry.outline}"${fillAttr}></path>
@@ -319,7 +319,7 @@ export const shapeMarkup = (
           ? `<line class="shape-built-in-cabinet-divider" x1="${(x1 + x2) / 2}" y1="${y1}" x2="${(x1 + x2) / 2}" y2="${y2}"></line>`
           : `<line class="shape-built-in-cabinet-divider" x1="${x1}" y1="${(y1 + y2) / 2}" x2="${x2}" y2="${(y1 + y2) / 2}"></line>`
         return `
-          <g class="shape shape-rect shape-built-in-cabinet ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" ${transform}${strokeWidthStyle}>
+          <g class="shape shape-rect shape-built-in-cabinet ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" ${transform}${strokeWidthStyle}>
             <rect x="${bounds.x}" y="${bounds.y}" width="${Math.max(1, bounds.width)}" height="${Math.max(1, bounds.height)}"${fillAttr}${strokeAttr}></rect>
             <rect class="shape-built-in-cabinet-inset" x="${x1}" y="${y1}" width="${Math.max(0.5, x2 - x1)}" height="${Math.max(0.5, y2 - y1)}"></rect>
             ${divider}
@@ -336,7 +336,7 @@ export const shapeMarkup = (
         return `
           <g
             class="shape shape-rect shape-roof ${extraClass}"
-            data-shape-id="${shape.id}"
+            data-shape-id="${escapeHtml(shape.id)}"
             data-selected="${selectedAttr}"
             data-roof-direction="${shape.variant === 'roof-left' ? 'left' : shape.variant === 'roof-right' ? 'right' : 'straight'}"
             data-roof-pattern="${roofPattern}"
@@ -355,7 +355,7 @@ export const shapeMarkup = (
         return `
           <ellipse
             class="shape shape-rect ${extraClass}"
-            data-shape-id="${shape.id}"
+            data-shape-id="${escapeHtml(shape.id)}"
             data-selected="${selectedAttr}"
             ${transform}
             ${strokeWidthStyle}
@@ -377,7 +377,7 @@ export const shapeMarkup = (
         return `
           <path
             class="shape shape-rect ${extraClass}"
-            data-shape-id="${shape.id}"
+            data-shape-id="${escapeHtml(shape.id)}"
             data-selected="${selectedAttr}"
             ${transform}
             ${strokeWidthStyle}
@@ -389,7 +389,7 @@ export const shapeMarkup = (
       return `
           <rect
             class="shape shape-rect ${extraClass}"
-            data-shape-id="${shape.id}"
+            data-shape-id="${escapeHtml(shape.id)}"
             data-selected="${selectedAttr}"
             ${transform}
             ${strokeWidthStyle}
@@ -402,21 +402,14 @@ export const shapeMarkup = (
     case 'text':
       const textFillAttr = `fill="${escapeHtml(shape.fill ?? '#000000')}"`
       const textStrokeAttr = shape.stroke ? ` stroke="${escapeHtml(shape.stroke)}"` : ' stroke="none"'
-      const fontFamilyStyle = shape.fontFamily ? `font-family: ${shape.fontFamily}; ` : ''
-      const fontWeightStyle = typeof shape.fontWeight === 'number' ? `font-weight: ${shape.fontWeight}; ` : ''
-      const letterSpacingStyle =
-        typeof shape.letterSpacing === 'number' ? `letter-spacing: ${shape.letterSpacing}px; ` : ''
-      const textStyle =
-        typeof shape.strokeWidth === 'number'
-          ? `${fontFamilyStyle}${fontWeightStyle}${letterSpacingStyle}font-size: ${18 * (shape.scale ?? 1)}px; stroke-width: ${Math.max(0.5, shape.strokeWidth)}px;`
-          : `${fontFamilyStyle}${fontWeightStyle}${letterSpacingStyle}font-size: ${18 * (shape.scale ?? 1)}px;`
+      const textStyle = textShapeStyle(shape)
       return `
           <text
             class="shape shape-text ${extraClass}"
-            data-shape-id="${shape.id}"
+            data-shape-id="${escapeHtml(shape.id)}"
             data-selected="${selectedAttr}"
             ${shapeTransform(shape)}
-            style="${textStyle}"
+            style="${escapeHtml(textStyle)}"
             ${textFillAttr}${textStrokeAttr}
             text-anchor="${shape.textAnchor ?? 'start'}"
             x="${shape.position.x}"
@@ -440,7 +433,7 @@ export const shapeMarkup = (
           `${shape.stroke ? `--symbol-stroke:${escapeHtml(shape.stroke)};` : ''}` +
           `--symbol-stroke-width:${typeof shape.strokeWidth === 'number' ? shape.strokeWidth : normalizedStrokeWidth};`
         return `
-          <g class="shape shape-symbol ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" ${shapeTransform(shape)}>
+          <g class="shape shape-symbol ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" ${shapeTransform(shape)}>
             ${connectorMarkup}${offsets.map((offset, index) => `<svg x="${shape.position.x - size / 2 + offset}" y="${y}" width="${size}" height="${size}" viewBox="${escapeHtml(symbolSvg.viewBox)}" preserveAspectRatio="xMidYMid meet" overflow="visible" style="${symbolStyle}overflow:visible;">${symbolInner}${index === 0 ? metadataText.inner : ''}</svg>`).join('')}${metadataText.annotations}
           </g>
         `
@@ -448,7 +441,7 @@ export const shapeMarkup = (
       const symbolHref = resolveExportAssetHref(shape.path)
       if (offsets.length > 1) {
         return `
-          <g class="shape shape-symbol ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" ${shapeTransform(shape)}>
+          <g class="shape shape-symbol ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" ${shapeTransform(shape)}>
             ${connectorMarkup}${offsets.map((offset) => `<image href="${escapeHtml(symbolHref)}" xlink:href="${escapeHtml(symbolHref)}" x="${x + offset}" y="${y}" width="${size}" height="${size}"></image>`).join('')}
           </g>
         `
@@ -456,7 +449,7 @@ export const shapeMarkup = (
       return `
           <image
             class="shape shape-symbol ${extraClass}"
-            data-shape-id="${shape.id}"
+            data-shape-id="${escapeHtml(shape.id)}"
             data-selected="${selectedAttr}"
             ${shapeTransform(shape)}
             href="${escapeHtml(symbolHref)}"
@@ -474,13 +467,13 @@ export const shapeMarkup = (
       const imageStrokeWidth = typeof shape.strokeWidth === 'number' ? Math.max(0.5, shape.strokeWidth) : 1
       const imageHasDecoration = Boolean(shape.fill || shape.stroke)
       const imageDecoration = imageHasDecoration
-        ? `<rect class="shape shape-image-decoration ${extraClass}" data-shape-id="${shape.id}" data-selected="${selectedAttr}" ${shapeTransform(shape)} x="${x}" y="${y}" width="${shape.width}" height="${shape.height}" fill="${escapeHtml(shape.fill || 'none')}" stroke="${escapeHtml(shape.stroke || 'none')}" style="stroke-width: ${imageStrokeWidth}px;"></rect>`
+        ? `<rect class="shape shape-image-decoration ${extraClass}" data-shape-id="${escapeHtml(shape.id)}" data-selected="${selectedAttr}" ${shapeTransform(shape)} x="${x}" y="${y}" width="${shape.width}" height="${shape.height}" fill="${escapeHtml(shape.fill || 'none')}" stroke="${escapeHtml(shape.stroke || 'none')}" style="stroke-width: ${imageStrokeWidth}px;"></rect>`
         : ''
       return `
           ${imageDecoration}
           <image
             class="shape shape-image ${extraClass}"
-            data-shape-id="${shape.id}"
+            data-shape-id="${escapeHtml(shape.id)}"
             data-selected="${selectedAttr}"
             ${shapeTransform(shape)}
             href="${escapeHtml(imageHref)}"

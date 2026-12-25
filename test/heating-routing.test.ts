@@ -4,7 +4,7 @@ import { segmentDistance } from '../src/editor/heating-distance.ts'
 import { heatingPathPoints } from '../src/editor/heating-routing.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { routeHeating, heatingGridRound, heatingSharedDoors, heatingRouteCorridor, type HeatingGrid } from '../src/editor/heating-routing.ts'
+import { buildHeatingGrid, routeHeating, heatingGridRound, heatingSharedDoors, heatingRouteCorridor, type HeatingGrid } from '../src/editor/heating-routing.ts'
 
 const grid = (width: number, height: number): HeatingGrid => ({
   origin: { x: 0, y: 0 }, step: 1, width, height,
@@ -192,4 +192,13 @@ test('resuming a physical arc search preserves the route around fractional clear
   const resumed = routeHeating(g, start, end, options)!
   assert.ok(resumed)
   assert.deepEqual(heatingPathPoints(g, resumed), heatingPathPoints(g, expected))
+})
+
+test('invalid grid dimensions and collector coordinates fail before allocating raster memory', () => {
+  const shapes = [{ id:'w', kind:'wall' as const, start:{x:0,y:0}, end:{x:400,y:0} }]
+  for (const [scale,spacing,point] of [[0,100,{x:1,y:2}],[100,0,{x:1,y:2}],[100,100,{x:NaN,y:2}],[Infinity,100,{x:1,y:2}]] as const) {
+    assert.throws(() => buildHeatingGrid(shapes,scale,spacing,point), /Controleer de schaal/)
+  }
+  assert.throws(() => buildHeatingGrid(shapes,100,100,{x:1e10,y:1e10}), /te groot/)
+  assert.throws(() => buildHeatingGrid([{...shapes[0],end:{x:Infinity,y:0}}],100,100,{x:0,y:0}), /ongeldige coördinaten/)
 })

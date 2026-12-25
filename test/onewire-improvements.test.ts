@@ -311,6 +311,8 @@ test('wrapped names keep the incoming cable before the main breaker and survive 
   mainSwitch.symbolTextOverrides!.description = 'Hoofdautomaat voor de volledige elektrische installatie'
   const incoming = initial.find((shape) => shape.sourceLink?.role === 'grid-incoming') as LineShape
   incoming.connection!.name = 'Voeding woning & garage met afzonderlijke kabel naar verdeelbord'
+  const meterFeed = initial.find(shape => shape.sourceLink?.role === 'incoming') as LineShape
+  meterFeed.connection!.name = 'Voedingskabel van de meter naar het hoofdverdeelbord'
   const branch = initial.find((shape) => shape.kind === 'symbol' && shape.sourceLink?.role.startsWith('additional-differential-')) as SymbolShape
   branch.symbolTextOverrides!.description = 'Beveiliging van alle stopcontacten in de garage en de keuken'
   const spaced = spaceOneWireTopologyAnnotations(presentConnectionLabels(initial))
@@ -326,7 +328,10 @@ test('wrapped names keep the incoming cable before the main breaker and survive 
   assert.ok(oneWireLayoutBounds(caption).y > lastName)
   const meterTop = meter.position.y + oneWireSymbolTerminalInfo(meter.path, meter.scale)!.top!.y
   const meterCaption = spaced.find((shape) => shape.sourceLink?.role === 'meter-cable-label')!
+  assert.ok(meterCaption.kind === 'text' && paperTextLinesForShape(meterCaption).length > 1)
   const meterCaptionBounds = oneWireLayoutBounds(meterCaption)
+  const meterLine = spaced.find(shape => shape.id === meterFeed.id) as LineShape
+  close(meterLine.start.y, meterTop)
   assert.ok(meterCaptionBounds.y > lastName)
   assert.ok(meterCaptionBounds.y + meterCaptionBounds.height < meterTop)
   const movedSwitch = spaced.find((shape) => shape.id === mainSwitch.id) as SymbolShape

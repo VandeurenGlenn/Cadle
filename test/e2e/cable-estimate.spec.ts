@@ -13,6 +13,7 @@ import { oneWireLayoutBounds, oneWireSymbolConnectionAnchors } from '../../src/e
 import { ONE_WIRE_LAYOUT_VERSION } from '../../src/editor/layout/onewire-layout-plan.ts'
 import { applyOneWireCircuitPresentation } from '../../src/editor/layout/onewire-circuit-presentation.ts'
 import { translateShape } from '../../src/editor/interaction/shape-transforms.ts'
+import { protectionAnnotationLayout } from '../../src/editor/layout/protection-label-layout.ts'
 import { buildOneWireTopology } from '../../src/editor/layout/onewire-topology.ts'
 
 const ground = '00000000-0000-4000-8000-000000000102' as UUID
@@ -755,7 +756,7 @@ test('moves a selected PV breaker and differential together and saves their rail
   await expect(planner.locator('.cabinet-row[data-cabinet-row="3"] .cabinet-device[data-item-id^="PV:"]')).toContainText('Omvormer garage')
   await planner.getByRole('button', { name: 'Add row 4 to Hoofdkast' }).click()
   await expect(planner.locator('.cabinet-row[data-cabinet-row="4"]')).toBeVisible()
-  await planner.getByRole('button', { name: 'Edit description for remautomaat', exact: true }).click()
+  await planner.getByRole('button', { name: 'Edit description for limiting breaker', exact: true }).click()
   await expect(description).toHaveValue(/^remautomaat$/i)
   await description.fill('Voeding hoofdkast')
   await apply.click()
@@ -768,7 +769,7 @@ test('moves a selected PV breaker and differential together and saves their rail
   const railTwo = planner.locator('.cabinet-board[data-board-id="main"] .cabinet-row[data-cabinet-row="2"]')
   const pvModule = planner.locator('.cabinet-device[data-item-id^="PV:"]')
   const differential = planner.locator('.cabinet-device[data-item-id$=":additional-differential-consumers-1"]')
-  await planner.getByRole('button', { name: 'Meervoudig selecteren' }).click()
+  await planner.getByRole('button', { name: 'Multiple selection' }).click()
   await pvModule.click()
   await differential.click()
   await expect(pvModule).toHaveAttribute('aria-pressed', 'true')
@@ -834,7 +835,7 @@ test('numbers physical cabinet rows from bottom to top for each board and preser
     expect(boards).toHaveLength(2)
     for (const board of boards) {
       expect(board.rows.length).toBeGreaterThan(1)
-      expect(board.labels.map((label) => Number(label?.match(/^(?:Rij|Rail) (\d+)/)?.[1])))
+      expect(board.labels.map((label) => Number(label?.match(/^(?:Row|Rij|Rail) (\d+)/)?.[1])))
         .toEqual(board.rows.map((_, index) => board.rows.length - index))
       for (let index = 1; index < board.rows.length; index++) {
         expect(board.rows[index].y).toBeGreaterThan(board.rows[index - 1].y)
@@ -973,7 +974,7 @@ test('repairs empty circuit cable clearance on opening without shifting breakers
     expect(trunk.start).toEqual({ x: breaker.position.x + top.x, y: breaker.position.y + top.y })
     const box = oneWireLayoutBounds(caption)
     expect(box.y).toBeGreaterThanOrEqual(trunk.end.y + 24 - 1e-8)
-    expect(box.y + box.height).toBeLessThanOrEqual(trunk.start.y - 24 + 1e-8)
+    expect(box.y + box.height).toBeLessThan(protectionAnnotationLayout(breaker)!.capacity!.y)
     expect(trunk.connection?.cableType).toBe('XVB')
     expect(trunk.connection?.sectionMm2).toBe(2.5)
     await expect(app.locator(`text[data-shape-id="${caption.id}"]`)).toContainText('XVB Cca')
@@ -1264,4 +1265,41 @@ test('omits optional dossier sections independently from preview and PDF @dossie
   expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(3)
   await open()
   await expect(names).toHaveCount(9)
+})
+
+
+test('keeps circuit overviews separate for explicitly linked installations with inherited settings', async ({ page }) => {
+  const project = fixture()
+  project.name = 'Twee gescheiden installaties'
+  const otherGround = randomUUID()
+  const otherWire = randomUUID()
+  project.pages[ground].linkedOneWirePageKey = schematic
+  project.pages[otherGround] = {
+    creationTime: 3, name: 'Andere situatie', pageType: 'groundplan',
+    order: 2, linkedOneWirePageKey: otherWire, schema: schema([device('other-z1', 500, 500, 'Z1')])
+  }
+  project.pages[otherWire] = {
+    creationTime: 4, name: 'Andere eendraad', pageType: 'onewire', order: 3, schema: schema([])
+  }
+  const app = await seed(page, project)
+  const shell = page.locator('app-shell')
+  const overview = page.locator('circuit-schedule-field')
+  const families = () => overview.locator('.device[data-kind="circuit"] .circuit-id').allTextContents()
+  const scope = () => shell.evaluate(el => {
+    const view = el as AppShell
+    return view.project.pages[view.currentPageKey].circuitScheduleOf
+  })
+  await shell.evaluate(el => (el as AppShell).openCircuitScheduleDialog())
+  await expect(overview).toBeVisible()
+  expect(await scope()).toBe(schematic)
+  await expect.poll(families).toEqual(['A', 'B'])
+  await shell.evaluate((el, key) => (el as AppShell).loadPage(key), otherGround)
+  await expect.poll(() => app.evaluate((el, key) => (el as CadleApp).waitForPageReady(key), otherGround)).toBe(true)
+  await shell.evaluate(el => (el as AppShell).openCircuitScheduleDialog())
+  await expect(overview).toBeVisible()
+  expect(await scope()).toBe(otherWire)
+  await expect.poll(families).toEqual(['Z'])
+  const scopes = await shell.evaluate(el => Object.values((el as AppShell).project.pages)
+    .filter(p => p.pageType === 'circuit-schedule').map(p => p.circuitScheduleOf).sort())
+  expect(scopes).toEqual([schematic, otherWire].sort())
 })

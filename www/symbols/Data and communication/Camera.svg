@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-cadle-symbol="1">
+  <title>Camera</title>
+  <g fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="14" y="27" width="52" height="34" rx="3"/>
+    <path d="M66 38 L86 27 V61 L66 50 Z"/>
+    <path d="M40 61 V75 H20"/>
+    <path d="M20 68 V82"/>
+  </g>
+</svg>

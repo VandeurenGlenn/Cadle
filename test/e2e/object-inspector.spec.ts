@@ -1,3 +1,4 @@
+import { linkTestInstallation } from './link-test-installation.js'
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import type { CadleApp } from '../../src/editor/cadle-app.ts'
@@ -315,6 +316,7 @@ for (const width of [1440, 600]) {
     await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
     if (width > 720) {
       await page.locator('project-element custom-drawer-item[data-project="00000000-0000-4000-8000-000000000102"]').click()
+      await linkTestInstallation(page, '00000000-0000-4000-8000-000000000103')
     }
     const app = page.locator('cadle-app:not([read-only])')
     const panel = page.locator('app-shell #object-inspector')
@@ -350,7 +352,7 @@ for (const width of [1440, 600]) {
     await expect(panel.locator('object-pane .native-binding-input')).toHaveValue('A2')
     if (width > 720) {
       // The linked read-only view must not clear the active editor's selection.
-      await page.locator('app-shell').evaluate((shell: any) => { shell.splitViewOpen = true })
+      await page.getByRole('button', { name: 'Compare with linked page' }).click()
       await expect(page.locator('cadle-app[read-only] .project-title-block')).toBeVisible()
       await expect(panel).toHaveAttribute('data-open', 'true')
       const bounds = await app.locator('svg.stage').boundingBox()

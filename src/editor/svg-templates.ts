@@ -2,7 +2,7 @@ import { drawingLengthMetres } from './layout/drawing-scale.js'
 import { PAPER_WORLD_UNITS_PER_MM } from './constants.js'
 import { nothing, svg } from 'lit'
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js'
-import { lineMetrics, shapeBounds, slidingDoorGeometry, slidingWindowGeometry } from '../editor/model/model.js'
+import { lineMetrics, shapeBounds, slidingDoorGeometry, slidingWindowGeometry, textShapeStyle } from '../editor/model/model.js'
 import { renderedSymbolScale } from './model/symbol-scale.js'
 import { heatingMarkup, type HeatingObstacle } from './heating-plan.js'
 import { waterMarkup } from './sanitary.js'
@@ -385,8 +385,6 @@ export const shapeTemplate = (
       `
     }
     case 'text':
-      const textStrokeWidthStyle = typeof shape.strokeWidth === 'number' ? `stroke-width: ${shape.strokeWidth}px;` : ''
-      const fontWeightStyle = typeof shape.fontWeight === 'number' ? `font-weight: ${shape.fontWeight};` : ''
       const textHitBounds = shape.groupId?.startsWith('solar-installation-') && !shape.locked ? shapeBounds(shape) : null
       return svg`
         ${textHitBounds ? svg`<rect
@@ -405,7 +403,7 @@ export const shapeTemplate = (
           data-shape-id=${shape.id}
           data-selected=${selectedAttr}
           transform=${shapeTransform(shape)}
-          style=${`font-size: ${18 * (shape.scale ?? 1)}px; ${fontWeightStyle} ${textStrokeWidthStyle}`}
+          style=${textShapeStyle(shape)}
           fill=${shape.fill ?? '#000000'}
           stroke=${shape.stroke ?? nothing}
           text-anchor=${shape.textAnchor ?? 'start'}
@@ -770,7 +768,7 @@ export const bindingLabelsMarkup = (shapes: Shape[]): string =>
   resolveBindingLabelPlacements(shapes)
     .map(
       (placement) =>
-        `<g class="binding-label" data-shape-id="${placement.shapeId}"><text class="binding-label-text" style="${bindingLabelStyle(placement.oneWire)}" x="${placement.x}" y="${placement.y}" text-anchor="middle">${escapeBindingLabelText(placement.bindingId)}</text></g>`
+        `<g class="binding-label" data-shape-id="${escapeBindingLabelText(placement.shapeId).replaceAll('"', '&quot;')}"><text class="binding-label-text" style="${bindingLabelStyle(placement.oneWire)}" x="${placement.x}" y="${placement.y}" text-anchor="middle">${escapeBindingLabelText(placement.bindingId)}</text></g>`
     )
     .join('')
 

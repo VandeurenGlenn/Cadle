@@ -114,6 +114,31 @@ export const scalePoint = (point: Point, scaleX: number, scaleY: number): Point 
   y: point.y * scaleY
 })
 
+/** Font selectors allow ordinary named/quoted font lists, never arbitrary CSS. */
+export const sanitizeTextFontFamily = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined
+  const font = value.trim()
+  return font.length > 0 && font.length <= 160 && /^[\p{L}\p{N} _,'"-]+$/u.test(font) ? font : undefined
+}
+export const sanitizeTextLetterSpacing = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.max(-10, Math.min(10, value)) : undefined
+export const textShapeStyle = (shape: TextShape): string => {
+  const font = sanitizeTextFontFamily(shape.fontFamily), spacing = sanitizeTextLetterSpacing(shape.letterSpacing)
+  const size = 18 * (Number.isFinite(shape.scale) && shape.scale! > 0 ? shape.scale! : 1)
+  return [
+    ...(font ? [`font-family: ${font}`] : []),
+    ...(typeof shape.fontWeight === 'number' && Number.isFinite(shape.fontWeight) ? [`font-weight: ${Math.max(100, Math.min(900, shape.fontWeight))}`] : []),
+    ...(spacing !== undefined ? [`letter-spacing: ${spacing}px`] : []),
+    `font-size: ${size}px`,
+    ...(typeof shape.strokeWidth === 'number' && Number.isFinite(shape.strokeWidth) ? [`stroke-width: ${Math.max(.5, shape.strokeWidth)}px`] : [])
+  ].join('; ') + ';'
+}
+const copyTextTypography = (source: { fontFamily?: unknown; letterSpacing?: unknown }, target: TextShape) => {
+  const font = sanitizeTextFontFamily(source.fontFamily), spacing = sanitizeTextLetterSpacing(source.letterSpacing)
+  if (font !== undefined) target.fontFamily = font
+  if (spacing !== undefined) target.letterSpacing = spacing
+}
+
 export const isPoint = (value: unknown): value is Point => {
   if (!value || typeof value !== 'object') return false
   const point = value as { x?: unknown; y?: unknown }
@@ -269,7 +294,9 @@ export const sanitizeShapes = (values: unknown[], context?: 'groundplan' | 'onew
       fill?: unknown
       stroke?: unknown
       strokeWidth?: unknown
+      fontFamily?: unknown
       fontWeight?: unknown
+      letterSpacing?: unknown
       energyFlow?: unknown
       energySource?: unknown
       textAnchor?: unknown
@@ -388,6 +415,7 @@ export const sanitizeShapes = (values: unknown[], context?: 'groundplan' | 'onew
       if (typeof raw.strokeWidth === 'number' && Number.isFinite(raw.strokeWidth)) {
         text.strokeWidth = Math.max(0.5, raw.strokeWidth)
       }
+      copyTextTypography(raw, text)
       if (typeof raw.fontWeight === 'number' && Number.isFinite(raw.fontWeight)) {
         text.fontWeight = Math.max(100, Math.min(900, raw.fontWeight))
       }
@@ -583,6 +611,7 @@ export const cloneShape = (shape: Shape): Shape => {
         text: shape.text,
         scale: shape.scale ?? 1
       }
+      copyTextTypography(shape, text)
       if (typeof shape.fontWeight === 'number') text.fontWeight = shape.fontWeight
       if (shape.rotation) text.rotation = shape.rotation
       if (shape.fill) text.fill = shape.fill
@@ -607,7 +636,9 @@ export const cloneShape = (shape: Shape): Shape => {
         scale: shape.scale
       }
       if (shape.symbolTextOverrides) symbol.symbolTextOverrides = { ...shape.symbolTextOverrides }
-      if (shape.electrical) symbol.electrical = { ...shape.electrical }
+      if (shape.electrical) symbol.electrical = structuredClone(shape.electrical)
+      if (shape.oneWireConnectionAxis) symbol.oneWireConnectionAxis = shape.oneWireConnectionAxis
+      if (shape.catalogShapes) symbol.catalogShapes = cloneShapes(shape.catalogShapes)
       if (shape.rotation) symbol.rotation = shape.rotation
       if (shape.fill) symbol.fill = shape.fill
       if (shape.stroke) symbol.stroke = shape.stroke
@@ -708,6 +739,7 @@ export const scaleShape = (shape: Shape, scaleX: number, scaleY: number): Shape 
         text: shape.text,
         scale: (shape.scale ?? 1) * (scaleX + scaleY) * 0.5
       }
+      copyTextTypography(shape, text)
       if (typeof shape.fontWeight === 'number') text.fontWeight = shape.fontWeight
       if (shape.rotation) text.rotation = shape.rotation
       if (shape.fill) text.fill = shape.fill
@@ -731,7 +763,8 @@ export const scaleShape = (shape: Shape, scaleX: number, scaleY: number): Shape 
         scale: shape.scale * (scaleX + scaleY) * 0.5
       }
       if (shape.symbolTextOverrides) symbol.symbolTextOverrides = { ...shape.symbolTextOverrides }
-      if (shape.electrical) symbol.electrical = { ...shape.electrical }
+      if (shape.electrical) symbol.electrical = structuredClone(shape.electrical)
+      if (shape.oneWireConnectionAxis) symbol.oneWireConnectionAxis = shape.oneWireConnectionAxis
       if (shape.catalogShapes) symbol.catalogShapes = cloneShapes(shape.catalogShapes)
       if (shape.rotation) symbol.rotation = shape.rotation
       if (shape.fill) symbol.fill = shape.fill

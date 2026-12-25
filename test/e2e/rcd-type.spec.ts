@@ -1,3 +1,4 @@
+import { linkTestInstallation } from './link-test-installation.js'
 import { expect, test } from '@playwright/test'
 
 test('shows breaker curves for saved ratings and curve-only edits in the editor and export', async ({ page }) => {
@@ -65,6 +66,7 @@ test('shows breaker curves for saved ratings and curve-only edits in the editor 
 test('edits protection pole counts independently and retains them after reopening', async ({ page }) => {
   await page.goto('/?fixture=priority-suite#!/projects')
   await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  await linkTestInstallation(page, '00000000-0000-4000-8000-000000000103')
   const topologyPage = page.locator('project-element custom-drawer-item[data-project="00000000-0000-4000-8000-000000000103"]')
   await topologyPage.click()
   const app = page.locator('cadle-app:not([read-only])')
@@ -104,6 +106,7 @@ test('edits protection pole counts independently and retains them after reopenin
 test('defaults RCDs to A and retains an explicit type through reopening and regeneration', async ({ page }) => {
   await page.goto('/?fixture=priority-suite#!/projects')
   await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+  await linkTestInstallation(page, '00000000-0000-4000-8000-000000000103')
   const topologyPage = page.locator('project-element custom-drawer-item[data-project="00000000-0000-4000-8000-000000000103"]')
   await topologyPage.click()
   const app = page.locator('cadle-app:not([read-only])')

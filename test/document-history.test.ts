@@ -64,3 +64,16 @@ test('replaces the current entry without adding an undo step', () => {
 
   assert.equal(history.undo(), null)
 })
+
+test('copies the legend position on input and on undo', () => {
+  const history = new DocumentHistory()
+  const input = { ...snapshot('first'), legendPosition: {x: 100, y: 200} }
+  history.push(input)
+  input.legendPosition.x = 999
+  history.push(snapshot('second'))
+  const restored = history.undo()!
+  assert.deepEqual(restored.legendPosition, {x: 100, y: 200})
+  restored.legendPosition!.x = 0
+  history.redo()
+  assert.deepEqual(history.undo()!.legendPosition, {x: 100, y: 200})
+})

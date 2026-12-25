@@ -17,7 +17,9 @@ export class PersistenceQueue {
 
   #setState(state: PersistenceState): void {
     this.#state = state
-    this.onStateChange?.(state)
+    // Rendering/notification failures must not change the outcome of storage.
+    try { this.onStateChange?.(state) }
+    catch (error) { console.error('Persistence state observer failed.', error) }
   }
 
   enqueue(operation: PersistenceOperation): Promise<void> {
@@ -29,14 +31,12 @@ export class PersistenceQueue {
   #start(): void {
     if (this.#running || this.#failed || !this.#operations.length) return
     this.#running = true
-    this.#setState({ status: 'saving' })
     this.#pending = this.#pending.then(async () => {
       try {
         while (this.#operations.length) {
           await this.#operations[0]()
           this.#operations.shift()
         }
-        this.#setState({ status: 'saved' })
       } catch (error) {
         // Keep the failed write and its successors in order until an explicit retry.
         this.#failed = true
@@ -45,7 +45,11 @@ export class PersistenceQueue {
       } finally {
         this.#running = false
       }
+      // Set running=false before notifying: a listener may synchronously queue
+      // another save. It then starts a new batch rather than stranding the write.
+      if (!this.#failed) this.#setState({ status: 'saved' })
     })
+    this.#setState({ status: 'saving' })
   }
 
   async retry(): Promise<void> {
@@ -57,7 +61,13 @@ export class PersistenceQueue {
   }
 
   async flush(): Promise<void> {
-    await this.#pending
-    if (this.#failed) throw this.#error
+    // A saved-state observer can enqueue a new batch while this promise
+    // resolves; wait until the current queue really is drained.
+    let pending: Promise<void>
+    do {
+      pending = this.#pending
+      await pending
+      if (this.#failed) throw this.#error
+    } while (pending !== this.#pending)
   }
 }

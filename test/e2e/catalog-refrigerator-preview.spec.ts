@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises'
 test.use({ serviceWorkers: 'block' })
 
 test('shows the refrigerator marker in the list and in a complete, refreshed hover preview', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
   const markup = await readFile('www/symbols/Consumption appliances/Refrigerator.svg', 'utf8')
   let release!: () => void
   const ready = new Promise<void>((resolve) => { release = resolve })
@@ -40,6 +42,7 @@ test('shows the refrigerator marker in the list and in a complete, refreshed hov
     })
     expect(fit).toBe(true)
   }
+  expect(errors).toEqual([])
   await page.screenshot({ path: '/private/tmp/cadle-refrigerator-preview.png' })
 
 })

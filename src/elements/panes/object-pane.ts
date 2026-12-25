@@ -1138,9 +1138,16 @@ export class ObjectPane extends LiteElement {
       .open=${this.#expandedSections.get(key) ?? initiallyOpen}
       @toggle=${(event: Event) => {
         const section = event.currentTarget as HTMLDetailsElement
-        this.#expandedSections.set(key, section.open)
+        if (section.isConnected) this.#expandedSections.set(key, section.open)
       }}>
-      <summary>${title}</summary>
+      <summary @click=${(event: MouseEvent) => {
+        const section = (event.currentTarget as HTMLElement).parentElement as HTMLDetailsElement
+        if (!section) return
+        event.preventDefault()
+        const open = !section.open
+        this.#expandedSections.set(key, open)
+        section.open = open
+      }}>${title}</summary>
       <div class="property-section-body">${content}</div>
     </details>`
   }

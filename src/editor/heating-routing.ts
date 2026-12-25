@@ -28,9 +28,12 @@ export const heatingGridRound = (value: number) => Math.floor(value + .5 + 1e-9)
 /** Closed wall/door boundaries identify rooms; device footprints are always hard obstacles. */
 export const buildHeatingGrid = (shapes: readonly Shape[], scale: number, spacingMm: number, manifold: Point,
   pipe?: { pipeDiameterMm: number; minBendRadiusMm: number }, options: { includeClosedRooms?: boolean } = {}): HeatingGrid => {
+  if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(spacingMm) || spacingMm <= 0 ||
+    !Number.isFinite(manifold.x) || !Number.isFinite(manifold.y) || pipe &&
+    (!Number.isFinite(pipe.pipeDiameterMm) || pipe.pipeDiameterMm <= 0 || !Number.isFinite(pipe.minBendRadiusMm) || pipe.minBendRadiusMm <= 0))
+    throw new Error('Controleer de schaal, legafstand, buisgegevens en verdelerpositie. Het bestaande plan is behouden.')
   const walls = shapes.filter((s) => s.kind === 'wall' && !s.hidden)
   if (!walls.length) throw new Error('Geen muren gevonden. Teken eerst de gesloten ruimtes op het grondplan.')
-  const points = walls.flatMap((s) => 'start' in s ? [s.start, s.end] : [])
   // An integer number of cells per laying interval preserves the entered spacing exactly.
   let divisions = Math.max(2, Math.ceil(spacingMm / 25))
   // Preserve the selected pitch and, when tube clearance permits, the real
@@ -42,14 +45,23 @@ export const buildHeatingGrid = (shapes: readonly Shape[], scale: number, spacin
   }
   const step = drawingUnitsForMetres(spacingMm / 1000, scale) / divisions
   const pad = Math.max(4 * step, drawingUnitsForMetres(1.2, scale))
-  const origin = { x: Math.min(manifold.x, ...points.map((p) => p.x)) - pad,
-    y: Math.min(manifold.y, ...points.map((p) => p.y)) - pad }
-  const width = Math.ceil((Math.max(manifold.x + drawingUnitsForMetres(2.5, scale), ...points.map((p) => p.x)) - origin.x + pad) / step) + 1
-  const height = Math.ceil((Math.max(manifold.y + 80, ...points.map((p) => p.y)) - origin.y + pad) / step) + 1
+  // Avoid spreading thousands of imported wall positions into Math.min/max;
+  // the JS argument limit is independent of the actual raster size.
+  let minX = manifold.x, minY = manifold.y
+  let maxX = manifold.x + drawingUnitsForMetres(2.5, scale), maxY = manifold.y + 80
+  for (const wall of walls) if ('start' in wall) for (const p of [wall.start, wall.end]) {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error('Een muur heeft ongeldige coördinaten. Corrigeer het grondplan.')
+    minX = Math.min(minX, p.x); minY = Math.min(minY, p.y)
+    maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y)
+  }
+  const origin = { x: minX - pad, y: minY - pad }
+  const width = Math.ceil((maxX - origin.x + pad) / step) + 1
+  const height = Math.ceil((maxY - origin.y + pad) / step) + 1
   const size = width * height
-  if (size > 900_000) throw new Error('Dit grondplan is te groot voor deze legafstand. Verdeel het over meerdere legplannen.')
+  if (!Number.isSafeInteger(size) || size <= 0 || size > 900_000) throw new Error('Dit grondplan is te groot voor deze legafstand. Verdeel het over meerdere legplannen.')
   const point = (i: number): Point => ({ x: origin.x + i % width * step, y: origin.y + Math.floor(i / width) * step })
   const index = (p: Point) => {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return -1
     const x = heatingGridRound((p.x - origin.x) / step), y = heatingGridRound((p.y - origin.y) / step)
     return x < 0 || y < 0 || x >= width || y >= height ? -1 : y * width + x
   }

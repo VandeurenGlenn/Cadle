@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { oneWireSourceFingerprint, projectFromRecoveryPoint, projectWithRecoveryPoint } from '../src/data/project-recovery.ts'
+import { legacyOneWireSourceFingerprint, oneWireSourceFingerprint, projectFromRecoveryPoint, projectWithRecoveryPoint, revalidateOneWireRecoveryBaseline } from '../src/data/project-recovery.ts'
 import type { Project } from '../src/types.ts'
 
 const pageKey = '00000000-0000-4000-8000-000000000001'
@@ -51,4 +51,35 @@ test('a restored source baseline survives saving and catches subsequent source o
   saved.pages[pageKey].schema.objects = []
   saved.circuitSpecifications!.A.cableSectionMm2 = 6
   assert.notEqual(await oneWireSourceFingerprint(saved), signature)
+})
+
+test('a recovery baseline detects installation link and scoped circuit changes, not drawing edits', async () => {
+  const saved = project()
+  const key = '00000000-0000-4000-8000-000000000003'
+  saved.pages[key] = saved.pages.schematic
+  delete saved.pages.schematic
+  const original = await oneWireSourceFingerprint(saved)
+  saved.pages[key].schema.objects.push({ id: 'moved-symbol' })
+  assert.equal(await oneWireSourceFingerprint(saved), original)
+  saved.pages[pageKey].linkedOneWirePageKey = key
+  const linked = await oneWireSourceFingerprint(saved)
+  assert.notEqual(linked, original)
+  saved.pages[key].circuitSpecifications = { A: { cableSectionMm2: 6 } }
+  assert.notEqual(await oneWireSourceFingerprint(saved), linked)
+  const scoped = await oneWireSourceFingerprint(saved)
+  saved.pages[key].circuitSpecifications.A.cableSectionMm2 = 10
+  assert.notEqual(await oneWireSourceFingerprint(saved), scoped)
+})
+
+test('old recovery baselines upgrade without regenerating the restored drawing', async () => {
+  const saved = project()
+  saved.oneWireSyncBaseline = await legacyOneWireSourceFingerprint(saved)
+  assert.equal(await revalidateOneWireRecoveryBaseline(saved), true)
+  assert.equal(saved.oneWireSyncBaseline, await oneWireSourceFingerprint(saved))
+  saved.pages.schematic.circuitSpecifications = { A: { cableSectionMm2: 6 } }
+  assert.equal(await revalidateOneWireRecoveryBaseline(saved), false)
+  assert.equal(saved.oneWireSyncBaseline, undefined)
+  saved.oneWireSyncBaseline = await legacyOneWireSourceFingerprint(saved)
+  saved.pages[pageKey].schema.objects.push({ id: 'changed-source' })
+  assert.equal(await revalidateOneWireRecoveryBaseline(saved), false)
 })

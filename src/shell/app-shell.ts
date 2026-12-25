@@ -777,11 +777,16 @@ export class AppShell extends LiteElement {
   async openCircuitScheduleDialog() {
     if (!this.projectKey || !this.project) return
     await this.savePage()
+    const settingsKey = this.#buildingSettingsPageKey()
     const settings = this.#buildingSettingsPage()
     const legacy = this.#legacyBuildingSettingsPage()
-    const scope = this.#scheduleScope() ?? ((settings?.electricalProfile || settings?.circuitSpecifications || settings?.oneWireTopology ||
+    const explicitlyGrouped = settingsKey && settings?.pageType === 'onewire' &&
+      (linkedGroundplanPageKeys(this.project, settingsKey).length > 0 ||
+        installationOneWirePageKeys(this.project, settingsKey).some(key => this.project.pages[key].oneWireInstallationOf))
+    const scope = this.#scheduleScope() ?? ((explicitlyGrouped ||
+      settings?.electricalProfile || settings?.circuitSpecifications || settings?.oneWireTopology ||
       legacy?.electricalProfile || legacy?.circuitSpecifications || legacy?.oneWireTopology)
-      ? this.#buildingSettingsPageKey() : undefined)
+      ? settingsKey : undefined)
     let pageEntry = Object.entries(this.project.pages).find(([, page]) =>
       page.pageType === 'circuit-schedule' && page.circuitScheduleOf === scope)
     if (!pageEntry) {

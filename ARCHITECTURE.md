@@ -95,6 +95,12 @@ domain modules below instead of increasing the responsibilities of `editor/cadle
   sources; unrelated installations remain isolated. Regeneration only owns the root and its automatic continuations,
   not manually grouped sheets. Detaching a sheet copies inherited settings, and comparison view offers every
   opposite-kind sheet in the installation.
+  Circuit overviews created from explicitly grouped sheets are scoped to that root, including installations that
+  still inherit legacy project settings. Opening independent diagrams can repair generated cable contacts, empty
+  circuit trunks and redundant rail tails without synchronizing devices from unrelated floor plans. Recovery
+  fingerprints include installation links and scoped electrical settings; legacy recovery baselines upgrade without
+  regenerating the restored drawing. Meter-to-cabinet cable captions use the same measured wrapping as other
+  generated cable text, with the connected meter and supply conductors spaced accordingly.
 - The labelled `Diff` shortcut places a differential symbol on a situation plan. On one-wire sheets the distinct
   shield-icon `Diff` action inserts directly on a rail or conductor, retaining its label on compact toolbars.
 - `src/editor/cable-estimate.ts` estimates cable route metres per circuit, board and cable designation for the circuit overview.
@@ -201,7 +207,8 @@ domain modules below instead of increasing the responsibilities of `editor/cadle
   Ungrouped devices and wires connected to exactly one circuit move rigidly with that branch. Ownership follows actual
   terminal contacts and wire junctions, never crossings, proximity, or continuity through a busbar or a shared circuit.
 - The automatic heating planner reserves a complete, disjoint supply/return approach bundle before packing leg fields.
-    Automatic collector orientation starts towards an included doorway and, after an unsuccessful or incomplete first search, may try the opposite side in a fresh resumable worker session. Explicit orientation, retained circuits and installed manifolds are never changed by that fallback. Before a replacement is applied, the editor checks the audited result, asks before replacing an existing plan with a draft, and creates a complete project recovery point including its schedule sheets. Nothing is replaced on a failed or cancelled calculation.
+    Automatic collector orientation starts towards an included doorway and, after an unsuccessful or incomplete first search, may try the opposite side in a fresh resumable worker session. Explicit orientation, retained circuits and installed manifolds are never changed by that fallback. Before a replacement is applied, the editor checks the audited result, asks before replacing an existing plan with a draft, and creates a complete project recovery point including its schedule sheets. Nothing is replaced on a failed or cancelled calculation. The active drawing and generated schedule pages commit together as one complete project revision, also when undoing or redoing multi-page changes; an interrupted write leaves the previous complete revision recoverable.
+    Narrow exterior inlets of single spiral fields may use a nested shelf approach in the wall-side strip if the diagonal approach conflicts with the outer winding. The existing rounded-tube audit, coverage tolerance and circuit-length limit are applied to every alternative. Invalid grid geometry and invalid worker responses stop with a clear error before replacing the document.
   Measured feeder detours contribute to circuit length budgets. Additional fields trigger renewed pair reservations;
   final rounded routes still require geometry and continuity checks before any result replaces the existing plan.
   Door leaves and swing arcs are above-floor geometry, never pipe obstacles, including legacy obstacle flags on doors.

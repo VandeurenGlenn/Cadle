@@ -38,6 +38,7 @@ const captions = new Map(Object.entries({
   'recessed spotlight': 'Inbouwspot',
   'utp rj45': 'UTP-aansluiting (RJ45)',
   'access point': 'Wifi-toegangspunt',
+  'camera': 'Bewakingscamera',
   'existing electrical installation': 'Bestaande installatie',
   'battery bank': 'Batterij',
   'dc combiner': 'DC-verzamelkast',

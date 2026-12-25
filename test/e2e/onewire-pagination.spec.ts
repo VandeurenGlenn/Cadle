@@ -4,7 +4,7 @@ import { buildSolarInstallation } from '../../src/editor/layout/solar-installati
 import { oneWireSymbolBounds, oneWireSymbolScaleFor, oneWireSymbolTerminalInfo } from '../../src/editor/layout/onewire-symbol-nodes.ts'
 import { oneWireSymbolConnectionAnchors } from '../../src/editor/layout/onewire-connections.ts'
 import { ONE_WIRE_LAYOUT_VERSION } from '../../src/editor/layout/onewire-layout-plan.ts'
-import { protectionLabelLayout } from '../../src/editor/layout/protection-label-layout.ts'
+import { protectionAnnotationLayout, protectionLabelLayout } from '../../src/editor/layout/protection-label-layout.ts'
 import { pageLayout } from '../../src/editor/layout/page-layout.ts'
 import { nativeStateForProjectPage } from '../../src/editor/model/document-state.ts'
 import type { LineShape, SymbolShape } from '../../src/editor/model/types.ts'
@@ -54,7 +54,9 @@ test('moves an existing breaker phase below the current without moving the circu
   const moved = updated.find((shape) => shape.id === phase.id)!
   if (moved.kind !== 'text') throw new Error('Phase label not found')
   expect(moved.position.x).toBeCloseTo(current.position.x)
-  expect(moved.position.y - current.position.y).toBeCloseTo(26)
+  const feed = bundle.find((shape): shape is LineShape => shape.kind === 'line' && shape.sourceLink?.role === 'breaker-feed')!
+  expect(moved.position.y).toBeCloseTo(protectionAnnotationLayout(breaker, feed.start.y)!.phase.y)
+  expect(moved.position.y).toBeGreaterThan(current.position.y)
   expect(updated.find((shape) => shape.id === rail.id)).toEqual(rail)
   expect(updated.find((shape) => shape.id === breaker.id)).toMatchObject({ position: breaker.position })
   expect(updated.find((shape) => shape.id === current.id)).toEqual(current)
@@ -646,7 +648,20 @@ test('creates continuation sheets without shrinking, and undo restores the whole
   await app.evaluate(async (element: any) => { await element.flushPendingSave() })
   await shell.evaluate(async (element: any, key) => { await element.loadPage(key) }, keys[0])
   await app.evaluate(async (element: any) => { await element.exportA4PNG() })
-  expect(await app.evaluate((element: any) => element.toSVG())).toContain('VAN BLAD')
+  const continuation = await shell.evaluate((element: any, key) => {
+    const pages = Object.entries(element.project.pages).sort(([, a]: any, [, b]: any) =>
+      (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.creationTime - b.creationTime)
+    return { name: element.project.pages[key].name, number: `${pages.findIndex(([id]) => id === key) + 1}/${pages.length}`,
+      parent: element.project.pages[key].oneWireOverflowOf }
+  }, keys[0])
+  expect(continuation.parent).toBe(root)
+  const printed = await app.evaluate((element: any) => {
+    const svg = new DOMParser().parseFromString(element.toSVG(), 'image/svg+xml')
+    return { number: svg.querySelector('[data-title-field="metadata"]')?.textContent,
+      name: svg.querySelector('[data-title-field="drawing"]')?.textContent }
+  })
+  expect(printed.number).toContain(String(continuation.number))
+  expect(printed.name).toContain(continuation.name)
   await page.screenshot({ path: '/private/tmp/cadle-continuation-sheet.png' })
   await shell.evaluate(async (element: any, key) => { await element.loadPage(key) }, root)
   expect(await collected()).toEqual(deviceIds)

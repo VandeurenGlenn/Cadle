@@ -244,15 +244,23 @@ export class CatalogItem extends LiteElement {
     super.disconnectedCallback()
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback()
+    void this.#syncSvgPreview()
+  }
+
   onChange(name: string): void {
     if (name === 'image' || name === 'symbol') {
-      this.#syncSvgPreview()
+      // Lite invokes property observers during field initialization, before
+      // private preview state exists. connectedCallback handles initial values.
+      // Later changes must start loading synchronously to avoid a second <img> fetch.
+      if (#previewLoading in this) void this.#syncSvgPreview()
     }
   }
 
   async #syncSvgPreview() {
     const sourcePath = this.symbol?.path ?? this.image
-    if (sourcePath === this.#previewSource && (this.#previewLoading || this._svgPreview)) return
+    if (sourcePath === this.#previewSource && (!sourcePath || this.#previewLoading || this._svgPreview)) return
     const request = ++this.#previewRequest
     this.#previewLoading = Boolean(sourcePath)
     if (sourcePath !== this.#previewSource) {

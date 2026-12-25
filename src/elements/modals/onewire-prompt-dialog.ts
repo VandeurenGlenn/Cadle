@@ -179,7 +179,7 @@ export class OneWirePromptDialog extends LiteElement {
               <ol class="branch-flow" aria-label="${uiText('Load busbar supply', 'Voeding verbruikersrail')}">
                 ${plan.residualBreaker ? step(uiText('Limiting breaker', 'Remautomaat'), `${plan.residualBreakerRatedCurrentA ?? 40} A`) : ''}
                 ${step(uiText('Load busbar', 'Verbruikersrail'), plan.residualBreaker
-                  ? `Begrensd op ${plan.residualBreakerRatedCurrentA ?? 40} A`
+                  ? uiText(`Limited to ${plan.residualBreakerRatedCurrentA ?? 40} A`, `Begrensd op ${plan.residualBreakerRatedCurrentA ?? 40} A`)
                   : uiText('No limiting breaker', 'Zonder remautomaat'))}
               </ol>
               ${differentials.length ? html`
@@ -187,9 +187,9 @@ export class OneWirePromptDialog extends LiteElement {
                 <div class="differential-branches">
                   ${differentials.map((item) => {
                     const destination = [
-                      item.boardId?.trim() ? `kast ${item.boardId.trim()}` : '',
-                      item.railId?.trim() ? `rij ${item.railId.trim()}` : '',
-                      item.purpose === 'ev' ? 'EV' : item.purpose === 'consumers' ? 'verbruikers' : 'overig'
+                      item.boardId?.trim() ? uiText(`board ${item.boardId.trim()}`, `kast ${item.boardId.trim()}`) : '',
+                      item.railId?.trim() ? uiText(`row ${item.railId.trim()}`, `rij ${item.railId.trim()}`) : '',
+                      item.purpose === 'ev' ? 'EV' : item.purpose === 'consumers' ? uiText('loads', 'verbruikers') : uiText('other', 'overig')
                     ].filter(Boolean).join(' · ')
                     return html`
                       <section class="differential-group">

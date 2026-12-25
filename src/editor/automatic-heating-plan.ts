@@ -1016,7 +1016,6 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
   const sourceRegion = heatingSourceRoom(template, position)
   if (settings.autoHeatHall) {
     settings.heatSourceRoom = !!sourceRegion && isCentralHeatingHall(scene, template, sourceRegion)
-    settings.autoHeatHall = false
   }
   const sourceRoomId = sourceRegion?.id ?? template.room[template.index(position)]
   const included = template.rooms.filter((room) => !settings.excludedRoomKeys?.includes(heatingRoomKey(room)))
@@ -2469,6 +2468,21 @@ export const generateAutomaticHeatingPlan = (scene: readonly Shape[], position: 
         }
       }
       if (best) return best
+      if (error instanceof HeatingFeedReservationFailure && work.grid && !work.diagnostics) {
+        const source = heatingSourceRoom(work.grid, position)
+        const excludeSource = settings.autoHeatHall
+          ? !(source && isCentralHeatingHall(scene, work.grid, source))
+          : settings.heatSourceRoom === false
+        const rooms = work.grid.rooms.filter(room => (!excludeSource || room.id !== source?.id) &&
+          !settings.excludedRoomKeys?.includes(heatingRoomKey(room)))
+        const diagnostic = describeHeatingPlan({ ...work.grid, rooms }, settings, scale, position, [])
+        const blockedRoom = rooms.find(room => room.id === work.grid!.room[work.grid!.index(error.point)])
+        throw new HeatingPlanningFailure(error.message, { ...diagnostic, code: 'connection', issues: [{
+          message: blockedRoom ? `Eerste geblokkeerde aansluiting: ${blockedRoom.name}. Controleer de vrije doorgang en de plaats van de verdeler.`
+            : 'Controleer de vrije doorgangen en maak ruimte voor de aanvoer en retour bij de verdeler.',
+          point: error.point
+        }] }, { cause: error })
+      }
       if (!(error instanceof HeatingPlanningFailure) && work.diagnostics) {
         const message = error instanceof Error ? error.message : 'Geen geldig legplan gevonden.'
         const code = /rekentijd|te lang/i.test(message) ? 'timeout' : /verdeler.*symbool|overlapt|vrije positie/i.test(message) ? 'placement' : /vloer|slakkenhuis|legpatroon/i.test(message) ? 'coverage' : 'connection'

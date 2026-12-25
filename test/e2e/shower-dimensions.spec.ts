@@ -28,7 +28,7 @@ test('place a 90 × 120 cm shower and edit both dimensions in the object inspect
   await expect(tray).toHaveAttribute('width', atScale(.9))
   await expect(tray).toHaveAttribute('height', atScale(1.2))
   await tool.selectOption('edit')
-  await tray.click()
+  await app.locator('.water-shower').click()
   const width = page.locator('object-pane [data-shower-dimension="width"]')
   const length = page.locator('object-pane [data-shower-dimension="length"]')
   await expect(width).toHaveValue('90')

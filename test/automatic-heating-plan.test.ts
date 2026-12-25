@@ -423,6 +423,9 @@ test('feeds opposing rooms from either end with automatic hall heating or transi
     }, 100, () => 'hall-' + id++, area)
     const manifold = shapes.find(s => s.heating?.kind === 'manifold')!.heating!
     const expected = autoHeatHall ? 7 : 6
+    const saved = sanitizeShapes(JSON.parse(JSON.stringify(shapes))).find(s => s.heating?.kind === 'manifold')!.heating!
+    assert.equal(saved.autoHeatHall, autoHeatHall)
+    assert.equal(saved.heatSourceRoom, autoHeatHall)
     assert.equal(rows.length, expected)
     const hall = manifold.coverage!.rooms.find(r => r.key === manifold.sourceRoomKey)
     if (autoHeatHall) assert.ok(hall && hall.coveredM2 >= hall.eligibleM2 * .98)

@@ -82,6 +82,18 @@ test('numbers newly generated one-wire sheets after existing project pages', () 
   assert.equal(oneWireDestinationPageNumber(project, 0), 4)
 })
 
+test('references the renamed continuation of the current installation, not another installation', () => {
+  const project = { pages: {
+    other: { name: 'Andere kast', creationTime: 1, pageType: 'onewire' },
+    otherSheet: { name: 'One-wire diagram 2', creationTime: 2, pageType: 'onewire', oneWireOverflowOf: 'other' },
+    root: { name: 'Mijn kast', creationTime: 3, pageType: 'onewire' },
+    continuation: { name: 'Garage (hernoemd)', creationTime: 4, pageType: 'onewire', oneWireOverflowOf: 'root', oneWireContinuationIndex: 1 }
+  } } as unknown as Project
+  assert.equal(oneWireDestinationPageNumber(project, 0, true, 'root'), 4)
+  assert.equal(oneWireDestinationPageNumber(project, 1, true, 'root'), 5)
+  assert.equal(oneWireDestinationPageNumber(project, 0, false, 'root'), 3)
+})
+
 test('legend lists only visible custom electrical symbols once, including new symbols, in the editor and export', () => {
   const paths = ['Consumption appliances/Heat pump indoor unit air-air', 'Consumption appliances/Videofoon touchscreen',
     'Consumption appliances/Videofoon touchscreen', 'Consumption appliances/Heat pump water-water',

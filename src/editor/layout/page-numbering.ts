@@ -12,13 +12,29 @@ export const projectPageNumber = (project: Project | null, currentPageKey: strin
   return Math.max(0, index) + 1
 }
 
+export const generatedOneWireContinuationKey = (project: Project | null, rootKey: string, index: number) =>
+  orderedProjectPages(project).find(([, page]) => page.pageType === 'onewire' &&
+    page.oneWireOverflowOf === rootKey && !page.oneWireInstallationOf &&
+    (page.oneWireContinuationIndex === index || (page.oneWireContinuationIndex === undefined &&
+      (page.name === `${project?.pages[rootKey]?.name} · vervolg ${index}` || page.name === `One-wire diagram ${index + 1}`))))?.[0]
+
 export const oneWireDestinationPageNumber = (
   project: Project | null,
   circuitPageIndex: number,
-  hasTopologyPage = true
+  hasTopologyPage = true,
+  rootKey?: string
 ) => {
   const pages = orderedProjectPages(project)
   const destinationPageIndex = circuitPageIndex + (hasTopologyPage ? 1 : 0)
+  if (rootKey && project?.pages[rootKey]) {
+    const destinationKey = destinationPageIndex === 0 ? rootKey : generatedOneWireContinuationKey(project, rootKey, destinationPageIndex)
+    if (destinationKey) return projectPageNumber(project, destinationKey)
+    let missing = 0
+    for (let index = 1; index <= destinationPageIndex; index++) {
+      if (!generatedOneWireContinuationKey(project, rootKey, index)) missing++
+    }
+    return pages.length + missing
+  }
   const existingIndex = destinationPageIndex === 0
     ? pages.findIndex(([, page]) => page.pageType === 'onewire')
     : pages.findIndex(([, page]) =>

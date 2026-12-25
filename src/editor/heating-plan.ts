@@ -41,6 +41,7 @@ export type HeatingData = {
   roomCircuitCounts?: Record<string, number>
   shareSmallRooms?: boolean
   heatSourceRoom?: boolean
+  autoHeatHall?: boolean
   manifoldSide?: 'auto' | 'top' | 'bottom'
   sourceRoomKey?: string
   wallPassages?: number
@@ -139,6 +140,7 @@ export const sanitizeHeating = (value: unknown): HeatingData | undefined => {
   if (typeof raw.circuitLocked === 'boolean') data.circuitLocked = raw.circuitLocked
   if (Number.isInteger(raw.wallPassages) && (raw.wallPassages as number) >= 0 && (raw.wallPassages as number) <= 1000) data.wallPassages = raw.wallPassages as number
   for (const key of ['shareSmallRooms', 'heatSourceRoom', 'allowExtraCircuit', 'allowLongerCircuits', 'allowWallPassages'] as const) if (typeof raw[key] === 'boolean') data[key] = raw[key]
+  if (raw.kind === 'manifold' && typeof raw.autoHeatHall === 'boolean') data.autoHeatHall = raw.autoHeatHall
   if (raw.manifoldSide === 'auto' || raw.manifoldSide === 'top' || raw.manifoldSide === 'bottom') data.manifoldSide = raw.manifoldSide
   if (Array.isArray(raw.roomMembers)) data.roomMembers = sanitizeRoomMembers(raw.roomMembers)
   for (const key of ['activeCircuitIds', 'excludedRoomKeys'] as const) if (Array.isArray(raw[key])) data[key] = raw[key].filter((v): v is string => typeof v === 'string').slice(0, 100).map((v) => v.slice(0, 160))

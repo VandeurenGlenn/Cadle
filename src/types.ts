@@ -189,6 +189,7 @@ export interface Project extends ProjectInput {
       schema: { version: string; objects: object[] }
       order?: number
       oneWireOverflowOf?: UUID
+      oneWireContinuationIndex?: number
       oneWireInstallationOf?: UUID
       linkedOneWirePageKey?: UUID | null
       circuitScheduleOf?: string

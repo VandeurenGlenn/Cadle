@@ -6,6 +6,7 @@ import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
 import { checkHeatingPlan } from '../src/editor/heating-checks.ts'
 import { heatingConnectionZone } from '../src/editor/heating-connection-zone.ts'
 import { buildHeatingGrid } from '../src/editor/heating-routing.ts'
+import { HeatingPlanningFailure } from '../src/editor/heating-diagnostics.ts'
 import type { Shape } from '../src/editor/model/types.ts'
 
 const area = { x: 80, y: 80, width: 2216, height: 1384 }
@@ -32,7 +33,14 @@ test('two rooms get complete circuits through their partitions without an intern
   let id = 0
   assert.throws(() => generateAutomaticHeatingPlan(scene, { x: 480, y: 500 },
     { connectionMode: 'zone', diameterMm: 16, spacingMm: 100, capacity: 2, heatSourceRoom: false, allowWallPassages: false },
-    100, () => `forbidden-${id++}`, area), /Geen volledige aanvoer- en retourbundel/)
+    100, () => `forbidden-${id++}`, area), (error: unknown) => {
+    assert.ok(error instanceof HeatingPlanningFailure)
+    assert.match(error.message, /Geen volledige aanvoer- en retourbundel/)
+    assert.equal(error.diagnostics.code, 'connection')
+    assert.equal(error.diagnostics.rooms.length, 2)
+    assert.ok(error.diagnostics.issues[0]?.point)
+    return true
+  })
   const result = generateAutomaticHeatingPlan(scene, { x: 480, y: 500 },
     { connectionMode: 'zone', diameterMm: 16, spacingMm: 100, capacity: 2, heatSourceRoom: false }, 100, () => `wall-fed-${id++}`, area)
   const owner = result.shapes.find((shape) => shape.heating?.kind === 'manifold')!

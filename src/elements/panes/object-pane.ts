@@ -631,6 +631,12 @@ export class ObjectPane extends LiteElement {
     })
   }
 
+  #isSupplyPreset(phase: ElectricalPhaseConfiguration, poles: number) {
+    const electrical = this.#effectiveElectrical()
+    return electrical.poles === poles && (electrical.phaseConfiguration === phase ||
+      (electrical.phaseConfiguration === 'single-phase' && phase === 'L1+N'))
+  }
+
   #setPhaseLabelVisibility = (showPhaseLabel: boolean) => {
     this._nativeElectrical = { ...(this._nativeElectrical ?? {}), showPhaseLabel }
     pubsub.publish('editor.object.update', { electrical: { showPhaseLabel } })
@@ -978,7 +984,17 @@ export class ObjectPane extends LiteElement {
         ${numeric('edgeMm', uiText('Wall clearance (mm)', 'Randafstand tot muren (mm)'), 0, 1000)}
         ${numeric('capacity', uiText('Available manifold outlets', 'Beschikbare verdelergroepen'), 1, MAX_HEATING_CIRCUITS)}
         <label><input type="checkbox" .checked=${data.shareSmallRooms === true} @change=${(e: Event) => update({ shareSmallRooms: (e.target as HTMLInputElement).checked })} /> ${uiText('Allow small adjacent rooms to share a circuit', 'Kleine aangrenzende ruimtes mogen een kring delen')}</label>
-        <label><input type="checkbox" .checked=${data.heatSourceRoom !== false} @change=${(e: Event) => update({ heatSourceRoom: (e.target as HTMLInputElement).checked })} /> ${uiText('Separate heating loops in the manifold room', 'Aparte verwarmingslussen in de verdelerruimte')}</label>
+        <label><span class="native-label">${uiText('Manifold room', 'Verdelerruimte')}</span>
+          <select class="native-select" .value=${data.autoHeatHall ? 'auto' : data.heatSourceRoom === false ? 'no' : 'yes'} @change=${(e: Event) => {
+            const value = (e.target as HTMLSelectElement).value
+            update({ autoHeatHall: value === 'auto', heatSourceRoom: value === 'auto' ? data.heatSourceRoom : value === 'yes',
+              ...(value !== 'no' && data.sourceRoomKey ? { excludedRoomKeys: data.excludedRoomKeys?.filter(key => key !== data.sourceRoomKey) } : {}) })
+          }}>
+            <option value="auto" .selected=${data.autoHeatHall === true}>${uiText('Automatically heat a central hall', 'Centrale nachthal automatisch verwarmen')}</option>
+            <option value="no" .selected=${!data.autoHeatHall && data.heatSourceRoom === false}>${uiText('Connections only', 'Alleen doorvoer')}</option>
+            <option value="yes" .selected=${!data.autoHeatHall && data.heatSourceRoom !== false}>${uiText('Heat this room too', 'Ook verwarmen')}</option>
+          </select>
+        </label>
         <p class="dimension-caption">${uiText('Connection pipes may cross this room and count towards circuit lengths.', 'Aansluitleidingen mogen door deze ruimte lopen en tellen mee bij de kringlengtes.')}</p>
         ${data.connectionMode !== 'zone' ? html`<label><span class="native-label">${uiText('Manifold connection side', 'Aansluitzijde verdeler')}</span><select class="native-select" .value=${data.manifoldSide ?? 'auto'} @change=${(e: Event) => update({ manifoldSide: (e.target as HTMLSelectElement).value as HeatingData['manifoldSide'] })}><option value="auto">${uiText('Automatically towards opening', 'Automatisch richting doorgang')}</option><option value="top">${uiText('Top of plan', 'Bovenkant op plan')}</option><option value="bottom">${uiText('Bottom of plan', 'Onderkant op plan')}</option></select></label>` : ''}
         ${data.connectionMode === 'zone' ? html`<p class="dimension-caption">${uiText('Open pipe ends. Connecting to the manifold recalculates the entire layout.', 'Open buiseinden. Aansluiten op de verdeler herberekent het volledige legplan.')}</p>
@@ -1006,7 +1022,7 @@ export class ObjectPane extends LiteElement {
           <label><input type="checkbox" .checked=${!data.excludedRoomKeys?.includes(room.key) && !(data.heatSourceRoom === false && data.sourceRoomKey === room.key)} @change=${(event: Event) => {
             const excluded = new Set(data.excludedRoomKeys ?? [])
             if ((event.target as HTMLInputElement).checked) excluded.delete(room.key); else excluded.add(room.key)
-            update({ excludedRoomKeys: [...excluded], ...(data.sourceRoomKey === room.key ? { heatSourceRoom: (event.target as HTMLInputElement).checked } : {}) })
+            update({ excludedRoomKeys: [...excluded], ...(data.sourceRoomKey === room.key ? { heatSourceRoom: (event.target as HTMLInputElement).checked, autoHeatHall: false } : {}) })
           }} /> ${room.name}</label>
           <button type="button" class="native-button" ?disabled=${data.excludedRoomKeys?.includes(room.key) || (data.heatSourceRoom === false && data.sourceRoomKey === room.key)} @click=${() => pubsub.publish('editor.controls.command', { action: 'regenerate-heating-room', roomKey: room.key })}>${uiText('Recalculate this room', 'Deze ruimte herberekenen')}</button>
           ${data.coverage?.rooms.filter((r) => r.key === room.key).map((r) => html`<div class="dimension-caption">${r.coveredM2.toFixed(2)} / ${r.eligibleM2.toFixed(2)} ${uiText('m² covered ·', 'm² gedekt ·')} ${r.gapM2.toFixed(2)} ${uiText('m² uncovered', 'm² buiten dekking')}</div>`)}
@@ -1484,14 +1500,8 @@ ${this.#propertySection('supply', uiText('Supply & neutral', 'Voeding en nulgele
                           <button
                             type="button"
                             class="native-chip"
-                            data-active=${this.#effectiveElectrical().phaseConfiguration === phaseConfiguration &&
-                            this.#effectiveElectrical().poles === poles
-                              ? 'true'
-                              : 'false'}
-                            aria-checked=${this.#effectiveElectrical().phaseConfiguration === phaseConfiguration &&
-                            this.#effectiveElectrical().poles === poles
-                              ? 'true'
-                              : 'false'}
+                            data-active=${String(this.#isSupplyPreset(phaseConfiguration, poles))}
+                            aria-checked=${String(this.#isSupplyPreset(phaseConfiguration, poles))}
                             role="radio"
                             @click=${() => this.#setSupplyPreset(phaseConfiguration, poles)}>
                             ${label}

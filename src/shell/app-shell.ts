@@ -3,6 +3,7 @@ import { LiteElement, html, property, customElement, query, listen } from '@vand
 import { shellStyles } from './styles.js'
 import { ref } from 'lit/directives/ref.js'
 import { parseHash } from './routing.js'
+import { generatedOneWireContinuationKey } from '../editor/layout/page-numbering.js'
 import { PresenceController } from '../sharing/presence.js'
 import { parseProjectShareHash } from '../sharing/project-share-link.js'
 import { iconSetTemplate } from '../ui/icon-set.js'
@@ -2063,12 +2064,20 @@ export class AppShell extends LiteElement {
   }
 
   #confirmDossierExport = async (event: CustomEvent<DossierSection[]>) => {
-    const nativeApp = this.shadowRoot?.querySelector('cadle-app') as NativeAppElement | null
-    if (!nativeApp?.exportProjectPdf) return
-    this.dossierPreviewOpen = false
-    await nativeApp.exportProjectPdf(this.#dossierFilename || undefined, event.detail)
-    this.#dossierExportResolver?.(true)
+    const resolve = this.#dossierExportResolver
+    if (!resolve) return
     this.#dossierExportResolver = null
+    const nativeApp = this.shadowRoot?.querySelector('cadle-app') as NativeAppElement | null
+    this.dossierPreviewOpen = false
+    try {
+      if (!nativeApp?.exportProjectPdf) throw new Error('Project PDF export is unavailable')
+      await nativeApp.exportProjectPdf(this.#dossierFilename || undefined, event.detail)
+      resolve(true)
+    } catch (error) {
+      resolve(false)
+      console.error('Dossier export failed', error)
+      globalThis.alert(uiText('Could not export the dossier. Your project is unchanged. Please try again.', 'Het dossier kon niet worden geëxporteerd. Je project is ongewijzigd. Probeer opnieuw.'))
+    }
   }
 
   async toPNG() {
@@ -2209,10 +2218,7 @@ export class AppShell extends LiteElement {
     await activeApp.flushPendingSave?.()
     for (let pageIndex = 1; pageIndex < result.pageCount; pageIndex += 1) {
       const pageName = `${this.project.pages[oneWirePage.pageKey]?.name ?? 'One-wire diagram'} · vervolg ${pageIndex}`
-      let overflowPageKey = Object.entries(this.project.pages).find(
-        ([, page]) => page.pageType === 'onewire' &&
-          !page.oneWireInstallationOf && page.oneWireOverflowOf === oneWirePage.pageKey && page.name === pageName
-      )?.[0]
+      let overflowPageKey = generatedOneWireContinuationKey(this.project, oneWirePage.pageKey, pageIndex)
       if (!overflowPageKey) {
         const newPageKey = await addPage(
           this.projectKey, pageName, { version: 'native-svg-1', objects: [] }, 'onewire'
@@ -2220,6 +2226,7 @@ export class AppShell extends LiteElement {
         this.project = await getProjectData(this.projectKey)
         if (this.project.pages[newPageKey]?.pageType === 'onewire') {
           this.project.pages[newPageKey].oneWireOverflowOf = oneWirePage.pageKey as UUID
+          this.project.pages[newPageKey].oneWireContinuationIndex = pageIndex
           await setProjectData(this.projectKey, this.project)
           overflowPageKey = newPageKey
         }
@@ -2227,6 +2234,10 @@ export class AppShell extends LiteElement {
       if (!overflowPageKey) {
         globalThis.alert(`The one-wire page “${pageName}” could not be created. Existing sheets were kept.`)
         return
+      }
+      if (this.project.pages[overflowPageKey].oneWireContinuationIndex !== pageIndex) {
+        this.project.pages[overflowPageKey].oneWireContinuationIndex = pageIndex
+        await setProjectData(this.projectKey, this.project)
       }
       usedPageKeys.add(overflowPageKey)
       await this.loadPage(overflowPageKey)

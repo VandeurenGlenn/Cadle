@@ -545,20 +545,20 @@ test('requires a reviewed supply description and preserves editable text, JSON c
   await expect(dialog.locator('.preview-header')).toContainText('Description updated')
   const preview = dialog.locator('.preview')
   await expect(preview.locator('.supply-flow .flow-step strong')).toHaveText([
-    'Inkomende kabel', 'Hoofdschakelaar', 'kWh-meter', 'Kabel meter → kast', 'Hoofddifferentieel'
+    'Incoming cable', 'Main switch', 'kWh meter', 'Meter-to-board cable', 'Main RCD'
   ])
   await expect(preview.locator('.supply-flow .flow-step').first()).toContainText('4x10 mm² EXVB')
   await expect(preview.locator('.supply-flow .flow-step').nth(3)).toContainText('4x16 mm² XVB')
-  await expect(preview.locator('.branch-caption')).toContainText('parallel aangesloten')
-  await expect(preview.locator('.branch-caption')).toContainText('vóór de remautomaat')
+  await expect(preview.locator('.branch-caption')).toContainText(/parallel/i)
+  await expect(preview.locator('.branch-caption')).toContainText('upstream of the limiting breaker')
   await expect(preview.locator('.consumer-branch .branch-flow .flow-step strong')).toHaveText([
-    'Remautomaat', 'Verbruikersrail'
+    'Limiting breaker', 'Load busbar'
   ])
   const differential = preview.locator('.consumer-branch .differential-group')
-  await expect(differential).toContainText('1× differentieel')
+  await expect(differential).toContainText('1× RCD')
   await expect(differential).toContainText('40 A / 30 mA')
   await expect(differential).toContainText('type A')
-  await expect(differential).toContainText('Naar verbruikers')
+  await expect(differential).toContainText('To loads')
   await expect(preview.locator('.solar-branch')).toContainText('2P 25 A')
   await expect(preview.locator('.solar-branch .differential-group')).toHaveCount(0)
   await expect(dialog.locator('.preview [role="status"]')).toHaveCount(0)
@@ -574,7 +574,8 @@ test('requires a reviewed supply description and preserves editable text, JSON c
   await expect.poll(async () => (await protections()).find((shape) =>
     shape.sourceLink?.role === 'additional-differential-consumers-1')?.kind).toBe('symbol')
   const updated = await saved()
-  expect(updated.oneWireTopology?.additionalDifferentials).toEqual([
+  const savedTopologyPage = Object.values(updated.pages).find(page => page.oneWireTopology?.additionalDifferentials?.length)
+  expect(savedTopologyPage?.oneWireTopology?.additionalDifferentials).toEqual([
     { count: 1, ratedCurrentA: 40, sensitivityMa: 30, rcdType: 'A', purpose: 'consumers' }
   ])
   const topology = Object.keys(updated.pages).flatMap((key) => nativeStateForProjectPage(updated, key)?.shapes ?? [])
@@ -749,7 +750,7 @@ test('uses the printable width and consolidates old automatic sheets without los
     oneWireTopology: { version: 1, residualBreaker: false, solar: false, consumers: true,
       mainDifferential: { ratedCurrentA: 40, sensitivityMa: 300 } },
     pages: {
-      [groundKey]: { name: 'Situatieplan', pageType: 'groundplan', creationTime: 1, schema: document(families.flatMap((family, index) =>
+      [groundKey]: { name: 'Situatieplan', pageType: 'groundplan', creationTime: 1, linkedOneWirePageKey: rootKey, schema: document(families.flatMap((family, index) =>
         Array.from({ length: [1, 8, 8, 3, 1, 6, 1, 2, 1, 1, 1, 1, 14][index] }, (_, point): Shape[] => {
           const bindingId = `${family}${point + 1}`
           const switches = family === 'Q' ? [2, 0, 2, 2, 2, 0, 4, 0, 0, 0, 0, 0, 1, 1][point] : 0
@@ -815,8 +816,8 @@ test('uses the printable width and consolidates old automatic sheets without los
     .map((shape) => oneWireLayoutBounds(shape).x))
   const right = Math.max(...original.shapes.filter((shape) => !shape.hidden)
     .map((shape) => { const bounds = oneWireLayoutBounds(shape); return bounds.x + bounds.width }))
-  expect(left).toBeGreaterThanOrEqual(originalArea.x + 96 - 1e-6)
-  expect(right).toBeLessThanOrEqual(originalArea.x + originalArea.width - 96 + 1e-6)
+  expect(left).toBeGreaterThanOrEqual(originalArea.x - 1e-6)
+  expect(right).toBeLessThanOrEqual(originalArea.x + originalArea.width + 1e-6)
   const bottom = Math.max(...original.shapes.filter((shape) => !shape.hidden)
     .map((shape) => { const bounds = oneWireLayoutBounds(shape); return bounds.y + bounds.height }))
   expect(bottom).toBeCloseTo(originalArea.y + originalArea.height - 24, 6)
@@ -1158,10 +1159,13 @@ test('create, draw, bind, validate, generate, reload, and export one-wire projec
   await topologyReview.locator('custom-button[label="Apply layout"]').click()
   await expect(topologyReview).not.toHaveAttribute('data-open')
   await expect.poll(() => page.locator('app-shell').evaluate((element) =>
-    Object.values((element as AppShell).project!.pages).map((page) => page.name))).toContain('One-wire diagram 2')
+    Object.values((element as AppShell).project!.pages).some(page => page.oneWireOverflowOf || page.oneWireInstallationOf))).toBe(true)
   await page.locator('app-shell').evaluate(async (element) => {
     const shell = element as AppShell
-    const key = Object.keys(shell.project!.pages).find((key) => shell.project!.pages[key].name === 'One-wire diagram 2')
+    const key = Object.keys(shell.project!.pages).find((key) => {
+      const page = shell.project!.pages[key]
+      return page.oneWireOverflowOf || page.oneWireInstallationOf
+    })
     if (!key) throw new Error('Missing outgoing-circuit sheet.')
     await shell.loadPage(key)
   })
@@ -1211,7 +1215,7 @@ test('create, draw, bind, validate, generate, reload, and export one-wire projec
   await page.locator('object-pane [data-property-section="supply"] > summary').click()
   const supplyOptions = page.getByRole('radiogroup', { name: 'Supply phase' })
   await expect(supplyOptions.getByRole('radio')).toHaveCount(5)
-  await expect(supplyOptions.getByRole('radio', { name: '3F + N' })).toHaveAttribute('aria-checked', 'true')
+  await expect(supplyOptions.getByRole('radio', { name: 'L1 + N' })).toHaveAttribute('aria-checked', 'true')
   const supplyLayout = await supplyOptions.evaluate((element) => ({
     clientWidth: element.clientWidth,
     scrollWidth: element.scrollWidth

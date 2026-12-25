@@ -153,7 +153,7 @@ export function centralHallPlan(scene: A[0], grid: A[1], position: Point, settin
       return [pt(x, 0), pt(x, q.y), q].map(world)
     }
     circuits.push({ number: total + 1, room: hall, loop: loop.map(world), supply: feed(loop[0], 0), returning: feed(loop.at(-1)!, 1).reverse() })
-    settings = { ...settings, heatSourceRoom: true, autoHeatHall: false }
+    settings = { ...settings, heatSourceRoom: true }
   }
   const reach = (c: LaneCircuit) => Math.max(...c.loop.map(q => fx(q.x)))
   circuits.sort((a, b) => reach(b) - reach(a))

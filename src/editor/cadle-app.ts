@@ -4282,7 +4282,7 @@ export class CadleApp extends LiteElement {
     try {
       this.#document.shapes = [...retainedShapes]
       const safeArea = this.#safeAreaRect()
-      const horizontalInset = Math.min(120, safeArea.width / 4)
+      const horizontalInset = Math.min(24, safeArea.width / 4)
       const railWidth = Math.max(1, safeArea.width - 2 * horizontalInset)
       const railStartX = safeArea.x + (safeArea.width - railWidth) / 2
       const railEndX = railStartX + railWidth
@@ -4334,7 +4334,8 @@ export class CadleApp extends LiteElement {
       const circuitPageIndex = topology ? pageIndex - 1 : pageIndex
       const totalPageCount = layoutPlan.pageCount + (topology ? 1 : 0)
       const electricalSheetNumber = (layoutPageIndex: number) =>
-        oneWireDestinationPageNumber(this.#project, layoutPageIndex, Boolean(topology))
+        oneWireDestinationPageNumber(this.#project, layoutPageIndex, Boolean(topology),
+          this.#project ? oneWireInstallationRootKey(this.#project, this.#pageKey) ?? this.#pageKey : undefined)
       const destinationSheetLabels = this.#oneWireController.destinationSheetLabels(
         layoutPlan.placements,
         electricalSheetNumber
@@ -6946,7 +6947,7 @@ export class CadleApp extends LiteElement {
   #heatingSettingsFrom(data: HeatingData): AutomaticHeatingSettings {
     return { diameterMm: data.diameterMm, spacingMm: data.spacingMm, design: data.design, edgeMm: data.edgeMm,
       connectionMode: data.connectionMode ?? 'ports', roomCircuitCounts: data.roomCircuitCounts, preferredCapacity: data.preferredCapacity, preferredCircuitLengthM: data.preferredCircuitLengthM,
-      allowExtraCircuit: data.allowExtraCircuit ?? true, allowLongerCircuits: data.allowLongerCircuits ?? true, allowWallPassages: data.allowWallPassages ?? true, circuitSpacingMm: data.circuitSpacingMm, shareSmallRooms: data.shareSmallRooms, heatSourceRoom: data.heatSourceRoom, manifoldSide: data.manifoldSide,
+      allowExtraCircuit: data.allowExtraCircuit ?? false, allowLongerCircuits: data.allowLongerCircuits ?? false, allowWallPassages: data.allowWallPassages ?? true, circuitSpacingMm: data.circuitSpacingMm, shareSmallRooms: data.shareSmallRooms, heatSourceRoom: data.heatSourceRoom, autoHeatHall: data.autoHeatHall, manifoldSide: data.manifoldSide,
       capacity: data.capacity ?? Math.max(data.circuits, 12), excludedRoomKeys: data.excludedRoomKeys }
   }
 

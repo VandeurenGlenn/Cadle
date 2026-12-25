@@ -1733,7 +1733,8 @@ export class CadleApp extends LiteElement {
     const layout = paginateOneWireCircuits(this.#document.shapes.filter((shape) => shape.sourceLink?.role !== 'overflow-reference'), this.#safeAreaRect(), nextShapeId)
     if (!layout.fits) return
     const previousChildren = Object.entries(this.#project.pages)
-      .filter(([, page]) => page.oneWireOverflowOf === this.#pageKey)
+      .filter(([, page]) => page.oneWireOverflowOf === this.#pageKey && !page.oneWireInstallationOf &&
+        page.oneWireContinuationIndex === undefined && !/^One-wire diagram \d+$/.test(page.name))
       .sort(([, left], [, right]) => (left.order ?? 0) - (right.order ?? 0))
     if (!layout.changed && (!reconcileChildren || !previousChildren.length)) return
     if (!layout.changed) {
@@ -4669,9 +4670,7 @@ export class CadleApp extends LiteElement {
       breakerCurve: groups[0]?.specification.breakerCurve ?? 'C',
       breakingCapacityA: groups[0]?.specification.breakingCapacityA,
       poles: Math.max(...groups.map((group) => group.specification.poles)),
-      phaseConfiguration: groups.some((group) =>
-        group.specification.phaseConfiguration === 'three-phase' || group.specification.phaseConfiguration === 'L1+L2+L3+N')
-        ? 'three-phase' as const : groups[0]?.specification.phaseConfiguration,
+      phaseConfiguration: groups[0]?.specification.phaseConfiguration,
       manufacturer: groups[0]?.specification.manufacturer ?? 'Schneider Electric',
       neutralPosition: groups[0]?.specification.neutralPosition ?? 'left',
       showPhaseLabel: groups[0]?.specification.showPhaseLabel ?? true,
@@ -5099,7 +5098,8 @@ export class CadleApp extends LiteElement {
     // object-pane input must never wait on IndexedDB before repainting labels.
     const presentationChanged =
       currentPageType === 'onewire' && updateOneWirePresentation
-        ? circuitKeys.map((key) => this.#updateOneWireCircuitPresentation(key, false, false, update.breakingCapacityA === null)).some(Boolean)
+        ? circuitKeys.map((key) => this.#updateOneWireCircuitPresentation(key, false, false,
+          { clearBreakingCapacity: update.breakingCapacityA === null, clearCableFireClass: update.cableFireClass === null })).some(Boolean)
         : false
     if (currentPageType === 'onewire' && updateOneWirePresentation) {
       const resolveSource = this.#oneWireSourceResolver()
@@ -5121,7 +5121,8 @@ export class CadleApp extends LiteElement {
     if (presentationChanged) this.#persist()
   }
 
-  #updateOneWireCircuitPresentation(circuitKey: string, persist = true, recordHistory = true, clearBreakingCapacity = false): boolean {
+  #updateOneWireCircuitPresentation(circuitKey: string, persist = true, recordHistory = true,
+    clear: { clearBreakingCapacity?: boolean; clearCableFireClass?: boolean } = {}): boolean {
     const family = circuitFamilyFromKey(circuitKey)
     const analysis = this.analyzeBindings()
     const groups = family !== circuitKey && !analysis.groups.some(entry => entry.circuitKey === circuitKey)
@@ -5139,7 +5140,7 @@ export class CadleApp extends LiteElement {
     const result = applyOneWireCircuitPresentation({
       shapes: inputs,
       circuitKey: family,
-      clearBreakingCapacity,
+      ...clear,
       stored: this.#activeCircuitSpecifications()?.[circuitKey],
       groupSpecification: group?.specification,
       profile: this.#activeElectricalProfile()

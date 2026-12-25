@@ -181,7 +181,7 @@ export const linkOneWirePageToInstallation = (project: Project, pageKey: string,
   const oldRoot = oneWireInstallationRootKey(project, pageKey)
   if (targetKey !== pageKey && rootKey === pageKey) throw new Error('Een installatie kan niet aan haar eigen vervolgblad worden gekoppeld.')
   const source = project.pages[oldRoot ?? pageKey]
-  const { oneWireInstallationOf, oneWireOverflowOf, ...standalone } = page
+  const { oneWireInstallationOf, oneWireOverflowOf, oneWireContinuationIndex, ...standalone } = page
   const next = targetKey === pageKey
     ? {
         ...standalone,

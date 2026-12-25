@@ -462,7 +462,8 @@ test('defaults circuit breakers to 2P independently of the supply, while preserv
     earthingSystem: 'TT',
     defaultPoles: 4
   })
-  assert.equal(analysis.groups[0].specification.phaseConfiguration, 'three-phase')
+  assert.equal(analysis.groups[0].specification.phaseConfiguration, 'single-phase')
+  assert.equal(analysis.groups[0].specification.cableConductors, 3)
   assert.equal(analysis.groups[0].specification.poles, 2)
   assert.equal(analysis.groups[0].specification.sources.phaseConfiguration, 'project')
   assert.equal(analysis.groups[0].specification.sources.poles, 'suggested')

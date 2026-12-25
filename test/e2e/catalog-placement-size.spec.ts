@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { oneWireSymbolBounds, oneWireSymbolScaleFor } from '../../src/editor/layout/onewire-symbol-nodes.ts'
 import { ONE_WIRE_LAYOUT_VERSION } from '../../src/editor/layout/onewire-layout-plan.ts'
-import { buildKamrailCircuitBundle } from '../../src/editor/layout/onewire-helpers.ts'
+import { buildKamrailCircuitBundle, ONE_WIRE_ROW_COMPONENT_SCALE } from '../../src/editor/layout/onewire-helpers.ts'
 import type { LineShape } from '../../src/editor/model/types.ts'
 
 test('previews and places catalog symbols at the page-specific size without resizing existing objects', async ({ page }) => {
@@ -123,7 +123,7 @@ test('repairs equipment feeds at their SVG outlines, rings or filled dots and pr
     return [{
       device: shape.id, feed: feed.id, bottom,
       mark: shape.name === 'Dishwasher' ? 'ring' : /^(?:Washing machine|Dryer|Electric oven)$/.test(shape.name) ? 'dot' : 'rect',
-      width: 24 * oneWireSymbolScaleFor(shape.path)!
+      width: 24 * (oneWireSymbolScaleFor(shape.path)! * ONE_WIRE_ROW_COMPONENT_SCALE)
     }]
   })
   const legacy = shapes.map((shape) => shape.kind === 'symbol' && shape.sourceLink?.kind === 'device'

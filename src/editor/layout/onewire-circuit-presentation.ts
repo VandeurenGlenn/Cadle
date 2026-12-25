@@ -4,6 +4,7 @@ import { spaceOneWireCircuitAnnotations } from './onewire-annotation-layout.js'
 import { circuitDefaults, defaultHasProtectiveConductor } from '../circuit-defaults.js'
 import {
   breakerCurrentLabel,
+  defaultPhaseForPoles,
   electricalMetadataFromCatalog,
   neutralPositionForManufacturer,
   rcdTypeLabel,
@@ -77,6 +78,7 @@ export const effectiveStandaloneCircuitElectrical = (
   const stored = circuitKey ? (circuitSpecifications[circuitKey] ?? {}) : {}
   const defaults = circuitDefaults(stored.circuitType ?? base.circuitType)
   const cableConductors = stored.cableConductors ?? base.cableConductors ?? defaults.cableConductors
+  const poles = stored.poles ?? base.poles ?? (circuitKey ? defaults.poles : profile?.defaultPoles ?? defaults.poles)
   return {
     ...defaults,
     ...base,
@@ -87,7 +89,7 @@ export const effectiveStandaloneCircuitElectrical = (
     hasProtectiveConductor:
       stored.hasProtectiveConductor ?? base.hasProtectiveConductor ?? defaultHasProtectiveConductor(cableConductors),
     showCableInstallation: stored.showCableInstallation ?? base.showCableInstallation ?? true,
-    phaseConfiguration: stored.phaseConfiguration ?? profile?.phaseConfiguration ?? defaults.phaseConfiguration,
+    phaseConfiguration: stored.phaseConfiguration ?? base.phaseConfiguration ?? defaultPhaseForPoles(poles, profile?.phaseConfiguration),
     manufacturer: stored.manufacturer ?? base.manufacturer ?? 'Schneider Electric',
     neutralPosition:
       stored.neutralPosition ??
@@ -95,7 +97,7 @@ export const effectiveStandaloneCircuitElectrical = (
       neutralPositionForManufacturer(stored.manufacturer ?? base.manufacturer ?? 'Schneider Electric') ??
       'right',
     showPhaseLabel: stored.showPhaseLabel ?? base.showPhaseLabel ?? true,
-    poles: stored.poles ?? base.poles ?? (circuitKey ? defaults.poles : profile?.defaultPoles ?? defaults.poles)
+    poles
   }
 }
 
@@ -143,6 +145,7 @@ export type OneWireCircuitPresentationOptions = {
   circuitKey: string
   stored?: ProjectCircuitSpecification
   clearBreakingCapacity?: boolean
+  clearCableFireClass?: boolean
   groupSpecification?: CircuitSpecification
   profile?: ElectricalProjectProfile
 }
@@ -157,6 +160,7 @@ export const applyOneWireCircuitPresentation = ({
   circuitKey,
   stored = {},
   clearBreakingCapacity,
+  clearCableFireClass,
   groupSpecification,
   profile
 }: OneWireCircuitPresentationOptions): OneWireCircuitPresentationResult => {
@@ -175,7 +179,7 @@ export const applyOneWireCircuitPresentation = ({
       stored.hasProtectiveConductor ??
       baseline?.hasProtectiveConductor ??
       defaultHasProtectiveConductor(cableConductors),
-    cableFireClass: stored.cableFireClass ?? baseline?.cableFireClass,
+    cableFireClass: clearCableFireClass ? undefined : stored.cableFireClass ?? baseline?.cableFireClass,
     cableType: stored.cableType ?? baseline?.cableType ?? defaults.cableType,
     cableInstallation: stored.cableInstallation ?? baseline?.cableInstallation ?? defaults.cableInstallation,
     showCableInstallation: stored.showCableInstallation ?? baseline?.showCableInstallation ?? true,

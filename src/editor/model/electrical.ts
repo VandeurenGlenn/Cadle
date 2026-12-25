@@ -72,6 +72,14 @@ export const phaseConfigurationLabel = (
   return neutralPosition === 'left' ? `N-${active}` : `${active}-N`
 }
 
+export const defaultPhaseForPoles = (
+  poles: number, supply: ElectricalPhaseConfiguration = 'single-phase'
+): ElectricalPhaseConfiguration => {
+  if (poles === 4) return 'L1+L2+L3+N'
+  if (poles === 3) return 'three-phase'
+  return supply === 'L2+N' || supply === 'L3+N' || supply === 'L1+N' ? supply : 'single-phase'
+}
+
 export const neutralPositionForManufacturer = (
   manufacturer: string | undefined
 ): 'left' | 'right' | undefined => {

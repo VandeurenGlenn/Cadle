@@ -1,6 +1,7 @@
 import type { Shape } from '../editor/model/types.js'
 import {
   compareCircuitFamilies,
+  defaultPhaseForPoles,
   defaultManufacturerForDevice,
   electricalMetadataFromCatalog,
   inferCircuitType,
@@ -195,12 +196,14 @@ const suggestedSpecification = (
     types.size > 1 ? 'mixed' : (([...types][0] as ElectricalCircuitType | undefined) ?? 'other')
   const circuitType = explicit.circuitType ?? inferredCircuitType
   const defaults = circuitDefaults(circuitType)
-  const phaseConfiguration = explicit.phaseConfiguration ?? profile?.phaseConfiguration ?? 'single-phase'
+  const poles = explicit.poles ?? defaults.poles
+  const phaseConfiguration = explicit.phaseConfiguration ?? defaultPhaseForPoles(poles, profile?.phaseConfiguration)
   const manufacturer = explicit.manufacturer?.trim() || 'Schneider Electric'
   const neutralPosition = explicit.neutralPosition ?? neutralPositionForManufacturer(manufacturer) ?? 'right'
   const cableConductors =
     explicit.cableConductors ??
-    (phaseConfiguration === 'three-phase' || phaseConfiguration === 'L1+L2+L3+N' ? 5 : defaults.cableConductors)
+    (phaseConfiguration === 'three-phase' && poles === 3 ? 4 :
+      phaseConfiguration === 'three-phase' || phaseConfiguration === 'L1+L2+L3+N' ? 5 : defaults.cableConductors)
   return {
     circuitType,
     breakerCurrentA: explicit.breakerCurrentA ?? defaults.breakerCurrentA,
@@ -212,7 +215,7 @@ const suggestedSpecification = (
     cableType: explicit.cableType ?? defaults.cableType,
     cableInstallation: explicit.cableInstallation ?? defaults.cableInstallation,
     showCableInstallation: explicit.showCableInstallation ?? true,
-    poles: explicit.poles ?? defaults.poles,
+    poles,
     phaseConfiguration,
     manufacturer,
     ...(explicit.productSeries ? { productSeries: explicit.productSeries } : {}),

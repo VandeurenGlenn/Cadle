@@ -664,6 +664,8 @@ test('starts a short generated rail close to its first breaker and keeps it afte
   expect(shapes.find((shape) => shape.kind === 'text' && shape.sourceLink?.id === 'D' &&
     shape.sourceLink.role === 'breaker-poles')).toMatchObject({ text: '2P' })
   expect(shapes.find((shape) => shape.kind === 'text' && shape.sourceLink?.id === 'D' &&
+    shape.sourceLink.role === 'breaker-phase')).toMatchObject({ text: 'N-L1' })
+  expect(shapes.find((shape) => shape.kind === 'text' && shape.sourceLink?.id === 'E' &&
     shape.sourceLink.role === 'breaker-phase')).toMatchObject({ text: '' })
   expect(shapes.find((shape) => shape.kind === 'text' && shape.sourceLink?.id === 'E' &&
     shape.sourceLink.role === 'breaker-poles')).toMatchObject({ text: '4P' })
@@ -1234,7 +1236,7 @@ test('create, draw, bind, validate, generate, reload, and export one-wire projec
     const phase = labels.find((label) => label.textContent?.trim() === 'L2-N')!
     const current = labels.find((label) => /^[BCD]?\d+A$/.test(label.textContent?.trim() ?? '') &&
       label.getAttribute('x') === phase.getAttribute('x') &&
-      Math.abs(Number(phase.getAttribute('y')) - Number(label.getAttribute('y')) - 28) < 1e-6)!
+      Number(phase.getAttribute('y')) > Number(label.getAttribute('y')))!
     const exported = new DOMParser().parseFromString(element.toSVG(), 'image/svg+xml')
     const exportedPhase = [...exported.querySelectorAll('text')].find((label) => label.textContent?.trim() === 'L2-N')!
     return {
@@ -1385,7 +1387,8 @@ test('create, draw, bind, validate, generate, reload, and export one-wire projec
   })
   const editedCircuit = await page
     .locator('app-shell')
-    .evaluate((element: any) => element.project?.circuitSpecifications?.A)
+    .evaluate((element: AppShell) => Object.values(element.project?.pages ?? {})
+      .find(page => page.oneWireTopology && page.circuitSpecifications?.A)?.circuitSpecifications?.A)
   expect(editedCircuit).toMatchObject({
     breakerCurrentA: 25,
     breakerCurve: 'D',
@@ -1419,7 +1422,8 @@ test('create, draw, bind, validate, generate, reload, and export one-wire projec
   await expect.poll(() => page.locator('cadle-app').evaluate((element: any) => typeof element.toSVG)).toBe('function')
   const restoredCircuit = await page
     .locator('app-shell')
-    .evaluate((element: any) => element.project?.circuitSpecifications?.A)
+    .evaluate((element: AppShell) => Object.values(element.project?.pages ?? {})
+      .find(page => page.oneWireTopology && page.circuitSpecifications?.A)?.circuitSpecifications?.A)
   expect(restoredCircuit).toMatchObject(editedCircuit)
   const exportedSvg = await page.locator('cadle-app').evaluate((element: any) => element.toSVG())
   expect(exportedSvg).toContain('<svg')

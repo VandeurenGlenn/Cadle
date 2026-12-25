@@ -335,6 +335,12 @@ export const heatingScheduleTotals = (rows: readonly HeatingScheduleRow[]) => ro
 }), { circuits: 0, areaM2: 0, loopM: 0, supplyM: 0, returnM: 0, totalM: 0, allowanceM: 0, cutM: 0, flowLmin: 0 })
 export const heatingTableSize = (rows: number) => ({ width: 1320, height: 560 + rows * HEATING_TABLE_ROW_HEIGHT })
 
+export const fitHeatingSchedulePage = (shape: RectShape, area: { x: number; y: number; width: number; height: number }): RectShape => {
+  const height = heatingTableSize(shape.heating?.rows?.length ?? 0).height
+  if (area.width < 1320 || area.height < height) return shape
+  return { ...shape, start: { x: area.x, y: area.y }, end: { x: area.x + area.width, y: area.y + height } }
+}
+
 /** One readable A4 schedule per chunk; the editor assigns each overflow chunk its own page. */
 export const createHeatingScheduleTables = (rows: HeatingScheduleRow[], data: HeatingData, nextId: () => string, position: Point): RectShape[] => {
   const maxRows = Math.max(1, Math.floor((1384 - heatingTableSize(0).height) / HEATING_TABLE_ROW_HEIGHT))
@@ -374,7 +380,7 @@ export const presentHeatingTables = (shapes: Shape[], sourceFor?: (key: string) 
     if (!result) return shape
     if (data.kind === 'table') {
       const rows = result.rows.slice(data.rowOffset ?? 0, data.rowLimit ? (data.rowOffset ?? 0) + data.rowLimit : undefined)
-      const height = heatingTableSize(rows.length).height * (Math.abs(shape.end.x - shape.start.x) / 1320)
+      const height = heatingTableSize(rows.length).height * Math.min(1, Math.abs(shape.end.x - shape.start.x) / 1320)
       return { ...shape, end: { ...shape.end, y: shape.start.y + height }, heating: { ...data, rows, audit: result.audit, design: (data.sourcePageKey ? sourceFor?.(data.sourcePageKey) : shapes)?.find((s) => s.heating?.kind === 'manifold')?.heating?.design ?? data.design } }
     }
     return { ...shape, heating: { ...data, ...(data.kind === 'manifold' ? { audit: result.audit, rows: result.rows,
@@ -385,28 +391,39 @@ export const presentHeatingTables = (shapes: Shape[], sourceFor?: (key: string) 
 
 const heatingTableMarkup = (shape: RectShape): string => {
   const data = shape.heating!, b = heatingBounds(shape), rows = data.rows ?? []
-  const natural = heatingTableSize(rows.length), factor = b.width / natural.width
-  const xs = [12, 90, 350, 460, 590, 760, 930, 1100]
-  const cell = (column: number, y: number, text: string, bold = false) => `<text x="${xs[column]}" y="${y}" font-weight="${bold ? 600 : 400}">${escape(text)}</text>`
+  const natural = heatingTableSize(rows.length), factor = Math.min(1, b.width / natural.width)
+  const width = b.width / factor
+  const xs = [16, width * .075, width * .33, width * .43, width * .56, width * .67, width * .78, width * .89, width - 16]
+  const cell = (column: number, y: number, text: string, bold = false) => {
+    const rightAligned = column >= 2, x = rightAligned ? xs[column + 1] - 12 : xs[column]
+    const maxWidth = xs[column + 1] - xs[column] - 18
+    const fit = text.length * 22 * .68 > maxWidth ? ` textLength="${maxWidth}" lengthAdjust="spacingAndGlyphs"` : ''
+    return `<text x="${x}" y="${y}"${rightAligned ? ' text-anchor="end"' : ''}${fit} font-weight="${bold ? 600 : 400}">${escape(text)}</text>`
+  }
   const number = (n: number, digits = 1) => n.toLocaleString('nl-BE', { maximumFractionDigits: digits })
   const limits = heatingDesignLimits(data.diameterMm, data.design), audit = data.audit
   const status = `CONCEPT · ${audit?.errors ?? 0} fouten · ${audit?.reviews ?? 0} te controleren punten`
-  let content = `<rect width="${natural.width}" height="${natural.height}" fill="white" stroke="#000" stroke-width="1"/>`
-  content += `<text x="12" y="28" font-size="23" font-weight="600">Kringen vloerverwarming</text><text x="12" y="53" font-size="18" font-weight="600">${escape(status)}</text>`
-  content += ['Kring', 'Ruimte', 'Buis Ø', 'h.o.h.', 'Lus (m)', 'Aansl. (m)', 'Knip (m)', 'Debiet l/min'].map((v, i) => cell(i, 82, v, true)).join('')
+  let content = `<rect width="${width}" height="${natural.height}" fill="white" stroke="#b8bec5" stroke-width="1"/>`
+  content += `<text x="16" y="30" font-size="25" font-weight="700">Kringen vloerverwarming</text><text x="16" y="54" font-size="17" font-weight="600" fill="#59636e">${escape(status)}</text>`
+  content += `<rect x="0" y="62" width="${width}" height="31" fill="#edf0f2"/>`
+  content += ['Kring', 'Ruimte', 'Buis Ø', 'h.o.h.', 'Lus (m)', 'Aansl. (m)', 'Knip (m)', 'Debiet l/min'].map((v, i) => cell(i, 83, v, true)).join('')
   rows.forEach((row, index) => {
     const y = 112 + index * HEATING_TABLE_ROW_HEIGHT
-    content += `<g class="heating-schedule-row" data-circuit-id="${escape(row.id)}"><path d="M 0 ${y - 23} H ${natural.width}" stroke="#ddd" stroke-width="1"/>`
-    content += [row.id, wrapPaperText(row.room, 19, 248)[0] ?? '', `${number(row.diameterMm)} mm`, `${row.spacingMinMm && row.spacingMaxMm && Math.abs(row.spacingMinMm - row.spacingMaxMm) > .1 ? `${number(row.spacingMinMm)}–${number(row.spacingMaxMm)}` : number(row.spacingMaxMm ?? row.spacingMm)} mm`, number(row.loopM),
+    content += `<g class="heating-schedule-row" data-circuit-id="${escape(row.id)}"><title>${escape(row.room)}</title>${index % 2 ? `<rect y="${y - 19}" width="${width}" height="${HEATING_TABLE_ROW_HEIGHT}" fill="#f7f8f9"/>` : ''}<path d="M 0 ${y - 19} H ${width}" stroke="#d9dde1" stroke-width="1"/>`
+    const roomLines = wrapPaperText(row.room, 22, xs[2] - xs[1] - 18)
+    const room = roomLines.length > 1 ? `${roomLines[0]}…` : roomLines[0] ?? ''
+    content += [row.id, room, `${number(row.diameterMm)} mm`, `${row.spacingMinMm && row.spacingMaxMm && Math.abs(row.spacingMinMm - row.spacingMaxMm) > .1 ? `${number(row.spacingMinMm)}–${number(row.spacingMaxMm)}` : number(row.spacingMaxMm ?? row.spacingMm)} mm`, number(row.loopM),
       number(row.supplyM + row.returnM), number(row.cutM ?? row.totalM), `${number(row.flowLmin, 2)}${row.flowEstimated !== false ? '*' : ''}`].map((v, i) => cell(i, y, v)).join('')
     const checks = row.checkMessages ?? [], h = row.hydraulics, floor = row.floor
     const pressure = h ? `Δp buis ${number(h.pipeKpa, 2)} + lokaal ${number(h.localKpa, 2)} + verdeler ${h.manifoldKpa === undefined ? '?' : number(h.manifoldKpa, 2)} = ${number(h.totalKpa, 2)} kPa${h.complete ? '' : ' (gedeeltelijk)'} · extra smoren ${number(h.balanceKpa ?? 0, 2)} kPa · v ${number(h.velocityMs, 2)} m/s` : 'Drukverlies: geldige buiswanddikte en watertemperatuur nodig.'
-    content += `<text x="90" y="${y + 19}" font-size="15">${escape(wrapPaperText(pressure, 15, natural.width - 130)[0] ?? '')}</text>`
+    content += `<text x="${xs[1]}" y="${y + 19}" font-size="16" fill="#59636e"><title>${escape(pressure)}</title>${escape(wrapPaperText(pressure, 16, width - xs[1] - 16)[0] ?? '')}</text>`
     const thermal = floor ? `Vraag ${floor.demandWm2 === undefined ? '—' : number(floor.demandWm2)} W/m² · vloer nodig ${floor.requiredSurfaceC === undefined ? '—' : number(floor.requiredSurfaceC)} °C · 1D-bovengrens ${floor.upperBoundWm2 === undefined ? '—' : number(floor.upperBoundWm2)} W/m² · fabrikant ${floor.systemOutputWm2 === undefined ? '—' : number(floor.systemOutputWm2)} W/m²` : 'Vloeropbouw nog invullen.'
-    content += `<text x="90" y="${y + 37}" font-size="15">${escape(wrapPaperText(checks.length ? `${checks[0]}${checks.length > 1 ? ` (+${checks.length - 1})` : ''}` : thermal, 15, natural.width - 110)[0] ?? '')}</text></g>`
+    const detail = checks.length ? `${checks[0]}${checks.length > 1 ? ` (+${checks.length - 1})` : ''}` : thermal
+    content += `<text x="${xs[1]}" y="${y + 37}" font-size="16" fill="#59636e"><title>${escape(detail)}</title>${escape(wrapPaperText(detail, 16, width - xs[1] - 16)[0] ?? '')}</text></g>`
   })
   const y = 116 + rows.length * HEATING_TABLE_ROW_HEIGHT
   const totals = heatingScheduleTotals(rows)
+  content += `<rect y="${y - 19}" width="${width}" height="31" fill="#edf0f2"/>`
   content += cell(0, y, 'Subtotaal', true) + cell(4, y, number(totals.loopM), true) + cell(5, y, number(totals.supplyM + totals.returnM), true)
     + cell(6, y, number(totals.cutM), true) + cell(7, y, number(totals.flowLmin, 2), true)
   const floor = rows[0]?.floor, worst = Math.max(0, ...rows.map((r) => r.hydraulics?.totalKpa ?? 0))
@@ -425,8 +442,11 @@ const heatingTableMarkup = (shape: RectShape): string => {
       ? 'Open uiteinden bij de verdelerpositie; meters tot deze uiteinden. Verdeleraansluitingen ontbreken nog. Productwaarden en inregeling verifiëren.'
       : 'Markeringen: geometriefouten en muurdoorvoeren. Warmteverlies, productwaarden, constructie, inregeling en volledige controlelijst verifiëren.'
   ]
-  content += notes.flatMap((note) => wrapPaperText(note, 17, natural.width - 24)).map((note, i) => `<text x="12" y="${y + 28 + i * 20}" font-size="17">${escape(note)} </text>`).join('')
-  return `<g class="shape heating-shape heating-table" data-shape-id="${escape(shape.id)}" transform="translate(${b.x} ${b.y}) scale(${factor})" fill="#111" font-family="Segoe UI, Arial, sans-serif" font-size="19">${content}</g>`
+  const columns = width >= 1800 ? [notes.slice(0, 6), notes.slice(6)] : [notes]
+  const columnWidth = (width - 32) / columns.length
+  content += columns.map((column, index) => column.flatMap((note) => wrapPaperText(note, 17, columnWidth - 16))
+    .map((note, i) => `<text x="${16 + index * columnWidth}" y="${y + 36 + i * 20}" font-size="17" fill="#414b55">${escape(note)} </text>`).join('')).join('')
+  return `<g class="shape heating-shape heating-table" data-shape-id="${escape(shape.id)}" transform="translate(${b.x} ${b.y}) scale(${factor})" fill="#111" font-family="Segoe UI, Arial, sans-serif" font-size="22">${content}</g>`
 }
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]!)

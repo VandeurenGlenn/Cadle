@@ -2,7 +2,7 @@ import { uiText } from '../preferences/language.js'
 import type { PaperPresetConfig } from './constants.js'
 import { PAPER_WORLD_UNITS_PER_MM } from './constants.js'
 import { DEFAULT_DRAWING_SCALE, isDrawingScale, drawingUnitsForMetres, rescaleGroundPlan, scaleGroundPlanGeometry, type DrawingScale } from './layout/drawing-scale.js'
-import { createHeatingPipe, heatingAnchors, heatingDefaults, heatingManifoldSize, heatingMarkup, heatingScheduleCSV, heatingRoomScope, presentHeatingTables, type HeatingData } from './heating-plan.js'
+import { createHeatingPipe, fitHeatingSchedulePage, heatingAnchors, heatingDefaults, heatingManifoldSize, heatingMarkup, heatingScheduleCSV, heatingRoomScope, presentHeatingTables, type HeatingData } from './heating-plan.js'
 import { heatingObstacleBounds } from './heating-openings.js'
 import { cleanStairRoute, createStairRoute, snapStairRoutePoint, stairRouteError } from './model/stair-route.js'
 import { isStairVariant } from './model/stair-geometry.js'
@@ -1421,7 +1421,7 @@ export class CadleApp extends LiteElement {
 
     const restoredState = nativeStateForProjectPage(this.#project, this.#pageKey)
     if (restoredState) {
-      this.#applyPersistedState(restoredState, false)
+      this.#applyPersistedState(restoredState, false, true)
       this.#publishRecoveryPoints()
       return
     }
@@ -1545,7 +1545,7 @@ export class CadleApp extends LiteElement {
     return createOneWireSourceResolver(families, pages, this.#pageKey)
   }
 
-  #applyPersistedState(parsed: Partial<NativeDocumentState>, migrateLayout = true): boolean {
+  #applyPersistedState(parsed: Partial<NativeDocumentState>, migrateLayout = true, persistScheduleMigration = migrateLayout): boolean {
     let migrationComplete = true
     let dimensionsChanged = false
     this.#resetPageState()
@@ -1587,6 +1587,17 @@ export class CadleApp extends LiteElement {
     // Legacy viewport extents must not shrink the physical sheet or put its title block over the drawing.
     this.#worldWidth = target.width
     this.#worldHeight = target.height
+    const table = this.#document.shapes[0]
+    if (this.#project?.pages?.[this.#pageKey]?.heatingScheduleOf &&
+        this.#document.shapes.length === 1 && table?.kind === 'rect' && table.heating?.automatic &&
+        table.heating.kind === 'table' && table.start.x === 80 && table.start.y === 80 &&
+        table.end.x - table.start.x === 1320) {
+      const fitted = fitHeatingSchedulePage(table, this.#safeAreaRect())
+      if (fitted !== table) {
+        this.#document.shapes = [fitted]
+        if (persistScheduleMigration) this.#documentSizeMigrated = true
+      }
+    }
     this.#drawingScale = pageType === 'groundplan'
       ? isDrawingScale(parsed.drawingScale) ? parsed.drawingScale : DEFAULT_DRAWING_SCALE
       : null
@@ -7119,7 +7130,9 @@ export class CadleApp extends LiteElement {
       const firstOrder = Math.max(0, ...Object.values(this.#project.pages).map((page) => page.order ?? 0)) + 1
       if (result.tableOnSeparatePage) for (const [index, table] of tables.entries()) {
         const key = (oldTables[index]?.[0] ?? crypto.randomUUID()) as UUID
-        const state = { ...this.#nativeDocumentState(), shapes: [table], paperPreset: 'a4-landscape', printMargin: 10, worldWidth: 2376, worldHeight: 1680 }
+        const area = safeAreaRect(PAPER_PRESETS['a4-landscape'], 10, 2376, 1680)
+        const fitted = table.kind === 'rect' ? fitHeatingSchedulePage(table, area) : table
+        const state = { ...this.#nativeDocumentState(), shapes: [fitted], paperPreset: 'a4-landscape', printMargin: 10, worldWidth: 2376, worldHeight: 1680 }
         this.#project.pages[key] = { creationTime: oldTables[index]?.[1].creationTime ?? Date.now(),
           name: `Kringentabel vloerverwarming${tables.length > 1 ? ` ${index + 1}/${tables.length}` : ''}`, pageType: 'groundplan', heatingScheduleOf: pageKey,
           order: oldTables[index]?.[1].order ?? firstOrder + index,

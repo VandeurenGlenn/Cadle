@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { checkHeatingPlan, sanitizeHeatingAudit } from '../src/editor/heating-checks.ts'
-import { createHeatingPipe, heatingDefaults, heatingSchedule, heatingScheduleCSV, heatingMarkup, presentHeatingTables, heatingTableSize, createHeatingScheduleTables } from '../src/editor/heating-plan.ts'
+import { createHeatingPipe, fitHeatingSchedulePage, heatingDefaults, heatingSchedule, heatingScheduleCSV, heatingMarkup, presentHeatingTables, heatingTableSize, createHeatingScheduleTables } from '../src/editor/heating-plan.ts'
 import { heatingPipeGeometry } from '../src/editor/heating-geometry.ts'
 import { generateAutomaticHeatingPlan, openHeatingTurns, softenHeatingJogs } from '../src/editor/automatic-heating-plan.ts'
 import { updateSelectionProperties } from '../src/editor/interaction/selection-properties.ts'
@@ -274,6 +274,26 @@ test('paginates 24 existing circuits over readable A4 tables without losing rows
     assert.deepEqual(live.heating!.rows!.map((r) => r.id), table.heating!.rows!.map((r) => r.id))
     assert.equal(live.end.y, table.end.y)
   }
+})
+
+test('fits a standalone schedule to the page without stretching its rows or changing the source', () => {
+  const pipes = Array.from({ length: 12 }, (_, i) => pipe(`VV${String(i + 1).padStart(2, '0')}`,
+    [{ x: 400, y: 400 + i * 20 }, { x: 800, y: 400 + i * 20 }]))
+  const [table] = createHeatingScheduleTables(heatingSchedule(pipes), heatingDefaults('table'), () => 'table', { x: 80, y: 80 })
+  const before = structuredClone(table)
+  const fitted = fitHeatingSchedulePage(table, { x: 80, y: 80, width: 2216, height: 1384 })
+  assert.deepEqual(table, before)
+  assert.equal(fitted.end.x - fitted.start.x, 2216)
+  assert.equal(fitted.end.y - fitted.start.y, heatingTableSize(12).height)
+  fitted.heating!.sourcePageKey = 'plan'
+  const live = presentHeatingTables([fitted], () => pipes)[0] as RectShape
+  assert.equal(live.end.y, fitted.end.y)
+  assert.equal(live.heating!.rows!.length, 12)
+  const markup = heatingMarkup(live)
+  assert.match(markup, /width="2216"/)
+  assert.match(markup, /Kniplengte/)
+  assert.match(markup, /Richtdebiet/)
+  assert.equal(fitHeatingSchedulePage(table, { x: 0, y: 0, width: 1000, height: 1000 }), table)
 })
 
 test('does not report a missing automatic circuit as an empty successful design', () => {

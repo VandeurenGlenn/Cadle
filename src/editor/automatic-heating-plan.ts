@@ -1,6 +1,6 @@
 import { HEATING_PLANNING_SLICE_MS, HeatingPlanningPaused } from './heating-planning-session.js'
 import { describeHeatingPlan, HeatingPlanningFailure, type HeatingPlanningDiagnostic } from './heating-diagnostics.js'
-import type { Point, RectShape, Shape } from './model/types.js'
+import type { LineShape, Point, RectShape, Shape } from './model/types.js'
 import { drawingLengthMetres, drawingUnitsForMetres, type DrawingScale } from './layout/drawing-scale.js'
 import { createHeatingPipe, createHeatingScheduleTables, heatingDefaults, heatingManifoldSize, heatingSchedule, heatingRoomScope, combineHeatingPatterns, sanitizeHeatingCircuitSpacing, heatingTableSize, HEATING_TABLE_ROW_HEIGHT, type HeatingScheduleRow } from './heating-plan.js'
 import { buildHeatingGrid, heatingCurveWallConflict, heatingRasterTangentConflict, heatingSourceRoom, heatingWallAllowed, routeHeating, simplifyHeatingPath, heatingRouteCorridor, heatingSharedDoors, segmentDistance, type HeatingGrid } from './heating-routing.js'
@@ -966,7 +966,7 @@ export const planHeatingCircuits = (grid: HeatingGrid, settings: AutomaticHeatin
   return { jobs: combined, occupied, initialFieldCount, combiningFinished }
 }
 
-export type AutomaticHeatingResult = { shapes: RectShape[]; rows: HeatingScheduleRow[]; tableOnSeparatePage: boolean; wallCrossings: number }
+export type AutomaticHeatingResult = { shapes: RectShape[]; rows: HeatingScheduleRow[]; tableOnSeparatePage: boolean; wallCrossings: number; manifoldShiftMm?: number }
 type HeatingRetry = { lengthPass: number; mergeVariant: number }
 
 /** Extra capacity is available during allocation; it is not held back until
@@ -1100,14 +1100,53 @@ const generateHeatingAttempt = (scene: readonly Shape[], position: Point, settin
     !Object.keys(settings.circuitSpacingMm ?? {}).length && !budget.roomTargets?.size &&
     settings.allowWallPassages !== false && budget.plannedPassages?.length) {
     const checkpoint = () => checkHeatingDeadline(budget)
-    // If the first windings fail coverage, keep the same lane order but
-    // try tighter centre turns, still using the original length limit.
-    for (const preferTurns of [false, true]) {
-      const lanes = heatingDoorLanes(scene, template, position, settings, scale, budget.plannedPassages, checkpoint, preferTurns)
-      if (!lanes) break
-      budget.onProgress?.({ phase: 'checks', circuits: lanes.length })
-      const result = finishHeatingLanes(scene, template, position, settings, scale, nextId, pageArea, lanes, budget.plannedPassages, checkpoint)
-      if (result) return publishLanes(result)
+    const tryLanes = (anchor: Point) => {
+      for (const preferTurns of [false, true]) {
+        const lanes = heatingDoorLanes(scene, template, anchor, settings, scale, budget.plannedPassages!, checkpoint, preferTurns)
+        if (!lanes) break
+        budget.onProgress?.({ phase: 'checks', circuits: lanes.length })
+        const result = finishHeatingLanes(scene, template, anchor, settings, scale, nextId, pageArea, lanes, budget.plannedPassages!, checkpoint)
+        if (result) return result
+      }
+    }
+    const exact = tryLanes(position)
+    if (exact) return publishLanes(exact)
+    // On first placement, a little extra room between the collector and the
+    // doorway can make room for the first R80 bends of the complete bundle.
+    // Never move an installed collector or put it across a partition.
+    if (sourceRegion && !budget.existingManifold && !settings.heatSourceRoom &&
+      template.room[template.index(position)] === sourceRegion.id) {
+      const { width, height } = automaticManifoldSize(settings.capacity, scale, template.step)
+      const obstacles = heatingObstacleBounds(scene, shapeBounds, scale)
+      const walls = scene.filter((shape): shape is LineShape => shape.kind === 'wall' && !shape.hidden)
+      for (const mm of [100, 200]) {
+        const delta = drawingUnitsForMetres(mm / 1000, scale)
+        for (const anchor of [{ x: position.x, y: position.y + delta },
+          { x: position.x - delta, y: position.y }, { x: position.x + delta, y: position.y },
+          { x: position.x, y: position.y - delta }]) {
+          checkpoint()
+          if (template.room[template.index(anchor)] !== sourceRegion.id) continue
+          // Check the swept footprint against the drawn walls, not the
+          // routing raster, which adds tube and cell clearance.
+          const x0 = Math.min(position.x, anchor.x), y0 = Math.min(position.y, anchor.y)
+          const x1 = Math.max(position.x, anchor.x) + width, y1 = Math.max(position.y, anchor.y) + height
+          if (obstacles.some(b => x0 < b.x + b.width && x1 > b.x && y0 < b.y + b.height && y1 > b.y)) continue
+          if (walls.some(wall => {
+            const half = (wall.strokeWidth ?? 6) / 2
+            // Clip the wall's centreline against the footprint plus half its thickness.
+            let first = 0, last = 1
+            for (const [axis, low, high] of [['x', x0 - half, x1 + half], ['y', y0 - half, y1 + half]] as const) {
+              const start = wall.start[axis], delta = wall.end[axis] - start
+              if (!delta) { if (start <= low || start >= high) return false; continue }
+              const a = (low - start) / delta, b = (high - start) / delta
+              first = Math.max(first, Math.min(a, b)); last = Math.min(last, Math.max(a, b))
+            }
+            return first < last
+          })) continue
+          const result = tryLanes(anchor)
+          if (result) return publishLanes({ ...result, manifoldShiftMm: mm })
+        }
+      }
     }
   }
   const outward = settings.manifoldSide === 'top' ? -1 : 1

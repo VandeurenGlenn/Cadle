@@ -4,6 +4,8 @@ import Storage from '@leofcoin/storage'
 import type { PDFImporter } from '../elements/pdf-importer.js'
 import { Project, ProjectInput, type PageType, UUID } from '../types.js'
 import { safeExportName } from '../helpers/export-name.js'
+import { parseImportedProject } from '../data/project-import.js'
+import { downloadTextFile } from '../editor/export/downloads.js'
 
 export const decoder = new TextDecoder()
 
@@ -134,50 +136,41 @@ export const share = () => {
   cadleShell.openProjectShareDialog()
 }
 
-export const importProjectPayload = async (payload: Project & { projectKey?: string }) => {
-  const projectKey = payload.projectKey
-  if (!projectKey || !payload.name || !payload.pages || typeof payload.pages !== 'object') {
-    throw new Error('Invalid Cadle project payload')
-  }
-  const project = { ...payload }
-  delete project.projectKey
+export const importProjectPayload = async (payload: unknown) => {
+  const { projectKey, ...project } = parseImportedProject(payload)
+  // An old autosave must not overwrite the newly imported copy.
+  if (cadleShell.projectKey === projectKey) await cadleShell.savePage()
   if (await projectDataStore.has(projectKey)) {
     const overwrite = confirm(uiText(`“${project.name}” already exists. Replace it?`, `“${project.name}” bestaat al. Wil je het overschrijven?`))
     if (!overwrite) return false
   }
-  await projectDataStore.put(projectKey, JSON.stringify(project))
+  await setProjectData(projectKey as UUID, project)
   await projectStore.put(projectKey, project.name)
-  projectSaved(projectKey)
   cadleShell.projects = await getProjects()
+  if (cadleShell.projectKey === projectKey) await cadleShell.loadProject(projectKey as UUID, project.name)
   return true
 }
 
 export const upload = async () => {
   const input = document.createElement('input')
+  input.accept = 'application/json,.json'
   input.type = 'file'
   input.addEventListener(
     'change',
-    () => {
-      const fr = new FileReader()
-
-      fr.onload = async (e) => {
-        const payload = e.target?.result
-        if (typeof payload !== 'string') return
-        let result: Project & { projectKey?: string }
-        try {
-          result = JSON.parse(payload) as Project & { projectKey?: string }
-        } catch {
-          globalThis.alert(uiText('This file is not a valid Cadle project.', 'Dit bestand is geen geldig Cadle-project.'))
-          return
-        }
-        if (!result.projectKey || !result.name || !result.pages || typeof result.pages !== 'object') {
-          globalThis.alert(uiText('This Cadle project is incomplete or damaged.', 'Dit Cadle-project is onvolledig of beschadigd.'))
-          return
-        }
-        await importProjectPayload(result)
+    async () => {
+      const file = input.files?.[0]
+      if (!file) return
+      let project
+      try { project = parseImportedProject(JSON.parse(await file.text())) }
+      catch {
+        globalThis.alert(uiText('This file is not a valid Cadle project.', 'Dit bestand is geen geldig Cadle-project.'))
+        return
       }
-
-      fr.readAsText(input.files[0])
+      try { await importProjectPayload(project) }
+      catch (error) {
+        console.error('Project import failed', error)
+        globalThis.alert(uiText('Could not save the imported project.', 'Het geïmporteerde project kon niet worden opgeslagen.'))
+      }
     },
     { once: true }
   )
@@ -185,21 +178,16 @@ export const upload = async () => {
 }
 
 export const download = async () => {
-  await cadleShell.savePage()
-  const projectName = safeExportName(cadleShell.project.name)
-  const exported = await cadleShell.exportProjectPdf(`${projectName}.pdf`)
-  if (!exported) return
-
-  const projectData = { ...cadleShell.project, projectKey: cadleShell.projectKey }
-  const blob = new Blob([JSON.stringify(projectData, null, 2)], {
-    type: 'application/json'
-  })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${projectName}-${cadleShell.projectKey}.json`
-  a.click()
-  URL.revokeObjectURL(url)
+  const projectKey = cadleShell.projectKey
+  if (!projectKey) return
+  try {
+    await cadleShell.savePage()
+    const project = await getProjectData(projectKey)
+    downloadTextFile(`${safeExportName(project.name)}-${projectKey}.json`, JSON.stringify({ ...project, projectKey }, null, 2), 'application/json')
+  } catch (error) {
+    console.error('Project download failed', error)
+    globalThis.alert(uiText('Could not download the project. Check that the drawing was saved and try again.', 'Het project kon niet worden gedownload. Controleer of de tekening is bewaard en probeer opnieuw.'))
+  }
 }
 
 export const importPlan = async () => {

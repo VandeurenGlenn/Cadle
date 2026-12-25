@@ -22,8 +22,8 @@ test('Cadle: twelve connected counterflow spirals with R80 wall lanes, independe
   const project = JSON.parse(readFileSync(new URL('./fixtures/heating-cadle-project.json', import.meta.url), 'utf8'))
   const design = { maxCircuitLengthM: 101, allowanceM: 2, minBendRadiusMm: 80 }
   let originalRight = 0
-  const cases = [{}, { dx: 73.25, dy: -31.5 }, { shift: 8 }, { widen: 8 }, { defaults: true }]
-  for (const { dx = 0, dy = 0, shift = 0, widen = 0, defaults = false } of cases) {
+  const cases = [{}, { dx: 73.25, dy: -31.5 }, { shift: 8 }, { widen: 8 }, { defaults: true }, { defaults: true, tighter: true }]
+  for (const { dx = 0, dy = 0, shift = 0, widen = 0, defaults = false, tighter = false } of cases) {
     const scene = sanitizeShapes(project.shapes).map(s => translateShape(s, dx, dy))
     // Move just the left face of the cupboard partition and its adjoining
     // wall end. Both near spirals must expand, not merely translate.
@@ -32,8 +32,9 @@ test('Cadle: twelve connected counterflow spirals with R80 wall lanes, independe
     }
     assert.ok(!scene.some(s => s.heating?.kind === 'pipe' || s.heating?.kind === 'manifold'))
     const source = { x: 744 + dx + shift, y: 592 + dy }
+    const requested = tighter ? { ...source, y: source.y - 8 } : source
     let id = 0
-    const { shapes } = generateAutomaticHeatingPlan(scene, source, {
+    const { shapes, manifoldShiftMm } = generateAutomaticHeatingPlan(scene, requested, {
       diameterMm: 16, spacingMm: 100, edgeMm: 120, capacity: 12, design: defaults ? undefined : design, connectionMode: 'ports',
       manifoldSide: 'auto', shareSmallRooms: false, heatSourceRoom: false, autoHeatHall: true, allowWallPassages: true,
       allowExtraCircuit: false, allowLongerCircuits: false, requireSpiral: true
@@ -51,6 +52,7 @@ test('Cadle: twelve connected counterflow spirals with R80 wall lanes, independe
     }
     const manifold = shapes.find(s => s.heating?.kind === 'manifold')!
     assert.deepEqual(manifold.start, source)
+    assert.equal(manifoldShiftMm, tighter ? 100 : undefined)
     assert.equal(manifold.heating!.wallPassages, 1)
     assert.equal(manifold.heating!.connectionMode, 'ports')
     assert.equal(new Set(manifold.heating!.points!.map(p => `${p.x},${p.y}`)).size, 24)

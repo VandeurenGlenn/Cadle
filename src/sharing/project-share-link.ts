@@ -1,6 +1,6 @@
-import type { Project } from '../types.js'
+import { parseImportedProject, type ImportedProject } from '../data/project-import.js'
 
-export type SharedProject = Project & { projectKey: string }
+export type SharedProject = ImportedProject
 export type ProjectShareLink = { hash: string; key: string }
 
 const encode = (bytes: Uint8Array) =>
@@ -45,17 +45,5 @@ export const decryptSharedProject = async (content: Uint8Array, encodedKey: stri
   if (rawKey.length !== 32) throw new Error('Invalid share key')
   const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt'])
   const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: content.slice(0, 12) }, key, content.slice(12))
-  const project: unknown = JSON.parse(new TextDecoder().decode(plaintext))
-  if (!project || typeof project !== 'object' || Array.isArray(project)) throw new Error('Invalid shared project')
-  const candidate = project as Partial<SharedProject>
-  if (typeof candidate.projectKey !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(candidate.projectKey) || typeof candidate.name !== 'string' ||
-      !candidate.name || !candidate.pages || typeof candidate.pages !== 'object' || Array.isArray(candidate.pages) ||
-      Object.keys(candidate.pages).length === 0) throw new Error('Invalid shared project')
-  for (const page of Object.values(candidate.pages)) {
-    if (!page || typeof page !== 'object' || typeof page.name !== 'string' ||
-        !page.schema || typeof page.schema.version !== 'string' || !Array.isArray(page.schema.objects)) {
-      throw new Error('Invalid shared project page')
-    }
-  }
-  return candidate as SharedProject
+  return parseImportedProject(JSON.parse(new TextDecoder().decode(plaintext)))
 }

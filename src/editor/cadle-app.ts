@@ -346,6 +346,7 @@ export class CadleApp extends LiteElement {
   #automaticHeatingAbort: AbortController | null = null
   #automaticHeatingProgress: HeatingPlanningProgress | null = null
   #automaticHeatingError: string | null = null
+  #automaticHeatingNotice: string | null = null
   #automaticHeatingDiagnostic: HeatingPlanningDiagnostic | null = null
   #heatingDiagnosticRoom: string | null = null
   #automaticHeatingRetry: { point: Point; settings: AutomaticHeatingSettings; onlyRoom?: string; onlyCircuitId?: string } | null = null
@@ -1691,6 +1692,7 @@ export class CadleApp extends LiteElement {
     this.#automaticHeatingDiagnostic = null
     this.#heatingDiagnosticRoom = null
     this.#automaticHeatingError = null
+    this.#automaticHeatingNotice = null
     this.#automaticHeatingRetry = null
     this.#automaticHeatingSettings = null
     this.#automaticHeatingBusy = false
@@ -5811,8 +5813,15 @@ export class CadleApp extends LiteElement {
               <span>${this.#automaticHeatingError}</span>
               ${this.#automaticHeatingRetry ? html`<button type="button" @click=${() => { const retry = this.#automaticHeatingRetry!; void this.#generateHeatingAt(retry.point, retry.settings, retry.onlyRoom, retry.onlyCircuitId) }}>${uiText('Try again', 'Opnieuw proberen')}</button>` : ''}
               ${this.#automaticHeatingRetry ? html`<button type="button" @click=${() => this.#configureHeatingPlacement(true)}>${uiText('Adjust settings', 'Instellingen aanpassen')}</button>` : ''}
+              ${this.#automaticHeatingRetry && !this.#automaticHeatingRetry.onlyRoom && !this.#automaticHeatingRetry.onlyCircuitId &&
+                !this.#document.shapes.some(s => s.heating?.kind === 'manifold' && s.heating.automatic) ? html`
+                <button type="button" @click=${() => this.startAutomaticHeatingPlan(this.#automaticHeatingRetry!.settings)}>${uiText('Choose another position', 'Andere plek kiezen')}</button>` : ''}
               <button type="button" @click=${() => { this.#automaticHeatingError = null; this.#automaticHeatingDiagnostic = null; this.#heatingDiagnosticRoom = null; this.#automaticHeatingRetry = null; this.#render() }}>${uiText('Close', 'Sluiten')}</button>
               ${this.#heatingDiagnosticTemplate()}
+            </div>` : ''}
+            ${this.#automaticHeatingNotice ? html`<div class="heating-planner-status heating-planner-notice" role="status">
+              <span>${this.#automaticHeatingNotice}</span>
+              <button type="button" @click=${() => { this.#automaticHeatingNotice = null; this.#render() }}>${uiText('Close', 'Sluiten')}</button>
             </div>` : ''}
             ${heatingAudit && !this.#automaticHeatingSettings && !this.#automaticHeatingBusy && !this.#heatingPipeReplacement && !this.readOnly ? html`<button type="button" class="heating-quality-status"
               @click=${() => { this.#document.selectedId = heatingManifold!.id; this.#document.selectedIds = new Set([heatingManifold!.id]); this.#render() }}>
@@ -6959,6 +6968,7 @@ export class CadleApp extends LiteElement {
     this.#automaticHeatingDiagnostic = null
     this.#heatingDiagnosticRoom = null
     this.#automaticHeatingError = null
+    this.#automaticHeatingNotice = null
     this.#automaticHeatingRetry = null
     this.#automaticHeatingSettings = { allowExtraCircuit: false, allowLongerCircuits: false, allowWallPassages: true, connectionMode: 'ports', shareSmallRooms: false, heatSourceRoom: false, manifoldSide: 'auto', ...settings }
     this.#activateTool('heating-manifold')
@@ -7042,6 +7052,7 @@ export class CadleApp extends LiteElement {
     this.#automaticHeatingDiagnostic = null
     this.#heatingDiagnosticRoom = null
     this.#automaticHeatingError = null
+    this.#automaticHeatingNotice = null
     this.#automaticHeatingRetry = { point, settings, onlyRoom, onlyCircuitId }
     this.#render()
     try {
@@ -7118,6 +7129,10 @@ export class CadleApp extends LiteElement {
       this.#document.selectedIds = new Set(this.#document.selectedId ? [this.#document.selectedId] : [])
       cadleShell.project = this.#project
       this.#automaticHeatingRetry = null
+      if (result.manifoldShiftMm) {
+        const cm = result.manifoldShiftMm / 10
+        this.#automaticHeatingNotice = uiText(`The manifold was moved ${cm} cm to make room for the connections.`, `De verdeler is ${cm} cm verschoven om plaats te maken voor de aansluitingen.`)
+      }
       this.#pushHistory()
       this.#cancelHeatingCalculation()
       this.#activateTool('select')

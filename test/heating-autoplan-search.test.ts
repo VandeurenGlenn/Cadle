@@ -98,3 +98,31 @@ test('an exterior manifold below a floor starts towards the nearest door above i
   assert.equal(owner.manifoldSide, 'top'); assert.equal(owner.audit!.errors, 0)
   assert.ok(result.rows.length > 0)
 })
+
+test('a snapped open-tail draft retries a nearby free position without relaxing design limits', () => {
+  const corners = [{ x: 400, y: 400 }, { x: 640, y: 400 }, { x: 640, y: 640 }, { x: 400, y: 640 }]
+  const scene: Shape[] = [...corners.map((start, i): Shape => ({ id: `wall-${i}`, kind: 'wall', start, end: corners[(i+1)%4] })),
+    { id: 'door', kind: 'door', start: { x: 480, y: 400 }, end: { x: 560, y: 400 }, wallId: 'wall-0' }]
+  const request: HeatingPlannerInput = { ...input, scene, position: { x: 184, y: 280 }, settings: {
+    connectionMode: 'zone', diameterMm: 16, spacingMm: 100, capacity: 12, manifoldSide: 'auto', heatSourceRoom: false,
+    allowWallPassages: true, allowExtraCircuit: false, allowLongerCircuits: false, shareSmallRooms: false } }
+  const session: HeatingAutoplanSession = { solver: {} }, original = structuredClone(request), positions: number[] = []
+  const solve: typeof generateAutomaticHeatingPlan = (...args) => {
+    positions.push(args[1].x)
+    assert.deepEqual(args[2], request.settings)
+    return generateAutomaticHeatingPlan(...args)
+  }
+  const result = runHeatingAutoplanSearch(request, session, idGenerator(), opts(), undefined, solve)
+  assert.deepEqual(positions, [184, 180])
+  assert.equal(result.manifoldShiftMm, 50)
+  const manifold = result.shapes.find(s => s.heating?.kind === 'manifold')!
+  assert.equal(manifold.start.x, 180)
+  assert.equal(manifold.heating!.connectionMode, 'zone')
+  assert.equal(manifold.heating!.audit!.errors, 0)
+  assert.ok(manifold.heating!.audit!.issues.some(i => i.code === 'open-connections'))
+  assert.ok(result.rows.every(row => row.cutM! <= 100.05))
+  assert.deepEqual(request, original)
+  // Never relocate an existing draft or retained circuits.
+  assert.throws(() => runHeatingAutoplanSearch({ ...request, existingManifold: manifold }, { solver: {} }, idGenerator(), opts()),
+    HeatingPlanningFailure)
+})

@@ -2,12 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHeatingPipe, heatingDefaults, heatingRoomScope, heatingSchedule, sanitizeHeating, heatingMarkup } from '../src/editor/heating-plan.ts'
 import { heatingMaterials, heatingMaterialsCSV } from '../src/editor/heating-materials.ts'
-import { keepitDFloor } from '../src/editor/heating-keepit.ts'
+import { keepitDFloor, keepitHeatingBlockReason } from '../src/editor/heating-keepit.ts'
 
 test('Desco export fits complete circuits to rolls and excludes incompatible plans', () => {
   const rows = [79.05,100.41,95.89,100.90,100.83,100.79,52.90,100.75,69.96,70.35,22.25,90.63].map((cutM,i) =>
     ({ id: String(i), room: 'Room', diameterMm: 16, spacingMm: 100, areaM2: 5, loopM: cutM - 4, supplyM: 1, returnM: 1, totalM: cutM - 2, allowanceM: 2, cutM, flowLmin: 1 }))
-  const data = { ...heatingDefaults('manifold'), capacity: 12, rows }
+  const data = { ...heatingDefaults('manifold'), connectionMode: 'ports' as const, capacity: 12, rows, audit: { errors: 0, reviews: 0, issues: [] } }
   const result = keepitDFloor(data)!
   assert.equal(result.metres, 1080)
   assert.ok(result.review.some(s=>s.startsWith('24 × Desco 57159')))
@@ -23,6 +23,44 @@ test('Desco export fits complete circuits to rolls and excludes incompatible pla
   assert.equal(keepitDFloor({ ...data, capacity: 11 }), undefined)
   assert.equal(keepitDFloor({ ...data, design: { pipeWallMm: 1.5 } }), undefined)
 })
+test('supplier export rejects open, stale, incomplete and unaudited drafts without losing concept quantities', () => {
+  const rows = [45, 48].map((totalM, i) => ({ id: `VV0${i + 1}`, room: 'Room', diameterMm: 16,
+    spacingMm: 100, areaM2: 5, loopM: totalM - 4, supplyM: 2, returnM: 2, totalM, flowLmin: 1 }))
+  const audit = { errors: 0, reviews: 0, issues: [] }
+  const connected = { ...heatingDefaults('manifold'), capacity: 2, connectionMode: 'ports' as const, rows, audit }
+  const draft = { ...connected, connectionMode: 'zone' as const, audit: { errors: 0, reviews: 1, issues: [
+    { code: 'open-connections', severity: 'review' as const, circuits: [], message: 'Open verdeleruiteinden' }
+  ] } }
+  assert.equal(keepitHeatingBlockReason(connected), undefined)
+  const valid = keepitDFloor(connected)!
+  assert.match(valid.csv, /^Artikelnummer;Productnummer;Omschrijving;Aantal/)
+  assert.match(valid.csv, /179103;9070010002034C;/)
+  assert.equal(keepitDFloor(draft), undefined)
+  assert.match(keepitHeatingBlockReason(draft)!, /open manifold ends/i)
+  assert.equal(keepitDFloor({ ...connected, audit: draft.audit }), undefined)
+  assert.equal(keepitDFloor({ ...connected, connectionMode: 'zone' }), undefined)
+  assert.equal(keepitDFloor({ ...connected, audit: undefined }), undefined)
+  assert.equal(keepitDFloor({ ...connected, automatic: true }), undefined)
+  assert.equal(keepitDFloor({ ...connected, coverage: { step: 1, rooms: [], gaps: [], stale: true } }), undefined)
+  assert.equal(keepitDFloor({ ...connected, audit: { errors: 0, reviews: 1, issues: [
+    { code: 'coverage', severity: 'review', circuits: [], message: 'Missing coverage' }
+  ] } }), undefined)
+  assert.equal(keepitDFloor({ ...connected, audit: { errors: 1, reviews: 0, issues: [] } }), undefined)
+  assert.equal(keepitDFloor({ ...connected, rows: [rows[0], { ...rows[1], cutM: 1 }] }), undefined)
+  assert.equal(keepitDFloor({ ...connected, rows: [rows[0], { ...rows[1], returnM: 0 }] }), undefined)
+  assert.equal(keepitDFloor({ ...connected, rows: [rows[0], { ...rows[1], totalM: 1 }] }), undefined)
+  const base = heatingMaterialsCSV(rows, 0, connected), concept = heatingMaterialsCSV(rows, 0, draft)
+  assert.match(concept, /CONCEPT/)
+  assert.match(concept, /Open verdeleruiteinden/)
+  assert.match(base, /"93,00"/)
+  assert.match(concept, /"93,00"/)
+  assert.doesNotMatch(base, /Open verdeleruiteinden/)
+  assert.match(heatingMaterialsCSV(rows, undefined, { ...draft, audit: undefined }), /Open verdeleruiteinden/)
+  assert.match(heatingMaterialsCSV(rows, 0, { ...connected, audit: { errors: 0, reviews: 1, issues: [
+    { code: 'review', severity: 'review', circuits: [], message: '=HYPERLINK("example")' }
+  ] } }), /'\=HYPERLINK/)
+})
+
 import { applyHeatingPipeProfile, heatingPipeProfile, readHeatingPipeProfiles, saveHeatingPipeProfile } from '../src/editor/heating-products.ts'
 import { heatingObstacleBounds } from '../src/editor/heating-openings.ts'
 import { shapeBounds } from '../src/editor/model/model.ts'

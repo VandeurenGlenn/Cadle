@@ -8,7 +8,7 @@ import { cleanStairRoute, createStairRoute, snapStairRoutePoint, stairRouteError
 import { isStairVariant } from './model/stair-geometry.js'
 import { createDriveway, createDrivewayArea, drivewayAreaError, drivewayRouteError, DRIVEWAY_PATTERNS, isDrivewayMaterial } from './model/driveway.js'
 import { heatingMaterialsCSV } from './heating-materials.js'
-import { keepitDFloor } from './heating-keepit.js'
+import { keepitDFloor, keepitHeatingBlockReason } from './heating-keepit.js'
 import { chooseKeepitJob } from '../elements/modals/keepit-job.js'
 import { electricalMaterials } from './electrical-keepit.js'
 import { fixtures, type Fixture } from './sanitary-fixtures.js'
@@ -6791,22 +6791,49 @@ export class CadleApp extends LiteElement {
           'Controleer automaatwaarden. Optioneel: geraamde kabelmeters zonder reserve, enkelvoudige afdekplaat en doos per herkend Niko-toestel. Controleer combinaties.') })
         return
       }
+      case 'add-heating-keepit':
       case 'export-heating-keepit':
       case 'export-heating-materials':
       case 'export-heating-csv': {
-        let data = this.#displayShapes().find((shape) => shape.heating?.kind === 'manifold' || shape.heating?.kind === 'table')?.heating
+        const presented = this.#displayShapes()
+        const selected = presented.find(shape => shape.id === this.#document.selectedId)
+        const owner = selected?.heating?.kind === 'manifold' || selected?.heating?.kind === 'table' ? selected
+          : presented.find(shape => shape.heating?.kind === 'manifold') ?? presented.find(shape => shape.heating?.kind === 'table')
+        let data = owner?.heating
+        const notes: string[] = []
+        let missingSource = false
         if (data?.sourcePageKey && data.sourcePageKey !== this.#pageKey) {
           const source = this.#nativeStateForPage(data.sourcePageKey as UUID)?.shapes
-          if (source) data = presentHeatingTables(source, undefined, shapeBounds).find((shape) => shape.heating?.kind === 'manifold')?.heating ?? data
+          const live = source && presentHeatingTables(source, undefined, shapeBounds).find(shape => shape.heating?.kind === 'manifold')?.heating
+          if (live) data = live
+          else {
+            missingSource = true
+            notes.push('Bronlegplan of verdeler ontbreekt; deze gegevens zijn niet als actueel legplan bevestigd.')
+          }
         }
-        if (data?.rows) {
-          if (payload.action === 'export-heating-keepit') {
-            const proposal = keepitDFloor(data)
-            if (proposal) this.#download('Keepit-Desco-D-Floor.csv', proposal.csv, 'text/csv;charset=utf-8')
+        if (payload.action === 'export-heating-keepit' || payload.action === 'add-heating-keepit') {
+          if (!data || missingSource) return window.alert(uiText('The source heating plan is missing.', 'Het bronlegplan ontbreekt.'))
+          const proposal = keepitDFloor(data)
+          if (!proposal) return window.alert(keepitHeatingBlockReason(data))
+          if (payload.action === 'add-heating-keepit') {
+            chooseKeepitJob(proposal.items, { titleText: 'Desco · D-Floor', review: proposal.review,
+              description: uiText('D-Floor pipe, manifold and bend guides. Check the supply, return and end fittings separately.',
+                'D-Floor buis, verdeler en geleidingsbochten. Controleer aanvoer, retour en eindstukken afzonderlijk.') })
             return
           }
+          const cuts = proposal.cuts.map(c => c.roll.m + ' m: ' + c.circuits.map(r => r.id).join(', ')).join('\n')
+          if (window.confirm('Keepit · Desco · D-Floor 16×2 mm · ' + proposal.metres + ' m\n' + cuts + '\n\n' +
+            uiText('Concept proposal: pipe, stainless manifold and bend guides. Check the design reviews and compatibility. Fittings and fixings excluded. Download CSV?',
+              'Conceptvoorstel: buis, inox collector en geleidingsbochten. Beoordeel de ontwerpcontroles en controleer compatibiliteit. Zonder koppelingen en bevestiging. CSV downloaden?'))) {
+            this.#download('Keepit-Desco-D-Floor.csv', proposal.csv, 'text/csv;charset=utf-8')
+          }
+          return
+        }
+        if (data?.rows) {
           const materials = payload.action === 'export-heating-materials'
-          this.#download(materials ? 'vloerverwarming-materialen.csv' : 'vloerverwarming-kringen.csv', materials ? heatingMaterialsCSV(data.rows, data.coverage?.stale ? undefined : data.wallPassages) : heatingScheduleCSV(data.rows, data.audit), 'text/csv;charset=utf-8')
+          this.#download(materials ? 'vloerverwarming-materialen.csv' : 'vloerverwarming-kringen.csv',
+            materials ? heatingMaterialsCSV(data.rows, missingSource || data.coverage?.stale ? undefined : data.wallPassages, data, notes)
+              : heatingScheduleCSV(data.rows, data.audit, notes), 'text/csv;charset=utf-8')
         }
         return
       }
@@ -7112,7 +7139,8 @@ export class CadleApp extends LiteElement {
         onPaused: (resume) => {
           if (this.#automaticHeatingAbort !== controller) return
           const progress = this.#automaticHeatingProgress
-          const newStrategy = progress?.alternateSide !== lastAutomaticResume?.alternateSide && !!progress?.alternateSide
+          const newStrategy = (progress?.alternateSide !== lastAutomaticResume?.alternateSide && !!progress?.alternateSide) ||
+            (progress?.nearbyDraftPosition !== lastAutomaticResume?.nearbyDraftPosition && !!progress?.nearbyDraftPosition)
           const advanced = progress && (!lastAutomaticResume || newStrategy || (progress.attempt ?? 0) > (lastAutomaticResume.attempt ?? 0) ||
             (progress.attempt ?? 0) === (lastAutomaticResume.attempt ?? 0) &&
             ((progress.preparedCircuits ?? 0) > (lastAutomaticResume.preparedCircuits ?? 0) ||
@@ -7195,7 +7223,9 @@ export class CadleApp extends LiteElement {
       this.#automaticHeatingRetry = null
       if (result.manifoldShiftMm) {
         const cm = result.manifoldShiftMm / 10
-        warnings.push(uiText(`The manifold was moved ${cm} cm to make room for the connections.`, `De verdeler is ${cm} cm verschoven om plaats te maken voor de aansluitingen.`))
+        warnings.push(review.openEnds
+          ? uiText(`The open draft position was moved ${cm} cm to make room for the connections.`, `De open schetspositie is ${cm} cm verschoven om plaats te maken voor de aansluitingen.`)
+          : uiText(`The manifold was moved ${cm} cm to make room for the connections.`, `De verdeler is ${cm} cm verschoven om plaats te maken voor de aansluitingen.`))
       }
       if (warnings.length) this.#automaticHeatingNotice = warnings.join(' ')
       this.#pushHistory(false)

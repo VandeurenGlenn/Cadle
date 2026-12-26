@@ -10,14 +10,38 @@ const rolls = [
 ]
 const manifolds = ['179103','179104','179105','179106','179107','179108','179109','179140','179141','179142','179143']
 
-export function keepitDFloor(data: HeatingData) {
+/** Shared preflight for both supplier actions and the actual CSV download.
+ * Ordinary design reviews remain visible in the concept documents; incomplete,
+ * unverified or geometrically invalid plans must not produce a supplier file. */
+export function keepitHeatingBlockReason(data: HeatingData): string | undefined {
   const rows = data.rows ?? []
   const ports = data.capacity ?? rows.length
-  if (data.kind !== 'manifold' || !rows.length || ports < rows.length || !manifolds[ports - 2] ||
-      data.coverage?.stale || data.audit?.errors || (data.design?.pipeWallMm ?? 2) !== 2 ||
-      rows.some(r => r.diameterMm !== 16) || new Set(rows.map(r => r.id)).size !== rows.length) return
+  const issues = data.audit?.issues ?? []
+  if (data.connectionMode === 'zone' || issues.some(i => i.code === 'open-connections'))
+    return t('Connect the open manifold ends before exporting to Keepit.', 'Sluit de open verdeleruiteinden aan vóór export naar Keepit.')
+  if ((data.automatic && !data.coverage?.signature) || data.coverage?.stale || issues.some(i => i.code === 'coverage-stale'))
+    return t('Recalculate the heating plan and floor coverage before exporting to Keepit.', 'Herbereken het legplan en de vloerdekking vóór export naar Keepit.')
+  if (data.coverage?.rooms.some(r => r.gapM2 > Math.max(.05, r.eligibleM2 * .02)) || issues.some(i => i.code === 'coverage'))
+    return t('Resolve incomplete floor coverage before exporting to Keepit.', 'Los de onvolledige vloerdekking op vóór export naar Keepit.')
+  if (!data.audit)
+    return t('Run the layout check before exporting to Keepit.', 'Voer de legplancontrole uit vóór export naar Keepit.')
+  if (data.audit.errors || issues.some(i => i.severity === 'error'))
+    return t('Resolve the layout errors before exporting to Keepit.', 'Los de legplanfouten op vóór export naar Keepit.')
+  if (data.kind !== 'manifold' || !rows.length || !Number.isInteger(ports) || ports < rows.length || !manifolds[ports - 2] ||
+      (data.design?.pipeWallMm ?? 2) !== 2 || rows.some(r => r.diameterMm !== 16) ||
+      new Set(rows.map(r => r.id)).size !== rows.length || rows.some(r =>
+        !r.id.trim() || [r.loopM, r.supplyM, r.returnM, r.totalM].some(m => !Number.isFinite(m) || m <= 0) ||
+        Math.abs(r.loopM + r.supplyM + r.returnM - r.totalM) > .01 ||
+        !Number.isFinite(r.cutM ?? r.totalM + (r.allowanceM ?? 0)) ||
+        (r.cutM ?? r.totalM + (r.allowanceM ?? 0)) < r.totalM - 1e-6 ||
+        Math.ceil((r.cutM ?? r.totalM + (r.allowanceM ?? 0)) * 100) > 60000))
+    return t('Recheck circuit lengths, manifold and pipe dimensions.', 'Controleer kringlengtes, collector en buismaten.')
+}
+
+export function keepitDFloor(data: HeatingData) {
+  if (keepitHeatingBlockReason(data)) return
+  const rows = data.rows!, ports = data.capacity ?? rows.length
   const cm = rows.map(r => Math.ceil((r.cutM ?? r.totalM + (r.allowanceM ?? 0)) * 100))
-  if (cm.some(n => !Number.isFinite(n) || n <= 0 || n > 60000)) return
 
   // Partition whole circuits. Minimise purchased metres, then number of rolls,
   // then favour a balanced cutting margin. Bounded by the 12-port catalogue.
@@ -58,6 +82,9 @@ export function keepitDFloor(data: HeatingData) {
   }))
   const spare=(ports-rows.length)*2
   const review = [
+    t('Materials proposal, not installation approval. Review the design checks and verify product compatibility.',
+      'Materiaalvoorstel, geen uitvoeringsgoedkeuring. Beoordeel de ontwerpcontroles en controleer productcompatibiliteit.'),
+    ...(data.audit?.issues.filter(i => i.severity === 'review').map(i => i.message) ?? []),
     rows.length*2 + t(' × Desco 57159 compression fallback for D-Floor loops only. Listed with the manifold; confirm suitability for the actual PE-RT pipe and check the product reference in Keepit before ordering.',
       ' × Desco 57159 als knelalternatief, alleen voor D-Floor-lussen. Staat bij de verdeler; bevestig de geschiktheid voor de gebruikte PE-RT-buis en controleer de productreferentie in Keepit vóór bestelling.'),
     t('1 × supply + 1 × return: Alupex 26×3 press × 4/4″ male (164122), for valves with a female pipe-side thread. Check the delivered kit; use 164128 instead if the pipe-side valve thread is male.',

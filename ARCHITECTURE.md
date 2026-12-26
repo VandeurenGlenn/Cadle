@@ -208,9 +208,14 @@ domain modules below instead of increasing the responsibilities of `editor/cadle
   terminal contacts and wire junctions, never crossings, proximity, or continuity through a busbar or a shared circuit.
 - The automatic heating planner reserves a complete, disjoint supply/return approach bundle before packing leg fields.
     Automatic collector orientation starts towards an included doorway and, after an unsuccessful or incomplete first search, may try the opposite side in a fresh resumable worker session. Explicit orientation, retained circuits and installed manifolds are never changed by that fallback. Before a replacement is applied, the editor checks the audited result, asks before replacing an existing plan with a draft, and creates a complete project recovery point including its schedule sheets. Nothing is replaced on a failed or cancelled calculation. The active drawing and generated schedule pages commit together as one complete project revision, also when undoing or redoing multi-page changes; an interrupted write leaves the previous complete revision recoverable.
+    A failed first open-tail draft may retry nearby five-centimetre positions on free space in the same room, with the shift reported; existing or retained systems are never moved.
     Narrow exterior inlets of single spiral fields may use a nested shelf approach in the wall-side strip if the diagonal approach conflicts with the outer winding. The existing rounded-tube audit, coverage tolerance and circuit-length limit are applied to every alternative. Invalid grid geometry and invalid worker responses stop with a clear error before replacing the document.
   Measured feeder detours contribute to circuit length budgets. Additional fields trigger renewed pair reservations;
   final rounded routes still require geometry and continuity checks before any result replaces the existing plan.
+  Heating schedules and generic material CSVs are explicitly concept estimates with their checks. Both Keepit actions
+  use a shared preflight that rejects open manifold ends, stale or incomplete coverage, missing audits, errors and
+  incompatible circuit data; a linked schedule resolves its live source before either supplier action. Normal design
+  reviews remain visible in the proposal and do not imply installation approval.
   Door leaves and swing arcs are above-floor geometry, never pipe obstacles, including legacy obstacle flags on doors.
   The actual threshold defines the room boundary and passage; walls, jambs and fixed furnishings still constrain routes.
   New automatic loops return to the same entry area: their ends face the same approach and are at most two laying

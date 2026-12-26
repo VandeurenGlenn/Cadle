@@ -531,7 +531,7 @@ export const heatingMarkup = (shape: RectShape, selected = false, monochrome = f
 
 
 /** A spreadsheet-safe workshop schedule; geometry checks remain explicit. */
-export const heatingScheduleCSV = (rows: readonly HeatingScheduleRow[], audit?: HeatingAudit): string => {
+export const heatingScheduleCSV = (rows: readonly HeatingScheduleRow[], audit?: HeatingAudit, notes: readonly string[] = []): string => {
   const text = (value: string | number) => {
     const raw = String(value), safe = typeof value === 'number' || /^-?\d+(,\d+)?$/.test(raw) ? raw : raw.replace(/^\s*[=+@-]/, "'$&")
     return `"${safe.replace(/"/g, '""')}"`
@@ -545,7 +545,7 @@ export const heatingScheduleCSV = (rows: readonly HeatingScheduleRow[], audit?: 
       decimal(r.allowanceM ?? 0), decimal(r.cutM ?? r.totalM), decimal(r.flowLmin), r.flowEstimated !== false ? 'Richtwaarde (aannames)' : 'Ingevoerde ruimtelast en ΔT', ...[r.hydraulics?.pipeKpa, r.hydraulics?.localKpa, r.hydraulics?.manifoldKpa, r.hydraulics?.totalKpa, r.hydraulics?.balanceKpa, r.hydraulics?.targetKv, r.hydraulics?.velocityMs, r.hydraulics?.reynolds].map((n) => n === undefined ? '' : decimal(n)), r.hydraulics?.complete ? 'Buis + lokale verliezen + verdeler' : 'Gedeeltelijk / ontbrekend', ...[r.hydraulics?.pumpMarginKpa, r.floor?.coveringR, r.floor?.screedR, r.floor?.insulationR, r.floor?.demandWm2, r.floor?.requiredSurfaceC, r.floor?.upperBoundWm2, r.floor?.systemOutputWm2, r.floor?.downwardUpperWm2].map((n) => n === undefined ? '' : decimal(n)), decimal(r.spacingMinMm ?? r.spacingMm), decimal(r.spacingMaxMm ?? r.spacingMm), (r.checkMessages ?? []).join(' | ')]),
     ['TOTAAL', '', '', '', decimal(totals.areaM2), decimal(totals.loopM), decimal(totals.supplyM), decimal(totals.returnM),
       decimal(totals.totalM), decimal(totals.allowanceM), decimal(totals.cutM), decimal(totals.flowLmin)],
-    [], ['Algemene controles'], ...(audit?.issues.filter((i) => !i.circuits.length).map((i) => [i.message]) ?? [])
+    [], ['Algemene controles'], ...(audit?.issues.filter((i) => !i.circuits.length).map((i) => [i.message]) ?? [['Geen actuele legplancontrole beschikbaar.']]), ...notes.map(note => [note])
   ]
   return '\uFEFF' + records.map((row) => row.map(text).join(';')).join('\r\n')
 }

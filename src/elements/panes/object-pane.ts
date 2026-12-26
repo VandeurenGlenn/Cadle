@@ -22,8 +22,7 @@ import { GRID_SIZE, PAPER_WORLD_UNITS_PER_MM } from '../../editor/constants.js'
 import { DEFAULT_DRAWING_SCALE, DRAWING_SCALES, drawingLengthMetres, drawingUnitsForMetres, isDrawingScale } from '../../editor/layout/drawing-scale.js'
 import { heatingDesignLimits, heatingOutputBasis, MAX_HEATING_CIRCUITS, type HeatingDesignInputs } from '../../editor/heating-design.js'
 import { heatingMaterials } from '../../editor/heating-materials.js'
-import { keepitDFloor } from '../../editor/heating-keepit.js'
-import { chooseKeepitJob } from '../modals/keepit-job.js'
+import { keepitHeatingBlockReason } from '../../editor/heating-keepit.js'
 import { heatingPipeProfile, readHeatingPipeProfiles, saveHeatingPipeProfile, deleteHeatingPipeProfile, applyHeatingPipeProfile, type HeatingPipeProfile } from '../../editor/heating-products.js'
 import { heatingScheduleTotals, heatingPatternLabel, type HeatingData, type HeatingLayout } from '../../editor/heating-plan.js'
 import type { CircuitOperationKind } from '../../editor/circuit-operations.js'
@@ -929,6 +928,7 @@ export class ObjectPane extends LiteElement {
       <div class="dimension-caption">${uiText('Draft. Verify geometry, product data and hydraulics before installation. An asterisk marks assumed flow values.', 'Concept: controleer geometrie, productgegevens en hydrauliek vóór uitvoering. * bij een debiet betekent dat aannames gebruikt zijn.')}</div>
       <button type="button" class="native-button" @click=${() => pubsub.publish('editor.controls.command', { action: 'export-heating-csv' })}>${uiText('Circuit table as CSV', 'Kringentabel als CSV')}</button>
     `, true)
+    const keepitBlocked = data.kind === 'manifold' ? keepitHeatingBlockReason(data) : undefined
     const update = (heating: Partial<HeatingData>) => pubsub.publish('editor.object.update', { heating })
     const numeric = (key: 'spacingMm' | 'edgeMm' | 'diameterMm' | 'circuits' | 'capacity', label: string, min: number, max: number) => html`
       <label><span class="native-label">${label}</span><input class="native-input" type="number" min=${min} max=${max} step="1"
@@ -1100,27 +1100,16 @@ export class ObjectPane extends LiteElement {
         </div>`)}
       `) : ''}
       ${data.kind === 'manifold' && data.rows?.length ? this.#propertySection('heating-materials', uiText('Materials', 'Materialen'), html`
+        <p class="dimension-caption">${uiText('Concept material estimate. Check before ordering or installation.', 'Concept materiaalraming. Controleer vóór bestelling of uitvoering.')}</p>
         ${heatingMaterials(data.rows, data.wallPassages).pipes.map((p) => html`<div class="dimension-summary"><strong>Ø${p.diameterMm} mm · ${p.circuits} ${uiText('circuits', 'kringen')}</strong><div class="dimension-caption">${uiText('Loops', 'Lussen')} ${p.loopM.toFixed(1)} ${uiText('m · connections', 'm · aansluittrajecten')} ${p.leadsM.toFixed(1)} ${uiText('m · spare', 'm · reserve')} ${p.reserveM.toFixed(1)} m</div><div class="dimension-caption">${uiText('Required', 'Benodigd')} ${p.orderM.toFixed(1)} m · ${p.connections} ${uiText('manifold connections', 'verdeleraansluitingen')}</div></div>`)}
         <p class="dimension-caption">${data.coverage?.stale || data.wallPassages === undefined ? uiText('Recalculate wall crossings.', 'Muurpassages: opnieuw berekenen.') : `${data.wallPassages} afzonderlijke buispassages door muren, zonder deuren.`} ${uiText('Shared holes are counted once. Rolls and fittings follow the selected product.', 'Geen telling van gedeelde boorgaten. Rollen en hulpstukken volgens het gekozen product.')}</p>
         <button type="button" class="native-button" @click=${() => pubsub.publish('editor.controls.command', { action: 'export-heating-materials' })}>${uiText('Materials as CSV', 'Materialen als CSV')}</button>
         ${data.capacity && data.capacity <= 12 && data.rows.every(r => r.diameterMm === 16) ? html`
-          <button type="button" class="native-button" @click=${() => {
-            const plan = keepitDFloor(data)
-            if (plan) chooseKeepitJob(plan.items,{titleText:'Desco · D-Floor',review:plan.review,
-              description:uiText('D-Floor pipe, manifold and bend guides. Check the supply, return and end fittings separately.',
-                'D-Floor buis, verdeler en geleidingsbochten. Controleer aanvoer, retour en eindstukken afzonderlijk.')})
-            else window.alert(uiText('Recheck layout, manifold and pipe dimensions.', 'Controleer legplan, collector en buismaten.'))
-          }}>${uiText('Keepit · Add to job', 'Keepit · Toevoegen aan werf')}</button>
-          <button type="button" class="native-button" @click=${() => {
-            const plan = keepitDFloor(data)
-            if (!plan) return window.alert(uiText('Recheck layout, manifold and pipe dimensions.', 'Controleer legplan, collector en buismaten.'))
-            const cuts = plan.cuts.map(c => c.roll.m + ' m: ' + c.circuits.map(r => r.id).join(', ')).join('\n')
-            if (window.confirm('Keepit · Desco · D-Floor 16×2 mm · ' + plan.metres + ' m\n' + cuts + '\n\n' +
-              uiText('Proposal: pipe, stainless manifold and bend guides. Check compatibility. Fittings and fixings excluded. Download CSV?',
-                'Voorstel: buis, inox collector en geleidingsbochten. Controleer compatibiliteit. Zonder koppelingen en bevestiging. CSV downloaden?'))) {
-              pubsub.publish('editor.controls.command', { action: 'export-heating-keepit' })
-            }
-          }}>Keepit · Desco D-Floor CSV</button>` : ''}
+          ${keepitBlocked ? html`<p class="dimension-hint" role="status">${keepitBlocked}</p>` : ''}
+          <button type="button" class="native-button" ?disabled=${!!keepitBlocked}
+            @click=${() => pubsub.publish('editor.controls.command', { action: 'add-heating-keepit' })}>${uiText('Keepit · Add to job', 'Keepit · Toevoegen aan werf')}</button>
+          <button type="button" class="native-button" ?disabled=${!!keepitBlocked}
+            @click=${() => pubsub.publish('editor.controls.command', { action: 'export-heating-keepit' })}>Keepit · Desco D-Floor CSV</button>` : ''}
       `) : ''}
       ${data.automatic && (audit || data.checks?.length) ? this.#propertySection('heating-checks', uiText('Layout check', 'Legplancontrole'), html`
         <div class="dimension-caption" role="status">${uiText('Draft', 'Concept')}${audit ? ` · ${audit.errors} fouten · ${audit.reviews} controles` : ''}</div>

@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { generateAutomaticHeatingPlan, type AutomaticHeatingResult } from '../src/editor/automatic-heating-plan.ts'
+import { generateAutomaticHeatingPlan, heatingPlanScore, type AutomaticHeatingResult } from '../src/editor/automatic-heating-plan.ts'
 import { runHeatingAutoplanSearch, type HeatingAutoplanSession } from '../src/editor/heating-autoplan-search.ts'
 import { HeatingPlanningFailure, type HeatingPlanningDiagnostic } from '../src/editor/heating-diagnostics.ts'
 import { HeatingPlanningPaused } from '../src/editor/heating-planning-session.ts'
 import { heatingProgressText, type HeatingPlannerInput } from '../src/editor/heating-planner-protocol.ts'
 import { heatingDefaults } from '../src/editor/heating-plan.ts'
+import { buildHeatingGrid } from '../src/editor/heating-routing.ts'
 import type { RectShape, Shape } from '../src/editor/model/types.ts'
 
 const corners = [{ x: 400, y: 400 }, { x: 800, y: 400 }, { x: 800, y: 720 }, { x: 400, y: 720 }]
@@ -106,17 +107,25 @@ test('a snapped open-tail draft retries a nearby free position without relaxing 
   const request: HeatingPlannerInput = { ...input, scene, position: { x: 184, y: 280 }, settings: {
     connectionMode: 'zone', diameterMm: 16, spacingMm: 100, capacity: 12, manifoldSide: 'auto', heatSourceRoom: false,
     allowWallPassages: true, allowExtraCircuit: false, allowLongerCircuits: false, shareSmallRooms: false } }
-  const session: HeatingAutoplanSession = { solver: {} }, original = structuredClone(request), positions: number[] = []
+  const session: HeatingAutoplanSession = { solver: {} }, original = structuredClone(request), positions: number[] = [], candidates: AutomaticHeatingResult[] = []
   const solve: typeof generateAutomaticHeatingPlan = (...args) => {
     positions.push(args[1].x)
     assert.deepEqual(args[2], request.settings)
-    return generateAutomaticHeatingPlan(...args)
+    const candidate = generateAutomaticHeatingPlan(...args)
+    candidates.push(candidate)
+    return candidate
   }
   const result = runHeatingAutoplanSearch(request, session, idGenerator(), opts(), undefined, solve)
-  assert.deepEqual(positions, [184, 180])
+  assert.deepEqual(positions.slice(0, 2), [184, 180])
+  assert.ok(positions.length <= 5, 'bounded nearby strategy')
+  const score = heatingPlanScore(result)
+  for (const candidate of candidates) {
+    const other = heatingPlanScore(candidate), difference = score.findIndex((value, i) => Math.abs(value-other[i]) > 1e-6)
+    assert.ok(difference === -1 || score[difference] < other[difference], 'returns the best actual audited candidate')
+  }
   assert.equal(result.manifoldShiftMm, 50)
   const manifold = result.shapes.find(s => s.heating?.kind === 'manifold')!
-  assert.equal(manifold.start.x, 180)
+  assert.equal(Math.hypot(manifold.start.x - request.position.x, manifold.start.y - request.position.y), 4)
   assert.equal(manifold.heating!.connectionMode, 'zone')
   assert.equal(manifold.heating!.audit!.errors, 0)
   assert.ok(manifold.heating!.audit!.issues.some(i => i.code === 'open-connections'))
@@ -125,4 +134,40 @@ test('a snapped open-tail draft retries a nearby free position without relaxing 
   // Never relocate an existing draft or retained circuits.
   assert.throws(() => runHeatingAutoplanSearch({ ...request, existingManifold: manifold }, { solver: {} }, idGenerator(), opts()),
     HeatingPlanningFailure)
+})
+
+test('an incomplete open-tail draft compares nearby placements instead of returning the first connected candidate', () => {
+  const request: HeatingPlannerInput = { ...input, settings: { ...input.settings, connectionMode:'zone' } }
+  const original = proposal(3), better = proposal(1), covered = proposal(0), session: HeatingAutoplanSession = {solver:{}}
+  const positions: string[] = []
+  const solve: typeof generateAutomaticHeatingPlan = (...args) => {
+    positions.push(JSON.stringify(args[1]))
+    assert.deepEqual(args[2], request.settings)
+    if (positions.length === 1) {
+      args[8]!.session!.work = { routes:600, grid:buildHeatingGrid(scene,100,100,input.position) }
+      return original
+    }
+    return positions.length === 2 ? better : covered
+  }
+  const result = runHeatingAutoplanSearch(request,session,idGenerator(),opts(),undefined,solve)
+  assert.equal(positions.length,3)
+  assert.equal(result.manifoldShiftMm,50)
+  assert.equal(result.shapes[0].heating!.coverage!.rooms[0].gapM2,0)
+})
+test('all worse or failed nearby placements preserve the better original draft and exact position', () => {
+  const request: HeatingPlannerInput = { ...input, settings: { ...input.settings, connectionMode:'zone' } }
+  const original = proposal(1), session: HeatingAutoplanSession = {solver:{}}
+  let count = 0
+  const solve: typeof generateAutomaticHeatingPlan = (...args) => {
+    if (++count === 1) {
+      args[8]!.session!.work = { routes:600, grid:buildHeatingGrid(scene,100,100,input.position) }
+      return original
+    }
+    if (count === 2) throw failure()
+    return proposal(2)
+  }
+  const result = runHeatingAutoplanSearch(request,session,idGenerator(),opts(),undefined,solve)
+  assert.ok(count > 2)
+  assert.equal(result,original)
+  assert.equal(result.manifoldShiftMm,undefined)
 })

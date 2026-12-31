@@ -73,6 +73,7 @@ test('draws sized stairs, sliding windows and cabinets and places equipment symb
   }
   const more = page.getByRole('button', { name: 'More drawing tools', exact: true })
 
+  await page.getByRole('button', { name: 'More drawing tools', exact: true }).click()
   await page.getByRole('button', { name: 'Draw sliding window', exact: true }).click()
   await draw(300, 300, 520, 300)
   await expect(app.locator('line.shape-sliding-window-track')).toHaveCount(1)

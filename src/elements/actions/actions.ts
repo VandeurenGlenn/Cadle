@@ -6,6 +6,7 @@ import '@vandeurenglenn/lite-elements/icon-button.js'
 import '@vandeurenglenn/flex-elements/it.js'
 import pubsub from '../../pubsub.js'
 import styles from './actions.css' with { type: 'css' }
+import { drawingActionVisible, primaryArchitecturalActions, type DrawingContext } from '../../editor/drawing-context.js'
 
 declare global {
   interface HTMLElementTagNameMap {
@@ -51,6 +52,7 @@ const drawingTools = (): DrawTool[] => [
 @customElement('cadle-actions')
 export class CadleActions extends LiteElement {
   @property({ type: String, attribute: 'page-type' }) accessor pageType = 'groundplan'
+  @property({ type: String, attribute: 'page-context' }) accessor pageContext: DrawingContext = 'groundplan'
   @property({ type: Boolean }) accessor toolsOpen = false
   @property({ type: Boolean }) accessor canUndo = false
   @property({ type: Boolean }) accessor canRedo = false
@@ -59,6 +61,10 @@ export class CadleActions extends LiteElement {
   @property({ type: String }) accessor currentAction = ''
   @property({ type: Boolean }) accessor isNativeRoute = false
   static styles = [styles, menuStyle]
+
+  onChange(property: string) {
+    if (property === 'pageContext') this.shadowRoot?.querySelector<HTMLElement>('#drawing-tools')?.hidePopover()
+  }
 
   firstRender(): void {
     const sh = window.cadleShell
@@ -118,6 +124,7 @@ export class CadleActions extends LiteElement {
   #pickTool = (tool: DrawTool) => {
     const sh = window.cadleShell
     if (!sh) return
+    if (!drawingActionVisible(this.pageContext, tool.action)) return
     if (tool.action === 'draw-heating-auto') { void sh.createUnderfloorHeatingPlan(); return }
     sh.action = tool.action
     this.shadowRoot?.querySelector<HTMLElement>('#drawing-tools')?.hidePopover()
@@ -130,14 +137,12 @@ export class CadleActions extends LiteElement {
 
   #visibleTools(): DrawTool[] {
     return drawingTools().filter((t) => {
-      if (t.action === 'draw-room-label' && this.pageType !== 'groundplan') return false
-      if (t.action.startsWith('draw-roof-') && this.pageType !== 'groundplan') return false
-      if (t.action === 'draw-driveway' && this.pageType !== 'groundplan') return false
-      if (t.action.startsWith('draw-heating-') && this.pageType !== 'groundplan') return false
+      if (!drawingActionVisible(this.pageContext, t.action)) return false
       if (this.isNativeRoute && t.classicOnly) return false
       if (!this.isNativeRoute && t.nativeOnly) return false
       return true
-    })
+    }).map(tool => this.pageContext === 'onewire' && tool.action === 'draw-line'
+      ? { ...tool, title: uiText('Draw annotation line', 'Annotatielijn tekenen') } : tool)
   }
 
   #toolButton(tool: DrawTool, menu = false) {
@@ -172,11 +177,11 @@ export class CadleActions extends LiteElement {
 
   render() {
     const tools = this.#visibleTools()
-    const oneWire = this.pageType === 'onewire'
+    const context = this.pageContext
     const heatingTools = tools.filter((tool) => tool.action === 'draw-heating-auto')
-    const planTools = tools.filter((tool) => ['draw-wall', 'draw-room', 'draw-room-label', 'draw-door', 'draw-sliding-door', 'draw-window', 'draw-sliding-window', 'draw-gate'].includes(tool.action))
+    const planTools = tools.filter(tool => (primaryArchitecturalActions as readonly string[]).includes(tool.action))
     const extraTools = tools.filter((tool) => tool.action !== 'select' && !['draw-text', 'draw-symbol'].includes(tool.action) &&
-      !heatingTools.includes(tool) && tool.action !== 'draw-differential' && (oneWire || !planTools.includes(tool)))
+      !heatingTools.includes(tool) && tool.action !== 'draw-differential' && !planTools.includes(tool))
     const extraActive = extraTools.find((tool) => this.#isToolActive(tool))
     return html`
       <div class="tool-group history-tools" role="group" aria-label="${uiText('Undo and redo', 'Ongedaan maken en opnieuw uitvoeren')}">
@@ -191,29 +196,29 @@ export class CadleActions extends LiteElement {
         ${this.#toolButton(tools.find((tool) => tool.action === 'select')!)}
       </div>
       <slot></slot>
-      ${!oneWire ? html`<div class="tool-group" role="group" aria-label="${uiText('Floor plan tools', 'Grondplangereedschap')}">
+      ${planTools.length ? html`<div class="tool-group" role="group" aria-label="${context === 'heating-plan' ? uiText('Room data', 'Ruimtegegevens') : uiText('Floor plan tools', 'Grondplangereedschap')}">
         ${planTools.map((tool) => this.#toolButton(tool))}
         ${tools.filter((tool) => tool.action === 'draw-differential').map((tool) => this.#toolButton(tool))}
       </div>` : ''}
       <div class="tool-group drawing-tools" role="group" aria-label="${uiText('Drawing and annotations', 'Tekenen en annoteren')}">
         ${tools.filter((tool) => ['draw-text', 'draw-symbol'].includes(tool.action)).map((tool) => this.#toolButton(tool))}
-        <button type="button" class="tool more-tools" title=${extraActive ? `${uiText('Drawing tools', 'Tekengereedschap')} · ${extraActive.title}` : uiText('More drawing tools', 'Meer tekengereedschap')}
+        ${extraTools.length ? html`<button type="button" class="tool more-tools" title=${extraActive ? `${uiText('Drawing tools', 'Tekengereedschap')} · ${extraActive.title}` : uiText('More drawing tools', 'Meer tekengereedschap')}
           aria-label="${uiText('More drawing tools', 'Meer tekengereedschap')}" aria-expanded=${this.toolsOpen ? 'true' : 'false'} aria-controls="drawing-tools"
           ?active=${Boolean(extraActive)} @click=${this.#openTools}>
           <custom-icon icon=${extraActive?.icon ?? 'more_vert'}></custom-icon>
           <custom-icon class="menu-chevron" icon="keyboard_arrow_down"></custom-icon>
-        </button>
+        </button>` : ''}
       </div>
       ${heatingTools.length ? html`<div class="tool-group drawing-tools" role="group" aria-label="${uiText('Underfloor heating', 'Vloerverwarming')}">
         ${heatingTools.map((tool) => this.#toolButton(tool))}
       </div>` : ''}
-      <div class="tool-group view-tools" role="group" aria-label="${uiText('Drawing aids', 'Tekenhulpen')}">
+      ${context !== 'heating-schedule' ? html`<div class="tool-group view-tools" role="group" aria-label="${uiText('Drawing aids', 'Tekenhulpen')}">
         <button type="button" class="tool" title="${uiText('Toggle measurements', 'Maten tonen of verbergen')}" aria-label="${uiText('Toggle measurements', 'Maten tonen of verbergen')}"
           aria-pressed=${this.measurements ? 'true' : 'false'} ?active=${this.measurements} @click=${this.#toggleMeasurements}>
           <custom-icon icon="measuring_tape"></custom-icon>
         </button>
-      </div>
-      <div id="drawing-tools" class="tool-popover" popover="auto" aria-label="${uiText('Drawing tools', 'Tekengereedschap')}"
+      </div>` : ''}
+      ${extraTools.length ? html`<div id="drawing-tools" class="tool-popover" popover="auto" aria-label="${uiText('Drawing tools', 'Tekengereedschap')}"
         @keydown=${(event: KeyboardEvent) => {
           if (event.key !== 'Escape') return
           event.preventDefault()
@@ -224,7 +229,7 @@ export class CadleActions extends LiteElement {
         @toggle=${(event: ToggleEvent) => { this.toolsOpen = event.newState === 'open' }}>
         <div class="popover-heading">${uiText('Drawing tools', 'Tekengereedschap')}</div>
         ${extraTools.map((tool) => this.#toolButton(tool, true))}
-      </div>
+      </div>` : ''}
     `
   }
 }

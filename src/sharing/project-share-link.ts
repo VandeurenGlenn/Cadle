@@ -2,6 +2,8 @@ import { parseImportedProject, type ImportedProject } from '../data/project-impo
 
 export type SharedProject = ImportedProject
 export type ProjectShareLink = { hash: string; key: string }
+export const MAX_SHARED_PROJECT_BYTES = 20 * 1024 * 1024
+export const MAX_ENCRYPTED_PROJECT_BYTES = MAX_SHARED_PROJECT_BYTES + 28 // 12-byte IV + 16-byte GCM tag
 
 const encode = (bytes: Uint8Array) =>
   btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -40,10 +42,24 @@ export const encryptSharedProject = async (project: SharedProject) => {
 }
 
 export const decryptSharedProject = async (content: Uint8Array, encodedKey: string): Promise<SharedProject> => {
-  if (content.length < 29) throw new Error('Invalid shared project')
+  if (content.length < 29 || content.length > MAX_ENCRYPTED_PROJECT_BYTES) throw new Error('Invalid shared project size')
   const rawKey = decode(encodedKey)
   if (rawKey.length !== 32) throw new Error('Invalid share key')
   const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt'])
   const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: content.slice(0, 12) }, key, content.slice(12))
   return parseImportedProject(JSON.parse(new TextDecoder().decode(plaintext)))
+}
+
+/** The transport may receive ciphertext and a neutral path, never plaintext or the capability key. */
+export const broadcastEncryptedProject = async (
+  project: SharedProject,
+  broadcast: (path: string, value: { content: Uint8Array; chunkSize: number }) => Promise<string>
+): Promise<ProjectShareLink> => {
+  parseImportedProject(project)
+  if (new TextEncoder().encode(JSON.stringify(project)).length > MAX_SHARED_PROJECT_BYTES) {
+    throw new RangeError('Project is too large to share')
+  }
+  const { content, key } = await encryptSharedProject(project)
+  const hash = await broadcast('cadle-project', { content, chunkSize: 64 * 1024 })
+  return { hash, key }
 }

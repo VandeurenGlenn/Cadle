@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   decryptSharedProject,
+  broadcastEncryptedProject,
+  MAX_ENCRYPTED_PROJECT_BYTES,
   encryptSharedProject,
   makeProjectShareUrl,
   parseProjectShareHash,
@@ -42,4 +44,23 @@ test('rejects altered data, wrong keys and invalid links or project pages', asyn
   assert.throws(() => parseProjectShareHash('#!/share?hash=bad&key=bad'))
   const malformed = await encryptSharedProject({ ...project, pages: {} })
   await assert.rejects(decryptSharedProject(malformed.content, malformed.key))
+})
+
+test('the actual transport callback receives only ciphertext and never the project or capability key', async () => {
+  const confidential = { ...project, customer: { name: 'CONFIDENTIAL CLIENT', lastname: 'Confidential name' } }
+  let packet: { content: Uint8Array; chunkSize: number } | undefined
+  let route: string | undefined
+  const link = await broadcastEncryptedProject(confidential, async (path, value) => {
+    packet = value; route = path
+    return 'HG4AASBH4G2CAYQTD5MWNC72'
+  })
+  assert.equal(route, 'cadle-project')
+  assert.deepEqual(Object.keys(packet!).sort(), ['chunkSize', 'content'])
+  assert.ok(!new TextDecoder().decode(packet!.content).includes(confidential.customer.name))
+  assert.ok(!JSON.stringify(packet).includes(link.key))
+  assert.deepEqual(await decryptSharedProject(packet!.content, link.key), confidential)
+  await assert.rejects(broadcastEncryptedProject({ ...project, pages: {} }, async () => {
+    assert.fail('an invalid project must not start a transport')
+  }))
+  await assert.rejects(decryptSharedProject(new Uint8Array(MAX_ENCRYPTED_PROJECT_BYTES + 1), link.key), /size/)
 })

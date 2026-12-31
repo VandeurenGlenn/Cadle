@@ -36,6 +36,13 @@ test('a rejected partial recalculation keeps the original pipes and any schedule
   owner.heating.coverage.rooms[0].coveredM2=owner.heating.coverage.rooms[0].eligibleM2-5
   const scheduleShapes=original.tablePages.flatMap(([,p]:any)=>p.schema.objects[0].payload.shapes)
   const result={shapes:[...candidate,...scheduleShapes],rows:manifold.heating.rows,wallCrossings:0,tableOnSeparatePage:scheduleShapes.length>0}
+  const incomplete={...result,shapes:result.shapes.filter((shape:any)=>shape.heating?.pipeRole!=='return')}
+  await page.route('**/heating-planner-worker.js', route => route.fulfill({ contentType:'text/javascript',body:`onmessage = () => postMessage({type:'result',result:${JSON.stringify(incomplete)}})` }))
+  await start()
+  await expect(app.locator('.heating-planner-error')).toContainText('did not return a complete, verified circuit layout')
+  await app.evaluate(async (element:any)=>{await element.flushPendingSave()})
+  expect(await snapshot()).toEqual(original)
+  await page.unroute('**/heating-planner-worker.js')
   await page.route('**/heating-planner-worker.js', route => route.fulfill({ contentType:'text/javascript',body:`onmessage = () => postMessage({type:'result',result:${JSON.stringify(result)}})` }))
   await start()
   const dialog=page.locator('input-form-dialog')

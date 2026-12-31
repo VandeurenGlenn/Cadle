@@ -67,30 +67,39 @@ export const runHeatingAutoplanSearch = (input: HeatingPlannerInput, session: He
         ...(draftPosition() ? { nearbyDraftPosition: (session.draftCandidateIndex ?? 0) + 1 } : {}) }) })
   if (canRetryDraft) {
     if (!session.draftCandidates) {
-      try { return attempt() }
-      catch (error) {
-        if (!(error instanceof HeatingPlanningFailure) || error.diagnostics.code !== 'connection') throw error
+      try {
+        const result = attempt()
+        if (!hasCoverageGap(result)) return result
+        // A physically valid draft can still leave part of the floor cold.
+        // Keep it while searching the same bounded nearby placements.
+        session.firstResult = result
+      } catch (error) {
+        if (!(error instanceof HeatingPlanningFailure) || !['connection', 'coverage', 'placement'].includes(error.diagnostics.code)) throw error
         session.firstFailure = error
-        session.draftCandidates = nearbyDraftPositions(input, session)
-        session.draftCandidateIndex = 0
-        session.solver = {}
       }
+      session.draftCandidates = nearbyDraftPositions(input, session)
+      session.draftCandidateIndex = 0
+      session.solver = {}
     }
     while (draftPosition()) {
       if (Date.now() >= deadline) throw new HeatingPlanningPaused()
       const index = session.draftCandidateIndex ?? 0
       onProgress?.({ phase: 'rooms', nearbyDraftPosition: index + 1 })
       try {
-        const result = attempt()
-        return { ...result, manifoldShiftMm: 50 }
+        const candidate = { ...attempt(), manifoldShiftMm: 50 }
+        if (!session.firstResult || better(candidate, session.firstResult)) session.firstResult = candidate
+        if (!hasCoverageGap(session.firstResult)) return session.firstResult
       } catch (error) {
         if (!(error instanceof HeatingPlanningFailure) || !['connection', 'coverage', 'placement'].includes(error.diagnostics.code)) throw error
-        session.draftCandidateIndex = index + 1
-        session.solver = {}
       }
+      // A failure or an incomplete candidate advances rather than stopping at
+      // the first connected geometry. Paused attempts keep their own state.
+      session.draftCandidateIndex = index + 1
+      session.solver = {}
     }
-    // Preserve the original point and diagnostic if none of the bounded
-    // alternatives yielded an audited draft.
+    // Only return a real audited candidate; otherwise preserve the original
+    // point and actionable diagnostic.
+    if (session.firstResult) return session.firstResult
     throw session.firstFailure!
   }
   if (!session.alternateSide) {

@@ -18,6 +18,11 @@ domain modules below instead of increasing the responsibilities of `editor/cadle
   Both lightweight routes and the editor mount the shared icon registry so project actions and app notices render icons.
   Linked-page context is derived once per shell render. Visited sidebar views remain mounted and hidden rather than
   re-created when switching tabs, preserving search, scroll and category state without repeating initialization.
+  `src/editor/drawing-context.ts` defines the action and shortcut policy for floor plans, one-wire diagrams,
+  underfloor heating layouts, and generated schedules. Primary actions are not repeated in secondary menus;
+  incompatible tools cannot be activated by old shortcuts, and page switching resets active tool state.
+  Narrow toolbars wrap individual touch targets rather than whole action groups. Captured touch cancellation
+  discards drafts/placements and restores moved geometry instead of committing an undo entry.
 - `src/sw.ts` — network-first SVG/OCR asset caching with offline fallback. A deterministic app-bundle fingerprint
   added by `rollup/service-worker-version.js` makes app releases detectable without changing the asset cache name.
   The shell checks on startup/focus and shows a persistent, route-independent reload notice when an existing
@@ -102,7 +107,7 @@ domain modules below instead of increasing the responsibilities of `editor/cadle
   regenerating the restored drawing. Meter-to-cabinet cable captions use the same measured wrapping as other
   generated cable text, with the connected meter and supply conductors spaced accordingly.
 - The labelled `Diff` shortcut places a differential symbol on a situation plan. On one-wire sheets the distinct
-  shield-icon `Diff` action inserts directly on a rail or conductor, retaining its label on compact toolbars.
+  shield-icon `Diff` action inserts directly on a rail or conductor, retaining an accessible name even when its visible label is hidden on phones.
 - `src/editor/cable-estimate.ts` estimates cable route metres per circuit, board and cable designation for the circuit overview.
   It uses a rectilinear minimum spanning tree of labelled floor-plan devices and the selected board symbol at the page scale.
   Board locations are stable page/shape references, so moving a symbol or reassigning a circuit recalculates the estimate.
@@ -208,7 +213,7 @@ domain modules below instead of increasing the responsibilities of `editor/cadle
   terminal contacts and wire junctions, never crossings, proximity, or continuity through a busbar or a shared circuit.
 - The automatic heating planner reserves a complete, disjoint supply/return approach bundle before packing leg fields.
     Automatic collector orientation starts towards an included doorway and, after an unsuccessful or incomplete first search, may try the opposite side in a fresh resumable worker session. Explicit orientation, retained circuits and installed manifolds are never changed by that fallback. Before a replacement is applied, the editor checks the audited result, asks before replacing an existing plan with a draft, and creates a complete project recovery point including its schedule sheets. Nothing is replaced on a failed or cancelled calculation. The active drawing and generated schedule pages commit together as one complete project revision, also when undoing or redoing multi-page changes; an interrupted write leaves the previous complete revision recoverable.
-    A failed first open-tail draft may retry nearby five-centimetre positions on free space in the same room, with the shift reported; existing or retained systems are never moved.
+    Failed or incompletely covered open-tail drafts compare bounded nearby five-centimetre positions on free space in the same room, preserving the best audited candidate and the original position if no alternative improves it. Any shift is reported; existing or retained systems are never moved. The application boundary rejects absent/duplicate circuit shapes and inconsistent schedule rows, and flags safety-relevant review findings before replacing an existing plan.
     Narrow exterior inlets of single spiral fields may use a nested shelf approach in the wall-side strip if the diagonal approach conflicts with the outer winding. The existing rounded-tube audit, coverage tolerance and circuit-length limit are applied to every alternative. Invalid grid geometry and invalid worker responses stop with a clear error before replacing the document.
   Measured feeder detours contribute to circuit length budgets. Additional fields trigger renewed pair reservations;
   final rounded routes still require geometry and continuity checks before any result replaces the existing plan.
@@ -233,7 +238,7 @@ domain modules below instead of increasing the responsibilities of `editor/cadle
 - `src/data/` — project document persistence, page schema transformations, and persisted page operations.
 - `src/catalog/` — custom catalog structure, symbols, and per-symbol defaults.
 - `src/sharing/` — project sharing, presence, and multi-user transports.
-  Link sharing publishes an encrypted project snapshot via Peernet; the decryption key stays in the URL fragment.
+  Link sharing publishes an encrypted project snapshot via Peernet; the decryption key stays in the URL fragment. The supported file alternative flushes the current project and shares/downloads the complete JSON snapshot. The former plaintext named-device pubsub protocol is deliberately not exposed; a recipient filter cannot provide confidentiality.
   Anyone with the link can receive it, and the sender must keep Cadle open while the recipient downloads.
   The recipient sees discovery and transfer progress, confirms replacement of an existing project, and opens it after import.
 - `src/ui/` — application-wide presentation primitives such as icon registration and context menus.

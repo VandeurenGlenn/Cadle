@@ -1,3 +1,4 @@
+import { drawingContextForPage } from '../editor/drawing-context.js'
 import { language, uiText } from '../preferences/language.js'
 import { LiteElement, html, property, customElement, query, listen } from '@vandeurenglenn/lite'
 import { shellStyles } from './styles.js'
@@ -95,6 +96,7 @@ type ShellPagesElement = HTMLElement & {
 }
 
 type NativeAppElement = HTMLElement & {
+  getAutomaticHeatingSettings?: () => import('../editor/automatic-heating-plan.js').AutomaticHeatingSettings | undefined
   startAutomaticHeatingPlan?: (settings: import('../editor/automatic-heating-plan.js').AutomaticHeatingSettings) => void
   undo?: () => void
   redo?: () => void
@@ -127,6 +129,7 @@ type NativeAppElement = HTMLElement & {
 }
 
 type KeyboardShortcutsElement = HTMLElement & {
+  pageContext?: import('../editor/drawing-context.js').DrawingContext
   open?: boolean
 }
 
@@ -1877,6 +1880,9 @@ export class AppShell extends LiteElement {
 
   async createUnderfloorHeatingPlan() {
     if (!this.projectKey) return
+    const sourceProjectKey = this.projectKey, sourcePageKey = this.loadedPage
+    const isHeatingPlan = drawingContextForPage(this.currentPage) === 'heating-plan'
+    const existing = isHeatingPlan ? (await this.#nativeAppForPage(sourcePageKey))?.getAutomaticHeatingSettings?.() : undefined
     const settings = await this.requestInput({
       title: uiText('Underfloor heating layout', 'Legplan vloerverwarming'),
       description:
@@ -1887,7 +1893,7 @@ export class AppShell extends LiteElement {
           name: 'diameterMm',
           label: uiText('Pipe diameter (mm)', 'Buisdiameter (mm)'),
           type: 'number',
-          value: '16',
+          value: String(existing?.diameterMm ?? 16),
           min: 6,
           max: 50,
           required: true
@@ -1896,14 +1902,14 @@ export class AppShell extends LiteElement {
           name: 'spacingMm',
           label: uiText('Centre spacing (mm)', 'Legafstand h.o.h. (mm)'),
           type: 'number',
-          value: '100',
+          value: String(existing?.spacingMm ?? 100),
           min: 50,
           max: 500,
           required: true
         }
       ]
     })
-    if (!settings) return
+    if (!settings || this.projectKey !== sourceProjectKey || this.loadedPage !== sourcePageKey) return
     const diameterMm = Number(settings.diameterMm),
       spacingMm = Number(settings.spacingMm)
     if (
@@ -1916,6 +1922,12 @@ export class AppShell extends LiteElement {
     )
       return
     await (await this.#nativeAppForPage(this.loadedPage))?.flushPendingSave?.()
+    if (drawingContextForPage(this.currentPage) === 'heating-plan') {
+      const current = await this.#nativeAppForPage(this.loadedPage)
+      current?.startAutomaticHeatingPlan?.({ edgeMm: 120, capacity: 12, connectionMode: 'ports',
+        shareSmallRooms: false, heatSourceRoom: false, autoHeatHall: true, manifoldSide: 'auto', ...existing, diameterMm, spacingMm })
+      return
+    }
     const project = await getProjectData(this.projectKey)
     const preferredSource = project.pages[this.loadedPage]?.heatingScheduleOf ?? this.loadedPage
     const sourceKey =
@@ -2111,6 +2123,8 @@ export class AppShell extends LiteElement {
     this.splitViewOpen = false
     this.comparisonPageKey = ''
     this.loadedPage = key
+    const context = drawingContextForPage(this.currentPage)
+    if (context === 'heating-schedule' || context === 'circuit-schedule') this.#selectRailView('project')
     if (this.projectKey) {
       localStorage.setItem(AppShell.LAST_OPEN_PROJECT_KEY_STORAGE, this.projectKey)
       localStorage.setItem(AppShell.LAST_OPEN_PAGE_KEY_STORAGE, key)
@@ -2349,7 +2363,7 @@ export class AppShell extends LiteElement {
   showShortcuts = async () => {
     if (!customElements.get('keyboard-shortcuts')) await import('../screens/keyboard-shortcuts.js')
     const shortcuts = this.shadowRoot?.querySelector('keyboard-shortcuts') as KeyboardShortcutsElement | null
-    if (shortcuts) shortcuts.open = true
+    if (shortcuts) { shortcuts.pageContext = drawingContextForPage(this.currentPage); shortcuts.open = true }
   }
 
   pickColor = async (): Promise<Color> => {
@@ -2426,7 +2440,8 @@ export class AppShell extends LiteElement {
 
   render() {
     if (this.activeRoute !== 'editor/model') return this.#lightweightRouteTemplate()
-    const circuitSchedulePage = this.currentPage?.pageType === 'circuit-schedule'
+    const pageContext = drawingContextForPage(this.currentPage)
+    const circuitSchedulePage = pageContext === 'circuit-schedule'
     const scheduleScope = this.#scheduleScope()
     const invalidScheduleScope = Boolean(scheduleScope && !this.project?.pages[scheduleScope])
     const scheduleProject = circuitSchedulePage ? invalidScheduleScope ? undefined : this.#scheduleProject() : this.project
@@ -2526,13 +2541,12 @@ export class AppShell extends LiteElement {
         .project=${this.project}
         .projectKey=${this.projectKey}
         .prepareProject=${async () => {
+          const projectKey = this.projectKey
           await this.savePage()
-          return { ...this.project, projectKey: this.projectKey }
+          if (!projectKey || this.projectKey !== projectKey) throw new Error('Project changed while preparing share')
+          return { ...await getProjectData(projectKey), projectKey }
         }}
-        @close=${() => (this.projectShareDialogOpen = false)}
-        @project-received=${async () => {
-          this.projects = await getProjects()
-        }}></project-share-dialog>
+        @close=${() => (this.projectShareDialogOpen = false)}></project-share-dialog>
       <onewire-prompt-dialog
         .prompt=${this.#buildingSettingsPage()?.oneWirePrompt ??
           this.#legacyBuildingSettingsPage()?.oneWirePrompt ?? this.project?.oneWirePrompt ?? ''}
@@ -2569,7 +2583,7 @@ export class AppShell extends LiteElement {
             class="left-rail"
             data-mobile-open=${this.mobileDrawerOpen ? 'true' : 'false'}>
             <cadle-header>
-              <project-actions></project-actions>
+              <project-actions page-context=${pageContext}></project-actions>
             </cadle-header>
             <custom-selector
               attr-for-selected="data-selected"
@@ -2587,7 +2601,7 @@ export class AppShell extends LiteElement {
                 @click=${() => this.#selectRailView('project')}>
                 <custom-icon icon="folder"></custom-icon>${uiText('Pages', 'Bladen')}
               </button>
-              <button
+              ${pageContext !== 'heating-schedule' && pageContext !== 'circuit-schedule' ? html`<button
                 class="rail-tab"
                 role="tab"
                 type="button"
@@ -2597,7 +2611,7 @@ export class AppShell extends LiteElement {
                 aria-selected=${this.railView === 'symbols'}
                 @click=${() => this.#selectRailView('symbols')}>
                 <custom-icon icon="format_shapes"></custom-icon>${uiText('Symbols', 'Symbolen')}
-              </button>
+              </button>` : ''}
             </custom-selector>
             <project-pane
               .manifest=${this.manifest}
@@ -2734,7 +2748,7 @@ export class AppShell extends LiteElement {
                       class="center-stage-toolbar"
                       role="toolbar"
                       aria-label="${uiText('Drawing toolbar', 'Tekenwerkbalk')}">
-                      <cadle-actions page-type=${this.currentPage?.pageType ?? 'groundplan'}>
+                      <cadle-actions page-type=${this.currentPage?.pageType ?? 'groundplan'} page-context=${pageContext}>
                         ${this.currentPage?.pageType === 'onewire' ? html`<onewire-actions></onewire-actions>` : ''}
                       </cadle-actions>
                     </div>
@@ -2807,7 +2821,7 @@ export class AppShell extends LiteElement {
                     class="object-action-rail"
                     data-inspector-open=${this.objectInspectorOpen ? 'true' : 'false'}
                     aria-label="${uiText('Selection tools', 'Selectiegereedschap')}">
-                    <button
+                    ${pageContext !== 'heating-schedule' ? html`<button
                       class="symbol-picker-toggle"
                       type="button"
                       title="${uiText('Add symbol', 'Symbool toevoegen')}"
@@ -2815,7 +2829,7 @@ export class AppShell extends LiteElement {
                       aria-expanded=${this.symbolPickerOpen ? 'true' : 'false'}
                       @click=${this.#openSymbolPicker}>
                       <custom-icon icon="category"></custom-icon>
-                    </button>
+                    </button>` : ''}
                     <button
                       type="button"
                       title="${uiText('Object properties', 'Objecteigenschappen')}"

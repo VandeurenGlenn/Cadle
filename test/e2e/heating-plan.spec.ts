@@ -15,8 +15,7 @@ test('creates a heating plan, edits generated loops and draws persistent manual 
   await app.locator('input[type="file"][accept="application/json"]').setInputFiles({ name: 'heating-base.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(state)) })
   await expect(app.locator('[data-shape-id="heat-wall-0"]')).toBeAttached()
   await app.evaluate(async (element: any) => { await element.flushPendingSave() })
-  await page.locator('project-actions').getByRole('button', { name: 'More', exact: true }).click()
-  await page.locator('project-actions custom-list-item[data-action="create-heating-plan"]').click()
+  await page.getByRole('button', { name: 'Generate pipe layout', exact: true }).click()
   await page.locator('input-form-dialog').getByRole('button', { name: 'Place manifold', exact: true }).click()
   await expect(page.locator('.editor-header').getByRole('heading', { name: 'Underfloor heating layout', exact: true })).toBeVisible()
   await expect(app.locator('line.shape-wall')).toHaveCount(4)
@@ -28,6 +27,9 @@ test('creates a heating plan, edits generated loops and draws persistent manual 
   }, { x, y })
   const click = async (x: number, y: number) => { const p = await canvasPoint(x, y); await page.mouse.click(p.x, p.y) }
   const toolbar = page.getByRole('toolbar', { name: 'Drawing toolbar' })
+  await expect(toolbar.locator('cadle-actions')).toHaveAttribute('page-context', 'heating-plan')
+  await expect(toolbar.getByRole('button', { name: 'Draw window', exact: true, includeHidden: true })).toHaveCount(0)
+  await expect(toolbar.getByRole('button', { name: 'Add breaker', exact: true, includeHidden: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
   const pickTool = async (name: string) => {
     await toolbar.getByRole('button', { name: 'More drawing tools', exact: true }).click()

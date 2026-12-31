@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import Server from '@netpeer/swarm/server'
+import { readFile } from 'node:fs/promises'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -166,4 +167,33 @@ test('transfers a project between two browsers through a local peer network', as
     await senderContext.close()
     await server.close()
   }
+})
+
+test('mobile sharing downloads the complete editable project without advertising a direct plaintext peer transfer', async ({ browser }) => {
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  try {
+    const page = await context.newPage()
+    await mockPeerNetwork(page)
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true })
+      Object.defineProperty(navigator, 'share', { value: async () => { throw new Error('must not send a title-only share') }, configurable: true })
+    })
+    await page.goto('http://127.0.0.1:4333/?fixture=priority-suite#!/projects')
+    await page.locator('projects-field custom-list-item[data-name="Cadle Visual Test"]').click()
+    await expect(page.getByRole('toolbar', { name: 'Drawing toolbar' })).toBeVisible()
+    await page.evaluate(() => globalThis.cadleShell.openProjectShareDialog())
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('dialog').locator('.devices')).toHaveCount(0)
+    await expect(page.getByRole('dialog').getByText('JSON files are not encrypted.', { exact: false })).toBeVisible()
+    const download = page.waitForEvent('download')
+    await page.getByRole('dialog').locator('custom-button[label="Share project file"]').click()
+    const file = await download
+    const saved = JSON.parse(await readFile((await file.path())!, 'utf8'))
+    const expected = await page.evaluate(() => ({ ...globalThis.cadleShell.project, projectKey: globalThis.cadleShell.projectKey }))
+    expect(saved.projectKey).toBe(expected.projectKey)
+    expect(saved.name).toBe(expected.name)
+    expect(saved.pages).toEqual(expected.pages)
+    expect(file.suggestedFilename()).toMatch(/\.json$/)
+    await expect(page.getByRole('dialog').getByRole('status')).toContainText('Saved the editable project file')
+  } finally { await context.close() }
 })

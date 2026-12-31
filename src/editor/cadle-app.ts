@@ -20,6 +20,7 @@ import { heatingCoverageSignature, heatingRoomKey } from './heating-coverage.js'
 import { heatingDesignLimits } from './heating-design.js'
 import type { AutomaticHeatingSettings } from './automatic-heating-plan.js'
 import { runHeatingPlanner } from './heating-planner.js'
+import { drawingContextForPage, drawingActionVisible, drawingToolAllowed } from './drawing-context.js'
 import { reviewHeatingAutoplan } from './heating-autoplan-review.js'
 import { heatingProgressText, type HeatingPlanningProgress } from './heating-planner-protocol.js'
 import { buildHeatingGrid } from './heating-routing.js'
@@ -323,6 +324,7 @@ export class CadleApp extends LiteElement {
   } | null = null
   #snap = true
   #stagePointerId: number | null = null
+  #pointerSnapshot: { shapes: Shape[]; selectedId: string | null; selectedIds: Set<string>; logoX?: number; logoY?: number } | null = null
   #paperPreset: PaperPreset = 'a4-landscape'
   #drawingScale: DrawingScale | null = DEFAULT_DRAWING_SCALE
   #heatingPipePoints: Point[] = []
@@ -520,7 +522,12 @@ export class CadleApp extends LiteElement {
     return { dataUrl, orientation: resolvedOrientation, widthPx, heightPx }
   }
 
+  #drawingContext() { return drawingContextForPage(this.#project?.pages?.[this.#pageKey ?? '']) }
+
   #onShellAction = (action: string) => {
+    if (this.readOnly) return
+    if (['draw-differential', 'draw-heat-pump', 'draw-access-point'].includes(action) &&
+      !drawingActionVisible(this.#drawingContext(), action)) return
     if (action === 'draw-differential') {
       this.#onNativeCatalogPick({ name: 'Differentieel', path: 'symbols/Protection devices/Residual-current circuit breaker.svg' })
       return
@@ -558,6 +565,7 @@ export class CadleApp extends LiteElement {
   }
 
   #onNativeCatalogPick = (payload: NativeCatalogPick) => {
+    if (!drawingToolAllowed(this.#drawingContext(), 'symbol')) return
     if (!payload || typeof payload.path !== 'string' || typeof payload.name !== 'string') return
     const defaults = getCatalogSymbolStyleDefaults(payload.path)
     const metadata: Record<string, unknown> =
@@ -1200,7 +1208,11 @@ export class CadleApp extends LiteElement {
   }
 
   async #initialize() {
+    const previousPage = this.#pageKey
     await this.#restore()
+    if (!this.readOnly && (previousPage !== this.#pageKey || !drawingToolAllowed(this.#drawingContext(), this.#tools.current))) {
+      this.#activateTool('select')
+    }
     this.#document.history.reset()
     this.#draft = null
     this.#drag = null
@@ -1705,6 +1717,8 @@ export class CadleApp extends LiteElement {
   }
 
   #resetPageState() {
+    this.#stagePointerId = null
+    this.#pointerSnapshot = null
     this.#waterTool = null
     this.#feedPoints = null
     this.#waterResult = undefined
@@ -2191,6 +2205,7 @@ export class CadleApp extends LiteElement {
   }
 
   #activateTool(tool: Tool) {
+    if (!drawingToolAllowed(this.#drawingContext(), tool)) return
     this.#waterTool = null
     if (this.#pendingSolarPlacement && tool !== 'onewire') this.#pendingSolarPlacement = null
     this.#roomLabelError = null
@@ -5877,7 +5892,7 @@ export class CadleApp extends LiteElement {
               @pointerdown=${this.#onPointerDown}
               @pointermove=${this.#onPointerMove}
               @pointerup=${this.#onPointerUp}
-              @pointercancel=${this.#onPointerUp}
+              @pointercancel=${this.#onPointerCancel}
               @dblclick=${this.#onStageDoubleClick}
               @contextmenu=${this.#onStageContextMenu}>
               <defs>
@@ -7028,6 +7043,11 @@ export class CadleApp extends LiteElement {
     void this.#generateHeatingAt(owner.start, { ...this.#heatingSettingsFrom(owner.heating!), circuitSpacingMm }, undefined, id)
   }
 
+  getAutomaticHeatingSettings(): AutomaticHeatingSettings | undefined {
+    const manifold = this.#document.shapes.find(shape => shape.heating?.kind === 'manifold' && shape.heating.automatic)
+    return manifold?.heating ? this.#heatingSettingsFrom(manifold.heating) : undefined
+  }
+
   startAutomaticHeatingPlan(settings: AutomaticHeatingSettings) {
     if (this.readOnly || this.#project?.pages?.[this.#pageKey]?.pageType !== 'groundplan') return
     this.#cancelHeatingCalculation()
@@ -7183,6 +7203,7 @@ export class CadleApp extends LiteElement {
       const warnings = [
         ...(review.uncoveredRooms.length ? [uiText('Incomplete floor coverage: ', 'Onvolledige vloerdekking: ') + review.uncoveredRooms.map(room => `${room.name} (${room.gapM2.toFixed(2)} m²)`).join(', ') + '.'] : []),
         ...(review.designErrors.length ? [uiText('Design checks require review: ', 'Ontwerpcontroles vereisen beoordeling: ') + review.designErrors.map(issue => issue.message).join(' ')] : []),
+        ...(review.safetyReviews.length ? [uiText('Connection/clearance checks require review: ', 'Aansluitingen en vrije ruimte vereisen beoordeling: ') + review.safetyReviews.map(issue => issue.message).join(' ')] : []),
         ...(review.openEnds ? [uiText('Draft with open manifold ends; not ready for installation.', 'Schets met open verdeleruiteinden; niet klaar voor uitvoering.')] : [])
       ]
       if (oldPipes.length || existingManifold) {
@@ -7262,6 +7283,12 @@ export class CadleApp extends LiteElement {
   }
 
   #onPointerDown = async (event: PointerEvent) => {
+    if (event.pointerType === 'touch' && !event.isPrimary) return
+    if (this.#stagePointerId !== null && this.#stagePointerId !== event.pointerId) return
+    // Captured drags can update connected shapes, not only the selected object.
+    // Keep an inexpensive shallow snapshot until the gesture is committed.
+    this.#pointerSnapshot = { shapes: [...this.#document.shapes], selectedId: this.#document.selectedId,
+      selectedIds: new Set(this.#document.selectedIds), logoX: this.#project?.logoX, logoY: this.#project?.logoY }
     this.#hideStageContextMenu()
     const stage = event.currentTarget as SVGSVGElement
 
@@ -7831,6 +7858,7 @@ export class CadleApp extends LiteElement {
   }
 
   #onPointerMove = (event: PointerEvent) => {
+    if (event.pointerType === 'touch' && !event.isPrimary) return
     // Recover when a mouse release occurred outside the stage/capture.
     if (event.pointerType === 'mouse' && event.buttons === 0 && this.#stagePointerId === event.pointerId &&
       (this.#drag || this.#labelDrag || this.#legendDrag || this.#isPanning)) this.#onPointerUp(event)
@@ -7915,8 +7943,6 @@ export class CadleApp extends LiteElement {
       })
       this.#project.logoX = snapped.x
       this.#project.logoY = snapped.y
-      cadleShell.project = this.#project
-      void this.#persistProjectMetadata()
       this.#render()
       return
     }
@@ -8070,9 +8096,43 @@ export class CadleApp extends LiteElement {
     return translateShape(shape, dx, dy)
   }
 
+  #onPointerCancel = (event: PointerEvent) => {
+    if (this.#stagePointerId !== event.pointerId) return
+    const stage = event.currentTarget as SVGSVGElement
+    const snapshot = this.#pointerSnapshot
+    if (snapshot) {
+      this.#document.shapes = snapshot.shapes
+      this.#document.selectedId = snapshot.selectedId
+      this.#document.selectedIds = snapshot.selectedIds
+      if (this.#logoDrag && this.#project) {
+        this.#project.logoX = snapshot.logoX
+        this.#project.logoY = snapshot.logoY
+        cadleShell.project = this.#project
+      }
+    }
+    if (this.#legendDrag) this.#legendPosition = this.#legendDrag.previous
+    this.#legendDrag = undefined
+    this.#labelDrag = null
+    this.#logoDrag = null
+    this.#drag = null
+    this.#draft = null
+    this.#symbolPlacement = null
+    this.#symbolPreviewPoint = null
+    this.#snapTarget = null
+    this.#bandStart = null
+    this.#bandEnd = null
+    this.#isPanning = false
+    this.#panStart = null
+    this.#stagePointerId = null
+    this.#pointerSnapshot = null
+    if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId)
+    this.#render()
+  }
+
   #onPointerUp = (event: PointerEvent) => {
     const stage = event.currentTarget as SVGSVGElement
     if (this.#stagePointerId !== event.pointerId) return
+    this.#pointerSnapshot = null
 
     if (this.#legendDrag) {
       const { previous } = this.#legendDrag
@@ -8080,7 +8140,6 @@ export class CadleApp extends LiteElement {
       this.#stagePointerId = null
       if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId)
       if (this.#legendPosition === previous) return
-      if (event.type === 'pointercancel') this.#legendPosition = previous
       if (this.#legendPosition !== previous) this.#pushHistory()
       this.#render()
       return
@@ -8095,6 +8154,7 @@ export class CadleApp extends LiteElement {
     }
 
     if (this.#logoDrag) {
+      if (this.#project) { cadleShell.project = this.#project; void this.#persistProjectMetadata() }
       this.#logoDrag = null
       this.#stagePointerId = null
       if (stage?.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId)

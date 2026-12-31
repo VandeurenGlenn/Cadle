@@ -38,12 +38,28 @@ test('asks only pipe diameter and spacing, then lays rooms and full manifold rou
   await page.mouse.click(point.x, point.y)
   await expect(app.locator('.heating-manifold')).toHaveCount(1, { timeout: 30000 })
   expect(errors).toEqual([])
-  await expect(app.locator('.heating-planner-status')).toHaveCount(0)
+  const settleDraft = async () => {
+    const confirm = page.locator('input-form-dialog').getByRole('button', { name: 'Apply draft', exact: true })
+    const notice = app.locator('.heating-planner-notice')
+    await expect.poll(async () => await confirm.isVisible() || await notice.isVisible() || (await app.locator('.heating-planner-status').count()) === 0, { timeout: 30000 }).toBe(true)
+    if (await confirm.isVisible()) {
+      await confirm.click()
+      await expect.poll(async () => await notice.isVisible() || (await app.locator('.heating-planner-status').count()) === 0, { timeout: 30000 }).toBe(true)
+    }
+    if (await notice.isVisible()) {
+      await expect(notice).toContainText(/Connection\/clearance checks require review|Incomplete floor coverage|Design checks require review|Draft with open/)
+      await notice.getByRole('button', { name: 'Close', exact: true }).click()
+    }
+    await expect(app.locator('.heating-planner-error')).toHaveCount(0)
+    await expect(app.locator('.heating-planner-status')).toHaveCount(0)
+  }
+  await expect(app.locator('.heating-planner-notice')).toContainText('Connection/clearance checks require review')
+  await settleDraft()
   await expect(app.locator('.heating-zone')).toHaveCount(0)
   await expect(app.locator('g.shape-symbol')).toHaveCount(2)
   const withSchedule = async <T>(check: () => Promise<T>): Promise<T> => {
     // Navigating to the schedule cancels an in-flight worker.
-    await expect(app.locator('.heating-planner-status')).toHaveCount(0, { timeout: 30000 })
+    await settleDraft()
     if (await app.locator('.heating-table').count()) return await check()
     await app.evaluate(async (element: any) => { await element.flushPendingSave() })
     const key = await shell.evaluate((element: any, source) => Object.entries(element.project.pages).find(([, p]: any) => p.heatingScheduleOf === source)?.[0], heatingKey)

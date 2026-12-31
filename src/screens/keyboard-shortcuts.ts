@@ -7,6 +7,8 @@ import '@vandeurenglenn/flex-elements/container.js'
 import '@vandeurenglenn/flex-elements/row.js'
 import '@vandeurenglenn/flex-elements/it.js'
 import { map } from '@vandeurenglenn/lite/map.js'
+import { toolKeyAllowed } from '../editor/keyboard/commands/tool.js'
+import type { DrawingContext } from '../editor/drawing-context.js'
 import { hotkeyList, type NativeHotkey } from '../editor/keyboard/hotkeys.js'
 
 const dutch = new Map([
@@ -47,11 +49,17 @@ const localLabel = (label: string) => uiText(label, dutch.get(label) ?? label)
 @customElement('keyboard-shortcuts')
 export class KeyboardShortcuts extends LiteElement {
   @property({ reflect: true, type: Boolean }) accessor open = false
+  @property({ type: String }) accessor pageContext: DrawingContext = 'groundplan'
   #close = () => {
     this.open = false
   }
 
   #renderShortcuts(shortcuts: NativeHotkey[]) {
+    shortcuts = shortcuts.filter(shortcut => shortcut.action !== 'end wall chain' || this.pageContext === 'groundplan')
+      .map(shortcut => shortcut.action === 'tool shortcuts'
+        ? { ...shortcut, keys: shortcut.keys.filter(combo => combo.length === 1 && toolKeyAllowed(this.pageContext, combo[0])) }
+        : shortcut)
+      .filter(shortcut => shortcut.keys.length > 0)
     return shortcuts.length === 0
       ? html`<p class="no-shortcuts">${uiText('No shortcuts in this category', 'Geen sneltoetsen in deze categorie')}</p>`
       : shortcuts.map(

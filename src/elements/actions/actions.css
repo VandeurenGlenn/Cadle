@@ -90,3 +90,16 @@ button.menu-tool {
 }
 button.tool.heating-auto { width: auto; gap: 6px; padding-inline: 8px; font: var(--cadle-navigation-font); }
 button.tool.differential-placement { width: auto; gap: 6px; padding-inline: 8px; font: var(--cadle-navigation-font); }
+@media (max-width: 620px) {
+  :host { gap: 4px; }
+  .tool-group { gap: 1px; }
+  .tool-group + .tool-group, .drawing-tools { padding-left: 4px; }
+  button.tool.differential-placement span { display: none; }
+}
+@media (max-width: 620px) {
+  /* Let individual touch targets wrap, rather than wrapping entire semantic
+     groups and leaving nearly empty rows on phone screens. */
+  .tool-group { display: contents; }
+  button.tool.heating-auto { width: 44px; padding-inline: 0; }
+  button.tool.heating-auto > span { display: none; }
+}

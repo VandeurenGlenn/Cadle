@@ -130,7 +130,7 @@ test('real Autoplan recovers a snapped draft placement and reports the nearby sh
   await expect(app).toContainText('open draft position was moved 5 cm')
   await app.evaluate(async (el: any) => el.flushPendingSave())
   const owner = await shell.evaluate((el: any) => el.project.pages[el.loadedPage].schema.objects[0].payload.shapes.find((s: any) => s.heating?.kind === 'manifold'))
-  expect(owner.start.x).toBe(180)
+  expect(Math.hypot(owner.start.x - 184, owner.start.y - 280)).toBeCloseTo(4, 6)
   expect(owner.heating.connectionMode).toBe('zone')
   expect(owner.heating.audit.errors).toBe(0)
   expect(owner.heating.audit.issues.some((i: any) => i.code === 'open-connections')).toBe(true)

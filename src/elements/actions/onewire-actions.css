@@ -72,3 +72,10 @@
 @media (pointer: coarse) {
   .onewire-action-btn, .connection-trigger { min-width: 44px; min-height: 44px; }
 }
+@media (max-width: 620px) {
+  .onewire-actions-container { gap: 1px; padding-inline: 3px; }
+  .onewire-actions-container > .onewire-action-btn.differential-action span { display: none; }
+}
+@media (max-width: 620px) {
+  :host, .onewire-actions-container { display: contents; }
+}

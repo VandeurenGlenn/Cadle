@@ -1,6 +1,6 @@
 import menuStyle from '../../ui/menu.css' with { type: 'css' }
 import { uiText } from '../../preferences/language.js'
-import { LiteElement, html, customElement, query } from '@vandeurenglenn/lite'
+import { LiteElement, html, customElement, query, property } from '@vandeurenglenn/lite'
 import styles from './project-actions.css' with { type: 'css' }
 import '@vandeurenglenn/lite-elements/dropdown.js'
 import '@vandeurenglenn/lite-elements/menu.js'
@@ -12,9 +12,17 @@ import { download, share, upload, importPlan } from '../../api/project.js'
 import { map } from '@vandeurenglenn/lite/map.js'
 import { render } from 'lit-html'
 import pubsub from '../../pubsub.js'
+import { moreActionVisible, fileActionVisible, type DrawingContext } from '../../editor/drawing-context.js'
 import { PROJECT_MENU_GROUPS, PROJECT_MENU_PRIMARY_ACTIONS, type ProjectMenuGroupId } from './project-menu.js'
 @customElement('project-actions')
 export class ProjectActions extends LiteElement {
+  @property({ type: String, attribute: 'page-context' }) accessor pageContext: DrawingContext = 'groundplan'
+
+  onChange(property: string) {
+    if (property !== 'pageContext' || !this.dropdown) return
+    this.dropdown.open = false
+    this.lastAction = ''
+  }
   lastAction: string = ''
   #menuZIndex = 12040
   #expandedFileGroup: ProjectMenuGroupId | '' = ''
@@ -35,7 +43,6 @@ export class ProjectActions extends LiteElement {
     more: [
       { title: uiText('Plumbing Autoplan', 'Sanitair Autoplan'), action: 'water-plan', icon: 'water_drop' },
       { title: uiText('Keepit · Electrical materials', 'Keepit · Elektrische materialen'), action: 'keepit-electrical', icon: 'table_view' },
-      { title: uiText('New underfloor heating layout', 'Nieuw legplan vloerverwarming'), action: 'create-heating-plan', icon: 'grid_on' },
       { title: uiText('Set distribution structure', 'Verdeelstructuur instellen'), action: 'describe-one-wire', icon: 'account_tree' },
       { title: uiText('Auto-number circuits', 'Kringen automatisch nummeren'), action: 'auto-name-electrical', icon: 'format_list_numbered' },
       { title: uiText('Check circuit data', 'Kringgegevens controleren'), action: 'validate-bindings', icon: 'check' },
@@ -84,7 +91,7 @@ export class ProjectActions extends LiteElement {
     } else if (kind === 'catalog') {
       render(this._actionMenuTemplate(this.actions.catalog), this.dropdown)
     } else {
-      render(this._actionMenuTemplate(this.actions.more), this.dropdown)
+      render(this._actionMenuTemplate(this.actions.more.filter(entry => moreActionVisible(this.pageContext, entry.action))), this.dropdown)
     }
 
     this.dropdown.open = true
@@ -93,9 +100,6 @@ export class ProjectActions extends LiteElement {
 
   #handleMenuAction(action: string) {
     switch (action) {
-      case 'create-heating-plan':
-        void cadleShell.createUnderfloorHeatingPlan()
-        break
       case 'import-pdf':
         importPlan()
         break
@@ -172,18 +176,6 @@ export class ProjectActions extends LiteElement {
         break
       case 'draw-margin-dec':
         pubsub.publish('editor.controls.command', { action: 'margin-dec' })
-        break
-      case 'draw-onewire-compose-breaker':
-        pubsub.publish('editor.controls.command', { onewireCompose: 'breaker' })
-        break
-      case 'draw-onewire-compose-switch':
-        pubsub.publish('editor.controls.command', { onewireCompose: 'switch' })
-        break
-      case 'draw-onewire-compose-kamrail':
-        pubsub.publish('editor.controls.command', { onewireCompose: 'kamrail' })
-        break
-      case 'draw-onewire-compose-load':
-        pubsub.publish('editor.controls.command', { onewireCompose: 'load' })
         break
       case 'draw-clear':
         pubsub.publish('editor.controls.command', { action: 'clear' })
@@ -291,7 +283,7 @@ export class ProjectActions extends LiteElement {
               >
             </custom-list-item>
             ${expanded
-              ? group.items.map(
+              ? group.items.filter(action => fileActionVisible(this.pageContext, action.action)).map(
                   (action) => html`
                     <custom-list-item
                       class="submenu-item"
@@ -345,13 +337,13 @@ export class ProjectActions extends LiteElement {
       },
       {
         label: uiText('Drawing', 'Tekening'),
-        items: this.actions.draw.filter((entry) => entry.action === 'draw-clear')
+        items: this.actions.draw.filter((entry) => entry.action === 'draw-clear' && this.pageContext !== 'heating-schedule')
       }
     ]
     let tabindex = 1
     return html`
       <custom-menu class="draw-menu">
-        ${groups.map(
+        ${groups.filter(group => group.items.length).map(
           (group) => html`
             <div class="menu-group-label">${group.label}</div>
             ${map(
@@ -388,22 +380,22 @@ export class ProjectActions extends LiteElement {
           @click=${this.#toggleMenu}>
           <custom-icon icon="folder_open"></custom-icon>
         </button>
-        <button
+        ${this.pageContext !== 'circuit-schedule' ? html`<button
           type="button"
           title="${uiText('Drawing settings', 'Tekeninstellingen')}"
           aria-label="${uiText('Drawing settings', 'Tekeninstellingen')}"
           data-action="draw"
           @click=${this.#toggleMenu}>
           <custom-icon icon="draw"></custom-icon>
-        </button>
-        <button
+        </button>` : ''}
+        ${this.pageContext === 'groundplan' || this.pageContext === 'onewire' ? html`<button
           type="button"
           title="${uiText('Catalog', 'Catalogus')}"
           aria-label="${uiText('Catalog', 'Catalogus')}"
           data-action="catalog"
           @click=${this.#toggleMenu}>
           <custom-icon icon="format_shapes"></custom-icon>
-        </button>
+        </button>` : ''}
         <button
           type="button"
           title="${uiText('More', 'Meer')}"
